@@ -442,6 +442,28 @@ NO hay gas sponsorship premium (Crossmint lo exige en plan pago, sin pricing pú
 
 ---
 
+## 9b. SEGURIDAD — estado de la auditoría (LEER ANTES DE TOCAR CONTRATOS O PAGOS)
+
+> **Fuente viva:** `AUDITORIA-ESTADO.md` (raíz del repo). Ahí está qué se cerró y qué falta,
+> hallazgo por hallazgo. El detalle técnico completo está en `AUDITORIA-SEGURIDAD-2026-11-27.md`.
+
+Resumen al 2026-11-29 (commit `69847bb`):
+
+- **Contratos v3 desplegados en Base Sepolia** — `NeroCollateral 0x2928eB66...`,
+  `NeroEscrow 0x34313067...`, admin `0xF15b...4A94`, token USDC habilitado en ambos.
+  Cierran C2 (whitelist de tokens), C3 en contrato (`buyer = msg.sender`) y C4
+  (se eliminó `fundOrderNative` y `receive()` revierte).
+- **BSC y Polygon están APAGADAS** (variables de contrato vacías en el `.env`): sus contratos
+  viejos siguen on-chain con las vulnerabilidades. No se ofrecen en la UI.
+- **Sigue vigente:** el sistema **no está listo para mainnet**. Faltan casi todos los "altos"
+  del backend (autorización, datos bancarios, gas drip) y falta la parte de C3 que verifica
+  on-chain desde el backend.
+- **El cambio más barato pendiente:** `isAdmin` en `POST /api/pool/:id/release-member`
+  (`poolRoutes.js:76`) — la ruta sigue activa aunque el comentario diga que la feature
+  está apagada.
+- **Para mainnet:** generar una wallet nueva (la actual es de testnet) y definir multisig
+  (A9) ANTES de tocar fondos reales.
+
 ## 10. Pendientes técnicos (backlog relevante)
 
 - [ ] **Paginación server-side de órdenes admin:** `/api/admin/orders` devuelve TODAS las
