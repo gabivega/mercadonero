@@ -21,9 +21,11 @@
 // Las direcciones (contrato de colateral y token) se leen del .env por red,
 // así el deploy puede ir actualizándolas sin tocar código.
 //
-// ⚠️ COMPATIBILIDAD: la red `bscTestnet` mantiene como fallback las variables
-// legacy (CONTRACT_ADDRESS / USDT_TESTNET_ADDRESS) para NO romper el entorno
-// que ya está funcionando hoy.
+// ⚠️ BSC TESTNET ESTÁ APAGADA: `COLLATERAL_CONTRACT_BSC = ""` en el .env y YA
+// NO hay fallback a la variable legacy `CONTRACT_ADDRESS` (se quitó en 2026-11
+// justamente porque reactivaba BSC en silencio con un contrato vulnerable).
+// El token sí mantiene el fallback a `USDT_TESTNET_ADDRESS`, que es inofensivo:
+// sin contrato, la red no se ofrece igual.
 // ════════════════════════════════════════════════════════════════════════════
 
 /**
@@ -250,12 +252,17 @@ function buildChains() {
       rpc:
         process.env.BSC_TESTNET_RPC ||
         "https://bsc-testnet-rpc.publicnode.com",
-      // Fallback legacy: CONTRACT_ADDRESS / USDT_TESTNET_ADDRESS siguen valiendo
-      // para BSC testnet mientras migramos a las variables nuevas por red.
-      contractAddress:
-        process.env.COLLATERAL_CONTRACT_BSC ||
-        process.env.CONTRACT_ADDRESS ||
-        "",
+            // ⚠️ SE ELIMINÓ EL FALLBACK A `CONTRACT_ADDRESS` (2026-11).
+      //
+      // Antes era: `process.env.COLLATERAL_CONTRACT_BSC || process.env.CONTRACT_ADDRESS || ""`.
+      // Eso causó un incidente real: se vació `COLLATERAL_CONTRACT_BSC` para
+      // APAGAR BSC (su contrato viejo era vulnerable a C2: depositar con un
+      // ERC20 falso y retirar el real), pero BSC seguía apareciendo en la UI
+      // porque la cadena caía en `CONTRACT_ADDRESS`, una variable legacy que
+      // apuntaba al MISMO contrato vulnerable. Apagar una red no puede
+      // depender de recordar vaciar varias variables: una sola tiene que
+      // alcanzar. Si en el futuro se reactiva BSC, se setea SOLO su variable.
+      contractAddress: process.env.COLLATERAL_CONTRACT_BSC || "",
       collateralToken: {
         symbol: process.env.COLLATERAL_SYMBOL_BSC || "USDT",
         address:
