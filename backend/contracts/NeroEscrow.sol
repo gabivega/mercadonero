@@ -38,8 +38,17 @@ interface IERC20 {
  */
 contract NeroEscrow {
     address public admin;
+    /// @notice Admin propuesto en el traspaso en dos pasos (Ownable2Step).
+    address public pendingAdmin;
     address public feeWallet;
     uint256 public feeBps; // Comision en puntos base. Ej: 300 = 3%
+
+    // ─── WHITELIST DE TOKENS (v3) ───────────────────────────────────────────
+    // Solo se puede fondear con tokens habilitados por el admin. En v2 el
+    // comprador elegía el token libremente; con esto, aunque llame directo al
+    // contrato sin pasar por el frontend, no puede fondear con un ERC20 propio
+    // sin valor.
+    mapping(address => bool) public isAllowedToken;
 
     struct Escrow {
         address buyer;
@@ -59,7 +68,7 @@ contract NeroEscrow {
     event OrderReleased(string indexed orderId, address indexed seller, uint256 sellerNet, uint256 fee);
     event OrderCancelled(string indexed orderId, address indexed buyer, uint256 amount);
     // Evento unificado de cierre (v2). Se emite SIEMPRE en settle().
-    event OrderSettled(
+        event OrderSettled(
         string indexed orderId,
         address indexed seller,
         address indexed buyer,
@@ -68,15 +77,31 @@ contract NeroEscrow {
         uint256 refundAmount
     );
 
+    // Eventos de administración (auditoría de cambios de configuración).
+    event TokenAllowed(address indexed token);
+    event TokenDisallowed(address indexed token);
+    event AdminTransferStarted(address indexed currentAdmin, address indexed pendingAdmin);
+    event AdminTransferred(address indexed previousAdmin, address indexed newAdmin);
+    event AdminTransferCancelled(address indexed cancelledAdmin);
+
     constructor() {
         admin = msg.sender;
         feeWallet = msg.sender;
         feeBps = 300; // Default 3%
     }
 
-    modifier onlyAdmin() {
+        modifier onlyAdmin() {
         require(msg.sender == admin, "Solo Admin");
         _;
+    }
+
+    // ⛔ Cualquier POL/ETH enviado por error REBOTA. En v2 el nativo se podía
+    //    fondear con `fundOrderNative` (función rota y eliminada), y además
+    //    `settle` repartía `address(this).balance` completo en vez del monto de
+    //    la orden. Al sacar la vía nativa, todo el escrow es ERC20 y el balance
+    //    nativo del contrato debe ser SIEMPRE cero. Si algo llega, rebota.
+    receive() external payable {
+        revert("Este contrato no recibe moneda nativa");
     }
 
     // -- CONFIGURACION (solo admin) --
@@ -85,9 +110,53 @@ contract NeroEscrow {
         feeWallet = _newFeeWallet;
     }
 
-    function changeAdmin(address _newAdmin) external onlyAdmin {
+    /**
+     * Traspaso de admin en DOS PASOS (Ownable2Step):
+     *   1) el admin actual llama transferAdmin(nueva)
+     *   2) la wallet NUEVA debe llamar acceptAdmin()
+     * Un typo en la address ya no deja el contrato huérfano: sigue con el admin
+     * actual hasta que la nueva acepte explícitamente.
+     */
+    function transferAdmin(address _newAdmin) external onlyAdmin {
         require(_newAdmin != address(0), "Direccion invalida");
-        admin = _newAdmin;
+        require(_newAdmin != admin, "Ya es el admin");
+        pendingAdmin = _newAdmin;
+        emit AdminTransferStarted(admin, _newAdmin);
+    }
+
+    function acceptAdmin() external {
+        require(msg.sender == pendingAdmin, "No sos el admin pendiente");
+        address previous = admin;
+        admin = pendingAdmin;
+        pendingAdmin = address(0);
+        emit AdminTransferred(previous, admin);
+    }
+
+    function cancelAdminTransfer() external onlyAdmin {
+        require(pendingAdmin != address(0), "No hay traspaso pendiente");
+        address cancelled = pendingAdmin;
+        pendingAdmin = address(0);
+        emit AdminTransferCancelled(cancelled);
+    }
+
+    // -- WHITELIST DE TOKENS (solo admin) --
+    function allowToken(address _token) external onlyAdmin {
+        require(_token != address(0), "Token invalido");
+        isAllowedToken[_token] = true;
+        emit TokenAllowed(_token);
+    }
+
+    /**
+     * OJO: deshabilitar un token NO afecta órdenes YA fondeadas con él. Esas se
+     * pueden seguir liberando o reembolsando normalmente (`settle` usa el token
+     * guardado en el escrow, no la whitelist). La whitelist solo controla
+     * NUEVOS fondeos — si no, apagar un token congelaría los fondos de los
+     * compradores que ya pagaron.
+     */
+    function disallowToken(address _token) external onlyAdmin {
+        require(isAllowedToken[_token], "Token no habilitado");
+        isAllowedToken[_token] = false;
+        emit TokenDisallowed(_token);
     }
 
     function setFeeBps(uint256 _feeBps) external onlyAdmin {
@@ -107,6 +176,24 @@ contract NeroEscrow {
     // --------------------------------------------------------------
     // 1. EL COMPRADOR FONDEA LA ORDEN (token ERC20, requiere approve previo)
     // --------------------------------------------------------------
+        /**
+     * El comprador fondea la orden.
+     *
+     * ⚠️ CAMBIO CLAVE v3 (auditoría C3): el BUYER del escrow es `msg.sender`,
+     * NO el parámetro `_buyer`. En v2 el comprador podía declarar cualquier
+     * `_buyer` y cualquier `_seller`, así que quien fondeaba podía poner SU
+     * segunda billetera como vendedor y recuperar el 97% del pago al liberarse
+     * la orden. Con `buyer = msg.sender`, el que paga es siempre el que figura
+     * como comprador, y solo él puede recibir un reembolso desde `settle`.
+     *
+     * Se MANTIENE la firma de 5 argumentos para no tocar el frontend, pero
+     * `_buyer` pasa a ser sólo informativo: se ignora si no coincide con
+     * `msg.sender` (evita romper llamados legítimos) y la fuente de verdad es
+     * siempre quien firma la transacción.
+     *
+     * Además el token debe estar en la whitelist (`isAllowedToken`), así que
+     * tampoco se puede fondear con un ERC20 propio sin valor.
+     */
     function fundOrder(
         string memory _orderId,
         address _buyer,
@@ -117,15 +204,19 @@ contract NeroEscrow {
         Escrow storage e = escrows[_orderId];
         require(!e.deposited, "Orden ya fondeada");
         require(_amount > 0, "Monto invalido");
-        require(_seller != address(0) && _buyer != address(0), "Direccion invalida");
+        require(_seller != address(0), "Direccion de vendedor invalida");
         require(_tokenAddress != address(0), "Token invalido");
+        require(isAllowedToken[_tokenAddress], "Token no permitido");
 
         IERC20 token = IERC20(_tokenAddress);
         bool ok = token.transferFrom(msg.sender, address(this), _amount);
         require(ok, "Fallo transferencia");
 
+        // El comprador REAL es quien firma. `_buyer` se ignora a propósito.
+        address realBuyer = msg.sender;
+
         escrows[_orderId] = Escrow({
-            buyer: _buyer,
+            buyer: realBuyer,
             seller: _seller,
             token: _tokenAddress,
             amount: _amount,
@@ -134,36 +225,22 @@ contract NeroEscrow {
             createdAt: block.timestamp
         });
 
-        emit OrderFunded(_orderId, _buyer, _seller, _tokenAddress, _amount);
+        emit OrderFunded(_orderId, realBuyer, _seller, _tokenAddress, _amount);
     }
 
     // --------------------------------------------------------------
-    // 1.b EL COMPRADOR FONDEA LA ORDEN CON LA MONEDA NATIVA (POL/ETH)
+    // ⛔ fundOrderNative ELIMINADA (auditoría C4).
+    //
+    // La v2 la tenía y estaba rota por dos motivos independientes:
+    //   1) guardaba `_amount` sin compararlo con `msg.value`: se fondeaba con
+    //      1 wei declarando el monto completo de la orden; y
+    //   2) `settle` en modo nativo repartía `address(this).balance` (TODO el
+    //      saldo del contrato) en vez del monto de esa orden, así que quien
+    //      cerraba una orden se llevaba el saldo nativo de todas las demás.
+    // Ningún flujo de la app la usaba (el modal la bloquea y su ABI no la
+    // declara), pero al ser pública cualquiera podía llamarla directo. Se
+    // elimina: todo el escrow pasa a ser ERC20 y el nativo rebota en receive().
     // --------------------------------------------------------------
-    function fundOrderNative(
-        string memory _orderId,
-        address _buyer,
-        address _seller,
-        uint256 _amount
-    ) external payable {
-        Escrow storage e = escrows[_orderId];
-        require(!e.deposited, "Orden ya fondeada");
-        require(_amount > 0, "Monto invalido");
-        require(_seller != address(0) && _buyer != address(0), "Direccion invalida");
-        require(msg.value > 0, "Valor nativo requerido");
-
-        escrows[_orderId] = Escrow({
-            buyer: _buyer,
-            seller: _seller,
-            token: address(0), // nativo
-            amount: _amount,
-            deposited: true,
-            released: false,
-            createdAt: block.timestamp
-        });
-
-        emit OrderFunded(_orderId, _buyer, _seller, address(0), _amount);
-    }
 
     // --------------------------------------------------------------
     // 2. SETTLE FLEXIBLE (solo admin) -- reparte el monto retenido.
@@ -184,37 +261,23 @@ contract NeroEscrow {
             "Suma no coincide con monto"
         );
 
-        if (e.token == address(0)) {
-            // -- Reparto NATIVO sobre el balance REAL del contrato --
-            uint256 nativeTotal = address(this).balance;
-            uint256 nativeSeller = e.amount > 0 ? (nativeTotal * _sellerAmount) / e.amount : 0;
-            uint256 nativeFee = e.amount > 0 ? (nativeTotal * _feeAmount) / e.amount : 0;
-            uint256 nativeRefund = nativeTotal - nativeSeller - nativeFee; // resto -> comprador
+                // -- Reparto ERC20 (único modo soportado desde v3) --
+        // La rama nativa de v2 se eliminó junto con fundOrderNative: repartía
+        // `address(this).balance` completo en vez del monto de la orden, lo que
+        // permitía vaciar el saldo nativo del contrato. Esas órdenes no existen
+        // en un despliegue nuevo; si por algún motivo apareciera un escrow con
+        // token == address(0), se rechaza en vez de adivinar.
+        require(e.token != address(0), "Escrow sin token (nativo no soportado)");
 
-            if (nativeFee > 0) {
-                (bool feeOk, ) = payable(feeWallet).call{value: nativeFee}("");
-                require(feeOk, "Fallo envio fee nativo");
-            }
-            if (nativeSeller > 0) {
-                (bool sellerOk, ) = payable(e.seller).call{value: nativeSeller}("");
-                require(sellerOk, "Fallo envio vendedor nativo");
-            }
-            if (nativeRefund > 0) {
-                (bool refundOk, ) = payable(e.buyer).call{value: nativeRefund}("");
-                require(refundOk, "Fallo reembolso nativo");
-            }
-        } else {
-            // -- Reparto ERC20 --
-            IERC20 token = IERC20(e.token);
-            if (_feeAmount > 0) {
-                require(token.transfer(feeWallet, _feeAmount), "Fallo envio fee");
-            }
-            if (_sellerAmount > 0) {
-                require(token.transfer(e.seller, _sellerAmount), "Fallo envio vendedor");
-            }
-            if (_refundAmount > 0) {
-                require(token.transfer(e.buyer, _refundAmount), "Fallo reembolso");
-            }
+        IERC20 token = IERC20(e.token);
+        if (_feeAmount > 0) {
+            require(token.transfer(feeWallet, _feeAmount), "Fallo envio fee");
+        }
+        if (_sellerAmount > 0) {
+            require(token.transfer(e.seller, _sellerAmount), "Fallo envio vendedor");
+        }
+        if (_refundAmount > 0) {
+            require(token.transfer(e.buyer, _refundAmount), "Fallo reembolso");
         }
 
         e.released = true; // cerrada -> evita doble settle.
