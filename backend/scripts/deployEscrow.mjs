@@ -7,10 +7,11 @@
  * - Deploya en la RED indicada por argumento, con la wallet del .env
  * - Actualiza las variables de .env correspondientes a esa red
  *
- * El mismo bytecode sirve para las 3 redes: NeroEscrow es agnóstico de red.
- * `fundOrder(orderId, buyer, seller, tokenAddress, amount)` acepta CUALQUIER
- * ERC-20, así que un mismo deploy puede cobrar USDT (BSC), USDC (Base) o USDXM
- * (Polygon). Lo que cambia por red es SOLO qué token usa el comprador.
+  * El mismo bytecode sirve para las 3 redes: NeroEscrow es agnóstico de red.
+ * El comprador paga con el token de esa red (USDT/USDC/USDXM). Desde la v3 el
+ * contrato tiene WHITELIST, así que al terminar el deploy este script habilita
+ * AUTOMÁTICAMENTE el token de la red (`allowToken`) y lo deja por defecto. Sin
+ * ese paso, el contrato recién desplegado NO acepta ningún pago.
  *
  * Uso:
  *   node scripts/deployEscrow.mjs                  (default: polygonAmoy)
@@ -32,6 +33,19 @@ dotenv.config();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
+
+// ────────────────────────────────────────────────────────────────────────────
+// DIRECCIONES CONOCIDAS DE LOS TOKENS DE PAGO (no dependen del .env).
+// Se usan como fallback si la variable ESCROW_TOKEN_<RED> no está seteada.
+// Sin esto, `NETWORK.token.address` podía quedar vacío (caso real: BSC tenía la
+// variable con otro nombre) y el contrato nuevo quedaba sin ningún token
+// habilitado -> todos los pagos revertían.
+// ────────────────────────────────────────────────────────────────────────────
+const KNOWN_TOKENS = {
+  bscTestnet: { address: "0x337610d27c682E347C9cD60BD4b3b107C9d34dDd", symbol: "USDT", decimals: 18 },
+  baseSepolia: { address: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", symbol: "USDC", decimals: 6 },
+  polygonAmoy: { address: "0x14196F08a4Fa0B66B7331bC40dd6bCd8A1dEeA9F", symbol: "USDXM", decimals: 6 },
+};
 
 // ────────────────────────────────────────────────────────────────────────────
 // MAPA de redes soportadas para el deploy (debe coincidir con config/chains.js).
@@ -136,6 +150,25 @@ if (!NETWORK) {
   process.exit(1);
 }
 
+// Rellenamos el token de la red si el .env no lo trajo: `KNOWN_TOKENS` es la
+// última red de seguridad para que el contrato quede con al menos un token
+// habilitado (sin eso, el escrow nuevo no acepta ningún pago).
+if (!NETWORK.token.address) {
+  const known = KNOWN_TOKENS[netKey];
+  if (known) {
+    console.warn(
+      `⚠️  No hay token configurado en .env para ${netKey}; uso el conocido: ${known.symbol} ${known.address}`,
+    );
+    NETWORK.token = { ...known };
+  } else {
+    console.error(
+      `❌ No hay token de pago para ${netKey} ni en .env ni en KNOWN_TOKENS. ` +
+        `El contrato quedaría sin tokens habilitados y no aceptaría pagos.`,
+    );
+    process.exit(1);
+  }
+}
+
 const PRIVATE_KEY = process.env.WALLET_PK || process.env.PRIVATE_KEY;
 
 // ---------- 1. COMPILAR ----------
@@ -210,6 +243,29 @@ const contract = await factory.deploy();
 await contract.waitForDeployment();
 const address = await contract.getAddress();
 console.log("🎉 NeroEscrow deployado en:", address);
+
+// ---------- 2b. HABILITAR EL TOKEN EN LA WHITELIST ----------
+// El contrato v3 arranca SIN tokens habilitados (fail-closed): si no hacemos
+// esto, `fundOrder` revierte siempre con "Token no permitido" y nadie puede
+// pagar. Es el único paso manual que había antes; queda automatizado.
+try {
+  const c = new ethers.Contract(address, abi, wallet);
+  console.log(`   Habilitando token en whitelist: ${NETWORK.token.symbol}...`);
+  const txAllow = await c.allowToken(NETWORK.token.address);
+  await txAllow.wait();
+  const okAllow = await c.isAllowedToken(NETWORK.token.address);
+  console.log(`✔ Token habilitado (isAllowedToken = ${okAllow})`);
+
+  // Verificación: además de habilitarlo, comprobamos on-chain que quedó.
+  if (!okAllow) throw new Error("isAllowedToken sigue en false tras allowToken");
+} catch (err) {
+  console.error("❌ El contrato se desplegó pero NO se pudo habilitar el token.");
+  console.error("   El escrow NO aceptará pagos hasta habilitarlo a mano:");
+  console.error(`   contrato.allowToken("${NETWORK.token.address}")`);
+  console.error("   Detalle:", err.shortMessage || err.message);
+  // No hacemos exit(1): la address existe y hay que registrarla igual para no
+  // perderla. Pero el mensaje deja claro que falta un paso.
+}
 
 // ---------- 3. ACTUALIZAR .env ----------
 const envPath = path.join(rootDir, ".env");
