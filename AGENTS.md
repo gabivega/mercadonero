@@ -447,7 +447,7 @@ NO hay gas sponsorship premium (Crossmint lo exige en plan pago, sin pricing pú
 > **Fuente viva:** `AUDITORIA-ESTADO.md` (raíz del repo). Ahí está qué se cerró y qué falta,
 > hallazgo por hallazgo. El detalle técnico completo está en `AUDITORIA-SEGURIDAD-2026-11-27.md`.
 
-Resumen al 2026-11-29 (commit `69847bb`):
+Resumen al 2026-11-30 (commit `d372d04`):
 
 - **Contratos v3 desplegados en Base Sepolia** — `NeroCollateral 0x2928eB66...`,
   `NeroEscrow 0x34313067...`, admin `0xF15b...4A94`, token USDC habilitado en ambos.
@@ -455,12 +455,17 @@ Resumen al 2026-11-29 (commit `69847bb`):
   (se eliminó `fundOrderNative` y `receive()` revierte).
 - **BSC y Polygon están APAGADAS** (variables de contrato vacías en el `.env`): sus contratos
   viejos siguen on-chain con las vulnerabilidades. No se ofrecen en la UI.
-- **Sigue vigente:** el sistema **no está listo para mainnet**. Faltan casi todos los "altos"
-  del backend (autorización, datos bancarios, gas drip) y falta la parte de C3 que verifica
-  on-chain desde el backend.
-- **El cambio más barato pendiente:** `isAdmin` en `POST /api/pool/:id/release-member`
-  (`poolRoutes.js:76`) — la ruta sigue activa aunque el comentario diga que la feature
-  está apagada.
+- **CERRADO en `d372d04`** (Bloque 2, backend sin redeploy): C5 (`isAdmin` en
+  `POST /api/pool/:id/release-member`), C6 (cantidad entera 1..999 + dedup de ítems),
+  C7 (escape HTML en checkout + saneo de dirección), C8 (`REWARDS_CHECKOUT_ENABLED`
+  false por defecto), A1 (borrado por dueño), A2 (lista blanca al editar), A3 (import
+  campo por campo), A4 (bank-accounts exige sesión + orden), A5 (identidad solo por JWT),
+  A6 (403 a terceros en PATCH /api/order), C3/C4 en backend (verifica token/buyer/seller
+  on-chain y rechaza escrow nativo), M10 (escape HTML en mails), M12 (solo http(s) en el
+  comprobante).
+- **Sigue vigente:** el sistema **no está listo para mainnet**. Faltan los "altos" que mueven
+  dinero (A7 cancelación sin consultar la cadena, A8 gas drip, A10/A11 carreras de saldo,
+  A13/A14 creación de órdenes) y A9 (multisig).
 - **Para mainnet:** generar una wallet nueva (la actual es de testnet) y definir multisig
   (A9) ANTES de tocar fondos reales.
 

@@ -3,8 +3,23 @@
 > **Documento de traspaso.** Leer esto ANTES de `AUDITORIA-SEGURIDAD-2026-11-27.md`.
 > Ahí está el detalle técnico de cada hallazgo; acá está qué se hizo y qué falta.
 >
-> **Última actualización:** 29 de noviembre de 2026
-> **Último commit:** `69847bb` (contratos v3 + fix de fallback en `chains.js`)
+> **Última actualización:** 30 de noviembre de 2026
+> **Último commit:** `d372d04` — *"fix(seguridad): cierra hallazgos de la auditoria
+> (A1, A2, A4, A5, A6, M10, M12)"* (deployado a producción; verificado con `401` en las rutas
+> que ahora piden sesión).
+
+---
+
+## 0. Qué se hizo en la sesión del 2026-11-30
+
+Se cerró el **Bloque 2** del plan (backend, sin redeploy): **C5, C6, C7, C8, A1, A2, A3, A4,
+A5, A6, C3 (parte backend), C4 (rechazo en backend), M10 y M12**. Todo con `node --check`
+limpio, `vite build` limpio y deployado al server (`69847bb → d372d04`).
+
+> ⚠️ **Algunos de estos hallazgos ya estaban cerrados en commits anteriores** (`a7a1619`,
+> `544e2ce`, `9ab7a8d`) pero este archivo **no los había reflejado**: seguía marcándolos como
+> abiertos. La tabla de abajo se corrigió **leyendo el código real**, no de memoria. Si algo no
+> coincide, **gana el código** — verificar antes de "reabrir" un hallazgo.
 
 ---
 
@@ -12,17 +27,14 @@
 
 | Categoría | Total | Cerrados | Abiertos |
 |---|---|---|---|
-| Críticos (C1–C9) | 9 | 3 completos + 2 parciales | 4 |
-| Altos (A1–A17) | 17 | 1 parcial (A9 en contratos) | 17 |
-| Medios (M1–M27) | 27 | 2 (M1, M5) | 25 |
+| Críticos (C1–C9 + C1b) | 10 | 7 (C2, C3, C4, C5, C6, C7, C8) | 3 (C1 parcial, C1b, C9) |
+| Altos (A1–A17) | 17 | 6 (A1, A2, A3, A4, A5, A6) | 11 (A9 parcial) |
+| Medios (M1–M27) | 27 | 5 (M1, M5, M10, M12 + hardening de dirección) | 22 |
 
-**La conclusión de la auditoría sigue vigente:** el sistema **no está listo para mainnet**.
-El escrow y el colateral ya son seguros a nivel contrato, pero el backend todavía confía
-en datos del cliente en varios puntos y queda mucho de "altos" por delante.
-
-**Lo que cambió de fondo:** los contratos se redesplegaron con las correcciones C2/C3/C4
-y están verificados on-chain. Lo que falta son, sobre todo, **cambios de backend** (baratos,
-sin redeploy) y las decisiones de diseño de A9 (multisig).
+**Conclusión que sigue vigente:** el sistema **no está listo para mainnet**. Los contratos
+son seguros a nivel contrato (v3) y la superficie de backend más barata ya se cerró, pero
+**faltan casi todos los "altos" de dinero/blockchain** (A7, A8, A9, A10, A11…) y la
+administración de fondos (multisig).
 
 ---
 
@@ -40,7 +52,7 @@ sin redeploy) y las decisiones de diseño de A9 (multisig).
 - **BSC y Polygon quedaron APAGADAS** (variables de contrato vacías) porque siguen con los
   contratos viejos vulnerables. No se ofrecen en la UI.
 
-### Verificación realizada
+### Verificación realizada (sesión del 29/11)
 
 - 18/18 checks on-chain (admin, whitelist, decimales, feeWallet, ausencia de funciones viejas).
 - 5 pruebas funcionales con `staticCall` contra la chain: `depositCollateral` con token falso
@@ -62,7 +74,7 @@ sin redeploy) y las decisiones de diseño de A9 (multisig).
 
 #### ❌ C1 — Frase semilla en el repositorio — **PARCIAL**
 
-- El archivo `mtmsk.txt` **se borró** del repo, y la wallet se abandonó (se migró a
+- El archivo `mtmsk.txt` **se borró** del repo (`586793c`), y la wallet se abandonó (se migró a
   `0xF15b...4A94` para los contratos).
 - **PENDIENTE:** el contenido **sigue en el historial de git** (se agregó en `9bc31a7`,
   se borró en `586793c`). `git log --all -- mtmsk.txt` lo muestra.
@@ -80,99 +92,106 @@ sin redeploy) y las decisiones de diseño de A9 (multisig).
 
 #### ✅ C2 — `NeroCollateral` vaciable con token falso — **CERRADO**
 
-- **Arreglo aplicado:** se agregó **whitelist** (`isAllowedToken` + `allowToken`/`disallowToken`)
+- **Arreglo aplicado:** **whitelist** (`isAllowedToken` + `allowToken`/`disallowToken`)
   en vez del `immutable` que sugería la auditoría. Se eligió whitelist porque permite rotar
   el token sin redeploy y porque el mismo contrato sirve para varias redes.
 - **Verificado:** `depositCollateral` con token no habilitado revierte con
   `"Token no permitido"` (probado con `staticCall` contra la chain).
 - `tokenDecimals` también se lee de la whitelist (ya no hay 18 hardcodeado).
 
-#### ✅ C3 — Fondeo del escrow sin validar token/vendedor/comprador — **CERRADO (contrato), PARCIAL (backend)**
+#### ✅ C3 — Fondeo del escrow sin validar token/vendedor/comprador — **CERRADO (contrato + backend)**
 
 - **Contrato:** `fundOrder` toma **`buyer = msg.sender`** (ya no se declara) y exige
   **token habilitado en la whitelist**. Verificado con `staticCall`.
-- **PENDIENTE (backend):** `escrowServices.js` / `orderCryptoController.js` **todavía no
-  leen** `escrow.token`, `escrow.seller` ni `escrow.buyer` para cruzarlos contra la orden
-  antes de marcarla pagada. El contrato ya impide el ataque de token falso y de vendedor
-  falso (porque `buyer` es el que firma), pero **falta la verificación defensiva del backend**.
-  - **Afecta a:** `backend/src/services/escrowServices.js:182-213`,
-    `backend/src/controllers/orderCryptoController.js:251-266`.
+- **Backend (cerrado en `a7a1619`, confirmado en esta sesión):**
+  `orderCryptoController.js` (bloque ~252-340) lee el escrow on-chain y **cruza
+  `escrow.token`, `escrow.buyer` y `escrow.seller`** contra la orden antes de marcar pagado.
+  Si no coinciden, no avanza.
 
 #### ✅ C4 — Vía nativa del escrow rota — **CERRADO**
 
-- `fundOrderNative` **eliminada**. `receive()` revierte. `settle` sin rama nativa.
-- `fundingMode` en `chains.js`: BSC usa `"token"`, Base y Polygon usan `"token"` en el `.env`
-  (el default del código sigue siendo `"native"` — ver M2, todavía abierto).
+- **Contrato v3:** `fundOrderNative` **eliminada**, `receive()` revierte, `settle` sin rama nativa.
+- **Backend (`a7a1619`):** `verifyOrderFunded` (`escrowServices.js` ~194-215) devuelve
+  `funded: false` + `nativeRejected: true` si el escrow es nativo (`isNative`). La orden no
+  avanza ni se marca pagada. Documentado con el "por qué" en el código.
+- **Pendiente menor:** M2 (defaults `native`/18 dec en `chains.js`). Ya no es explotable
+  porque el backend rechaza el nativo, pero conviene que los defaults sean seguros.
 
-#### ❌ C5 — Cualquier miembro dispara liberación firmada por el admin — **ABIERTO (verificado 2026-11-29)**
+#### ✅ C5 — Cualquier miembro dispara una liberación firmada por el admin — **CERRADO**
 
-- `backend/src/routes/poolRoutes.js:76` → `POST /api/pool/:id/release-member` sigue montada
-  con solo `verifyAuth, attachUser` (**sin `isAdmin`**).
-- ⚠️ El comentario en el código dice *"las compras grupales están deshabilitadas hoy: no rompe
-  nada"*, pero **la ruta sigue activa en el servidor**. Si el flag de UI está apagado, un
-  atacante que conozca el endpoint puede llamarlo igual con `curl`.
-- **Arreglo:** una línea (`isAdmin`, o eliminar la ruta si la feature está apagada).
-  **No requiere redeploy. Es el más barato de todos los críticos.**
+- `backend/src/routes/poolRoutes.js:76-81` → `POST /api/pool/:id/release-member` ahora tiene
+  **`verifyAuth, attachUser, isAdmin`** antes de `releasePoolMember`.
 
-#### ❌ C6 — Cantidad de ítem no validada — **ABIERTO**
+#### ✅ C6 — Cantidad de ítem no validada — **CERRADO**
 
-- `orderController.js:704,718,792` y `Order.js:26`.
-- **Arreglo:** entero entre 1 y un tope, deduplicar productos, `min: 1` + validador en el schema.
+- `orderController.js` (bloque "C6: VALIDACIÓN DE CANTIDAD", ~línea 642): se valida
+  `quantity` como **entero entre 1 y 999**, se **deduplican** productos (mismo `productId` en
+  dos líneas → 400) y se normaliza a número antes de multiplicar.
+- **Modelo:** `Order.js:32-40` tiene `validate: (v) => Number.isInteger(v) && v >= 1`.
 
-#### ❌ C7 — XSS almacenado en el checkout — **ABIERTO**
+#### ✅ C7 — XSS almacenado en el checkout — **CERRADO**
 
-- `frontend/src/pages/Checkout.jsx:436, 661-665, 488, 912`.
-- **Arreglo:** escapar interpolación en modales SweetAlert (helper o `textContent`),
-  validar esos campos en el backend, agregar CSP.
+- `frontend/src/pages/Checkout.jsx` ya usa el helper `escapeHtml` en **18 puntos** de
+  interpolación en modales de SweetAlert (producto, titular, CBU, alias, banco, CUIT, pickup).
+- **Hardening extra (`d372d04`):** `orderController.js` sanea `effectiveShippingAddress`
+  antes de guardarla (quita `<`/`>`, recorta a 200 chars): lo persistido nunca trae markup.
+- `ShippingStatusCard.jsx` (`d372d04`): el `html:` de error pasa por `escapeHtml` (el mensaje
+  del backend puede traer el nombre de un producto controlado por el vendedor).
+- **Pendiente menor:** CSP (no existe todavía). Ver M19.
 
-#### ❌ C8 — Total con recompensas en USD tratado como ARS — **ABIERTO**
+#### ✅ C8 — Total con recompensas en USD tratado como ARS — **CERRADO**
 
-- `orderController.js:1107-1110`, `orderCryptoController.js:109-112`, `config/rewards.js:18-19`.
-- **Arreglo:** convertir a ARS o guardar el descuento aparte. **Y** que
-  `REWARDS_CHECKOUT_ENABLED` sea **falso por defecto** (hoy es verdadero si falta la env).
-- **⚠️ Verificar en el `.env` de producción el valor actual del flag.**
+- `backend/src/config/rewards.js:20-21`: `REWARDS_CHECKOUT_ENABLED` es **`false` por
+  defecto** (antes era `true` si faltaba la env). El descuento de recompensas en checkout
+  está **apagado** salvo que se active explícitamente en el `.env` del backend **y** el flag
+  del front (`VITE_REWARDS_CHECKOUT_ENABLED`).
+- **⚠️ Verificar en el `.env` de producción** que `REWARDS_CHECKOUT_ENABLED` NO esté en `true`
+  (si alguien lo puso, el bug del total vuelve).
 
 #### ❌ C9 — Grupos: miembros sin pagar cuentan para el descuento — **ABIERTO**
 
 - `poolController.js:354-375, 1040-1065`; `groupBuyOrderController.js:400-456`.
 - **Arreglo:** contar solo miembros que fondearon (precio, cupo y cierre).
+- Baja prioridad mientras las compras grupales / `SOCIAL_SELLING` estén apagadas en la UI.
 
 ### Altos
 
-Ninguno de los altos se cerró todavía, salvo lo que toca A9 dentro de los contratos
-(`transferAdmin`/`acceptAdmin` en 2 pasos). Lista completa, sin cambios respecto a la
-auditoría original:
-
 | ID | Tema | Archivo | Estado |
 |---|---|---|---|
-| A1 | Cualquier usuario borra cualquier publicación | `productController.js:513-515` | abierto (verificado 2026-11-29: `findByIdAndUpdate(id, {status:"deleted"})` sin filtrar por seller) |
-| A2 | Vendedor se auto-aprueba la moderación al editar | `productController.js:1137` | abierto |
-| A3 | Mismo agujero en carga masiva | `bulkImportController.js:415` | abierto |
-| A4 | Datos bancarios de vendedores públicos | `userRoutes.js:16` | abierto |
-| A5 | Posible toma de cuentas (email del body) | `authRoutes.js:33`, `attachUser.js:27` | abierto |
-| A6 | `PATCH /api/order/:orderId` no rechaza terceros | `orderController.js:1590-2012` | abierto |
-| A7 | Cancelar orden cripto no consulta la cadena | `orderCryptoController.js:399-498` | abierto |
-| A8 | Billetera de gas drenable | `gasDripService.js:146-153`, `gasRoutes.js:47` | abierto |
-| A9 | Una sola clave controla todo (sin multisig) | varios | **parcial** (contratos en 2 pasos) |
-| A10 | Retiro de referidos con condición de carrera | `referralService.js:359-369` | abierto |
-| A11 | Doble gasto de recompensas | `orderController.js:960-983, 1247` | abierto |
-| A12 | Abuso de referidos | `referralService.js:123-158` | abierto |
-| A13 | Sin validar stock/estado/moderación al crear orden | `orderController.js:624` | abierto |
-| A14 | Bloqueo de colateral ajeno a costo cero | `orderController.js:1999-2003` | abierto |
-| A15 | Reseñas de órdenes nunca pagadas | `reviewController.js:37-49` | abierto |
-| A16 | Backend: 11 avisos npm, 2 críticos | `backend/package*.json` | abierto |
-| A17 | Frontend: 23 avisos npm (`xlsx` sin parche) | `frontend/package*.json` | abierto |
+| A1 | Cualquier usuario borra cualquier publicación | `productController.js` (`deleteProduct`) | ✅ **cerrado** (`d372d04`): filtra por `seller: req.user._id`; admin puede borrar cualquiera; 404 si no matchea |
+| A2 | Vendedor se auto-aprueba la moderación al editar | `productController.js` (`updateProduct`) | ✅ **cerrado** (`d372d04`): **lista blanca** `EDITABLE_FIELDS`, rechaza claves con `.` / `$`, bloquea cambio de `seller` |
+| A3 | Mismo agujero en carga masiva | `bulkImportController.js` | ✅ **cerrado**: construye el producto **campo por campo**; `moderation` nace `pending`, `referral` apagado, `sellerIsVerified`/`status` fuera |
+| A4 | Datos bancarios de vendedores públicos | `userRoutes.js` | ✅ **cerrado** (`d372d04`): `verifyAuth, attachUser` + exige **orden en curso** con ese vendedor (dueño y admin pasan). 403 genérico |
+| A5 | Posible toma de cuentas (email del body) | `authRoutes.js`, `attachUser.js` | ✅ **cerrado** (`d372d04`): la identidad sale **solo del JWT**; no se adoptan cuentas con otro `supabaseId` (409 en `sync-user`, 403 `IDENTITY_MISMATCH` en `attachUser`) |
+| A6 | `PATCH /api/order/:orderId` no rechaza terceros | `orderController.js` (`updateOrder`) | ✅ **cerrado** (`d372d04`): **403** si no es comprador/vendedor/admin (mensaje genérico) |
+| A7 | Cancelar orden cripto no consulta la cadena | `orderCryptoController.js` (`cancelOrder` / `rollbackCryptoOrder`) | ❌ abierto |
+| A8 | Billetera de gas drenable | `gasDripService.js`, `gasRoutes.js` | ❌ abierto |
+| A9 | Una sola clave controla todo (sin multisig) | varios | ⚠️ **parcial** (contratos con admin en 2 pasos) |
+| A10 | Retiro de referidos con condición de carrera | `referralService.js` | ❌ abierto |
+| A11 | Doble gasto de recompensas | `orderController.js` | ❌ abierto |
+| A12 | Abuso de referidos | `referralService.js` | ❌ abierto |
+| A13 | Sin validar stock/estado/moderación al crear orden | `orderController.js` | ❌ abierto |
+| A14 | Bloqueo de colateral ajeno a costo cero | `orderController.js` | ❌ abierto |
+| A15 | Reseñas de órdenes nunca pagadas | `reviewController.js` | ❌ abierto |
+| A16 | Backend: 11 avisos npm, 2 críticos | `backend/package*.json` | ❌ abierto |
+| A17 | Frontend: 23 avisos npm (`xlsx` sin parche) | `frontend/package*.json` | ❌ abierto |
 
 ### Medios
 
 | ID | Tema | Estado |
 |---|---|---|
-| M1 | `deployEscrow.mjs` escribía `ESCROW_CONTRACT_BSC` pero `chains.js` lee otra | **cerrado** (el script v2 escribe las variables correctas) |
-| M2 | Defaults `native`/18 dec en Polygon y Base; chainId desconocido cae a BSC | **abierto** |
-| M3 | `NeroCollateral` no registra a qué vendedor pertenece el bloqueo | **abierto** (requiere redeploy + cambio de backend) |
-| M4 | `NeroGroupBuy`: fondos atrapados si el precio final sube | **abierto** (contrato fuera del flujo activo) |
-| M5 | Sin `SafeERC20` ni whitelist de tokens | **cerrado** (whitelist agregada, no `SafeERC20`) |
-| M6–M27 | Resto | **abiertos** |
+| M1 | `deployEscrow.mjs` escribía `ESCROW_CONTRACT_BSC` pero `chains.js` lee otra | ✅ cerrado (el script v2 escribe las variables correctas) |
+| M2 | Defaults `native`/18 dec en Polygon y Base; chainId desconocido cae a BSC | ❌ abierto (ya no explotable por C4, pero conviene cerrarlo) |
+| M3 | `NeroCollateral` no registra a qué vendedor pertenece el bloqueo | ❌ abierto (requiere redeploy) |
+| M4 | `NeroGroupBuy`: fondos atrapados si el precio final sube | ❌ abierto (contrato fuera del flujo activo) |
+| M5 | Sin `SafeERC20` ni whitelist de tokens | ✅ cerrado (whitelist agregada, no `SafeERC20`) |
+| M6–M9 | Bytecode versionado, SSRF, rutas sin `attachUser`/`isAdmin`, Elit sin filtro de vendedor | ❌ abiertos |
+| M10 | `sendEmail.js` no escapa HTML | ✅ **cerrado** (`d372d04`): helper `esc()` + `buildProductsUl()` en **todas** las interpolaciones de datos de usuario (productos, titular, alias, CBU, proveedor, tracking, dirección, motivo, mensaje de contacto, txHash, pickup) |
+| M11 | `X-Forwarded-For` controlable en el contacto | ❌ abierto |
+| M12 | Comprobante de pago como URL sin validar | ✅ **cerrado** (`d372d04`): sólo `https?://` y ≤2000 chars |
+| M13–M19 | Atomicidad de `adminCompleteOrder`, RPC caído = "liberado", floats, confirmaciones, wallet sin prueba de posesión, Zipnova fallback, sin `helmet`/CSP/rate limit | ❌ abiertos |
+| M20–M25 | Frontend: decimales por defecto, contrato/token sin lista fija, `/auth-test`, Cloudinary sin SRI, preset sin firma, texto del modal | ❌ abiertos |
+| M26–M27 | `node_modules` versionado; `AGENTS.md` publica IP/SSH root | ❌ abiertos |
 
 Además se cerró, no listado en la auditoría: **fallback legacy de `CONTRACT_ADDRESS`** en
 `chains.js` (apagaba BSC en el `.env` pero la red reaparecía en silencio). Commit `9ab7a8d`.
@@ -184,35 +203,31 @@ Además se cerró, no listado en la auditoría: **fallback legacy de `CONTRACT_A
 ### Bloque 1 — Sin código, alto impacto (30 min)
 1. **Rotar credenciales de Transak** (C1b).
 2. **Revisar Supabase**: acceso anónimo y por teléfono apagados, confirmación de email prendida (A5).
-3. **Verificar en el `.env` de producción** `REWARDS_CHECKOUT_ENABLED` (C8).
+3. **Verificar en el `.env` de producción** que `REWARDS_CHECKOUT_ENABLED` NO sea `true` (C8).
 
-### Bloque 2 — Backend, cambios chicos (1–2 días)
-Todo sin redeploy. Empezar por los de una línea:
-4. `isAdmin` en `release-member` (C5) — **una línea**.
-5. Validar `quantity` entero 1..N + schema (C6).
-6. Filtrar por dueño el borrado de productos (A1).
-7. Lista de campos permitidos en edición y carga masiva (A2, A3).
-8. Exigir sesión + orden abierta para datos bancarios (A4).
-9. `403` si quien llama no es participante en `PATCH /api/order` (A6).
-10. No usar el email del body en `authRoutes` (A5).
-11. Escapar HTML en checkout y mails (C7, M10).
-12. Corregir el total con recompensas (C8).
-13. `npm audit fix` en backend (A16).
+### Bloque 2 — Backend, cambios chicos — ✅ **COMPLETADO el 2026-11-30**
 
-### Bloque 3 — Backend, verificación on-chain (2–3 días)
-14. Cruzar `escrow.token`/`seller`/`buyer` contra la orden (C3, la parte del backend).
-15. Consultar la cadena antes de cancelar/borrar una orden cripto (A7).
-16. Límites del gas drip: billetera separada, tope global, reserva atómica (A8).
-17. Condiciones de carrera en referidos/recompensas (A10, A11).
+C5, C6, C7, C8, A1, A2, A3, A4, A5, A6, C3 (backend), C4 (backend), M10, M12.
+
+### Bloque 3 — Backend, verificación on-chain (2–3 días) — **SIGUIENTE**
+4. Consultar la cadena antes de cancelar/borrar una orden cripto (**A7**):
+   hoy, si el depósito ya estaba minado pero la orden no figura `funded`, se cancela solo en
+   la base y los fondos quedan atrapados (`cancelOrder` / `rollbackCryptoOrder`).
+5. Límites del gas drip: billetera separada, tope global, reserva atómica (**A8**); mover el
+   rate limit por `opType` al backend (hoy vive en `localStorage`).
+6. Condiciones de carrera en referidos/recompensas (**A10, A11**) — `findOneAndUpdate` con
+   condición de saldo.
+7. Endurecer la creación de órdenes: stock/estado/moderación (**A13**) y colateral (**A14**).
+8. `npm audit fix` en backend (**A16**).
 
 ### Bloque 4 — Contratos (requiere redeploy y decisiones de diseño)
-18. **A9:** admin en multisig + operador con permisos limitados + reembolso por tiempo
-    vencido. Esto NO es un cambio de una tarde; hay que decidir el esquema de firmas.
-19. M3: registrar el vendedor en el bloqueo de colateral.
-20. M2: defaults seguros en `chains.js` (fallar fuerte en vez de caer a BSC).
+9. **A9:** admin en multisig + operador con permisos limitados + reembolso por tiempo
+   vencido. NO es un cambio de una tarde; hay que decidir el esquema de firmas.
+10. M3: registrar el vendedor en el bloqueo de colateral.
+11. M2: defaults seguros en `chains.js` (fallar fuerte en vez de caer a BSC).
 
 ### Bloque 5 — Resto
-21. C9 (grupos), A12–A15, M6–M27.
+12. C9 (grupos), A12, A15, M6–M9, M11, M13–M27.
 
 ---
 
@@ -226,6 +241,9 @@ Todo sin redeploy. Empezar por los de una línea:
 - **Historial de git:** `mtmsk.txt` sigue recuperable. Ver C1.
 - **Para mainnet:** la wallet `0xF15b...4A94` es de testnet. **Generar una nueva antes de
   producción** y definir el esquema de multisig (A9) ANTES de tocar fondos reales.
+- **Archivos sin versionar en el working tree** (no son de la auditoría; decisión pendiente):
+  `backend/scripts/_cleanMacrotecno.mjs`, el xlsx de precios de Macrotecno y
+  `plantilla-importacion-productos.xlsx`.
 
 ---
 
@@ -233,17 +251,23 @@ Todo sin redeploy. Empezar por los de una línea:
 
 ```bash
 # 1. Verificar que producción está en el commit correcto
-ssh nero "cd /var/www/nero-mvp && git log --oneline -1"   # esperado: 69847bb o posterior
+ssh nero "cd /var/www/nero-mvp && git log --oneline -1"   # esperado: d372d04 o posterior
 
 # 2. Verificar que solo Base está activa
 ssh nero "grep -E '^(ESCROW|COLLATERAL)_CONTRACT_' /var/www/nero-mvp/backend/.env"
 
 # 3. Verificar que los contratos responden
 ssh nero "curl -s http://127.0.0.1:4000/api/config/collateral-options | head -c 400"
+
+# 4. Verificar que las rutas cerradas piden auth (401 = existe y pide sesión)
+ssh nero "curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4000/api/user/bank-accounts/000000000000000000000000"
 ```
 
 **Qué leer primero:** este archivo (secciones 3 y 4), y después el hallazgo puntual en
 `AUDITORIA-SEGURIDAD-2026-11-27.md`.
 
-**Orden recomendado:** arrancar por el **Bloque 2** — son los cambios más baratos, no
-requieren redeploy y cierran 8 hallazgos (C5, C6, A1, A2, A3, A4, A6, A5).
+**Antes de dar por cerrado C8:** confirmar en el server que `REWARDS_CHECKOUT_ENABLED`
+no está en `true`.
+
+**Orden recomendado:** arrancar por el **Bloque 3** — no requiere redeploy y son los que
+mueven dinero, que hoy están todos abiertos (A7, A8, A10, A11, A13, A14).
