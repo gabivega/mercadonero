@@ -27,6 +27,9 @@ import adminStoreRoutes from './src/routes/adminStoreRoutes.js';
 import redirectRoutes from './src/routes/redirectRoutes.js';
 // Contacto público + Botón de Arrepentimiento (Ley 24.240). No requiere auth.
 import contactRoutes from './src/routes/contactRoutes.js';
+// Prerender para bots / agentes de IA: Nginx nos manda acá cuando el
+// User-Agent es un crawler, y servimos HTML con JSON-LD en vez de la SPA vacía.
+import prerenderRoutes from './src/routes/prerenderRoutes.js';
 import startOrderCleanup from './src/services/orderCleanup.js';
 import startElitSyncCron from './src/services/elitSyncCron.js';
 import { getSitemap } from './src/controllers/seoController.js';
@@ -119,6 +122,14 @@ try {
   // Contacto y Botón de Arrepentimiento (footer). Público (sin auth) con
   // rate limit en memoria; el mensaje se envía al admin por mail + Telegram.
   app.use('/api/contact', contactRoutes);
+  // PRERENDER PARA BOTS / AGENTES DE IA.
+  // El frontend es una SPA: a un bot se le devuelve un <div id="root"> vacío.
+  // Estas rutas sirven HTML con JSON-LD (schema.org/Product) en las MISMAS
+  // URLs públicas que ve el humano (/producto/:slug, /c/:slug), así el HTML
+  // prerenderizado y la SPA comparten una única URL canónica.
+  // Quién decide a QUÉ cliente mandar acá es Nginx (por User-Agent).
+  app.use('/', prerenderRoutes);
+
   // Sitemap dinámico para motores de búsqueda (SEO orgánico)
   app.get('/sitemap.xml', getSitemap);
   // Config PÚBLICA de medios de pago crypto: redes con escrow desplegado y su

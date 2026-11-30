@@ -1,0 +1,49 @@
+// ══════════════════════════════════════════════════════════════════════════
+//  RUTAS DE PRERENDER (solo para bots / agentes de IA)
+// ══════════════════════════════════════════════════════════════════════════
+// Estas rutas NO las llama el frontend: las llama Nginx cuando detecta que
+// el User-Agent es un bot (ver el bloque `if ($is_bot)` del server block).
+//
+// Se montan en el MISMO namespace que las URLs públicas del sitio:
+//   GET /producto/:slug   → HTML con JSON-LD del producto
+//   GET /c/:slug          → HTML con la lista de la categoría
+//   GET /__prerender/...  → home (Nginx reescribe "/" aquí)
+//
+// ⚠️ CONFLICTO DE RUTAS: `/producto/:slug` no choca con nada del backend
+// (el API vive todo bajo /api/*), así que es seguro. Pero el orden del
+// montaje en index.js importa: hay que montarlo ANTES del catch-all del SPA.
+//
+// ⚠️ LÍMITE DE ABUSO: un bot malicioso podría pedir 10.000 fichas seguidas y
+// cada una es una query a Mongo con populate. Por eso cada ruta pasa por
+// `rateLimit` (el mismo middleware en memoria que usa shipping). Es una
+// defensa básica; el blindaje real es el cache de Nginx (proxy_cache) que se
+// configura del lado del server para no golpear Node por cada crawler.
+import express from "express";
+import { rateLimit } from "../middleware/rateLimit.js";
+import {
+  prerenderProduct,
+  prerenderHome,
+  prerenderCategory,
+} from "../services/prerenderService.js";
+
+const router = express.Router();
+
+// Cuota pensada para crawlers legítimos: Google/Bing piden lento y con
+// backoff; los scrapers agresivos piden en ráfaga. 60/min por IP permite
+// indexar miles de URLs en un rato sin que un solo host nos coma la DB.
+const botLimit = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  message: "Demasiadas solicitudes.",
+  // Sin auth no hay `req.user`: la clave es la IP real (trust proxy = 1).
+  keyGenerator: (req) => `prerender:${req.ip || "unknown"}`,
+});
+
+router.get("/producto/:slug", botLimit, prerenderProduct);
+router.get("/c/:slug", botLimit, prerenderCategory);
+// Home. Nginx la menciona como `/__prerender/home`; también se expone en
+// `/__prerender/` por comodidad al testear a mano.
+router.get("/__prerender/home", botLimit, prerenderHome);
+router.get("/__prerender/", botLimit, prerenderHome);
+
+export default router;

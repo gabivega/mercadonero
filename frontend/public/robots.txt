@@ -1,18 +1,33 @@
-# ──────────────────────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════
 # robots.txt — Mercado Nero
-# ──────────────────────────────────────────────────────────────
-# ⚠️ SITIO AÚN NO ONLINE: bloqueamos toda la indexación.
-# Al salir a producción, descomentá la "VERSIÓN PARA PRODUCCIÓN"
-# y borrá el bloque de bloqueo de abajo.
-# ──────────────────────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════
+# Mercado Nero es un marketplace argentino con COMPRA PROTEGIDA
+# (escrow): el comprador paga, el dinero queda retenido y el
+# vendedor tiene un colateral bloqueado como garantía.
+#
+# Este archivo define DOS políticas distintas:
+#   1. BUSCADORES: indexación normal del catálogo público.
+#   2. AGENTES DE IA: acceso EXPLÍCITO a las fichas de producto,
+#      para que un agente pueda descubrir, comparar y recomendar.
+#
+# ⚠️ Las rutas de contenido (producto, categoría, home) tienen
+#    una versión HTML prerenderizada con JSON-LD schema.org que
+#    se sirve automáticamente a los bots. Un agente NO necesita
+#    ejecutar JavaScript para leer un producto.
+#    Ver backend/src/services/prerenderService.js
+#
+# ⚠️ SITIO AÚN NO ONLINE: el bloque global de abajo sigue
+#    bloqueando. Al lanzar, borrá el bloque "BLOQUEO TEMPORAL".
+# ══════════════════════════════════════════════════════════════
+
+# ── BLOQUEO TEMPORAL (borrar al salir a producción) ────────────
 User-agent: *
 Disallow: /
 
 # ── VERSIÓN PARA PRODUCCIÓN (activar al lanzar) ────────────────
+# # BUSCADORES TRADICIONALES
 # User-agent: *
 # Allow: /
-#
-# # Zonas privadas / transaccionales que no deben indexarse
 # Disallow: /perfil
 # Disallow: /billetera
 # Disallow: /notificaciones
@@ -24,5 +39,56 @@ Disallow: /
 # Disallow: /historial
 # Disallow: /checkout/
 # Disallow: /cart
+# Disallow: /admin
+# # El API no es contenido indexable. Los agentes usan el HTML
+# # con JSON-LD, no el endpoint interno.
+# Disallow: /api/
+#
+# # AGENTES DE IA / CRAWLERS DE LLM
+# # Se declaran explícitamente porque el acceso es una decisión de
+# # negocio: queremos que los agentes NOS VEAN (descubrimiento de
+# # producto) pero que no rastreen zonas transaccionales ni el API.
+# User-agent: GPTBot
+# User-agent: ChatGPT-User
+# User-agent: OAI-SearchBot
+# User-agent: ClaudeBot
+# User-agent: Claude-Web
+# User-agent: anthropic-ai
+# User-agent: PerplexityBot
+# User-agent: Perplexity-User
+# User-agent: Google-Extended
+# User-agent: CCBot
+# User-agent: meta-externalagent
+# User-agent: Amazonbot
+# User-agent: cohere-ai
+# User-agent: YouBot
+# Allow: /$
+# Allow: /producto/
+# Allow: /c/
+# Allow: /llms.txt
+# Allow: /sitemap.xml
+# Disallow: /perfil
+# Disallow: /billetera
+# Disallow: /notificaciones
+# Disallow: /mensajes
+# Disallow: /compras
+# Disallow: /order/
+# Disallow: /publicaciones
+# Disallow: /favoritos
+# Disallow: /historial
+# Disallow: /checkout/
+# Disallow: /cart
+# Disallow: /admin
+# Disallow: /api/
+#
+# # SCRAPERS COMERCIALES DE SEO: no indexan ni dan tráfico, solo
+# # consumen recursos. Además el endpoint de prerender los corta
+# # a 60 req/min por IP.
+# User-agent: AhrefsBot
+# User-agent: SemrushBot
+# User-agent: MJ12bot
+# User-agent: DotBot
+# User-agent: BLEXBot
+# Disallow: /
 #
 # Sitemap: https://mercadonero.com/sitemap.xml

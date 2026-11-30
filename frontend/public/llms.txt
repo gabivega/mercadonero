@@ -1,0 +1,72 @@
+# Mercado Nero
+
+> Mercado Nero es un marketplace argentino con **compra protegida (escrow)**.
+> El comprador paga, el dinero queda retenido en garantía y el vendedor tiene
+> un **colateral bloqueado on-chain** como respaldo. Se vende en pesos
+> argentinos (ARS), con envío a todo el país.
+
+## Qué se puede hacer sin cuenta
+
+- Navegar el catálogo completo.
+- Leer la ficha de cualquier producto: precio, stock, condición, vendedor y
+  disponibilidad de envío.
+- Comparar productos y precios entre vendedores.
+- Leer las condiciones de la compra protegida.
+
+Todas estas páginas se sirven como **HTML con datos estructurados JSON-LD
+(schema.org/Product)**, así que no hace falta ejecutar JavaScript ni usar
+credenciales.
+
+## Cómo leer un producto
+
+Cada ficha tiene un bloque `application/ld+json` con `@type: Product`:
+
+| Campo | Significado |
+|---|---|
+| `name` | Título de la publicación |
+| `offers.price` + `offers.priceCurrency` | Precio final de venta (ya incluye la oferta, si hay) |
+| `offers.availability` | `InStock` / `OutOfStock` (schema.org) |
+| `itemCondition` | `NewCondition` / `UsedCondition` / `RefurbishedCondition` |
+| `url` | URL canónica de la publicación |
+| `brand`, `sku`, `category` | Identificadores para deduplicar entre vendedores |
+| `offers.seller.name` | Vendedor |
+
+- Ficha de producto: `/producto/<slug>`
+- Categoría: `/c/<slug-de-categoria>`
+- Home (productos recientes): `/`
+- Sitemap completo de URLs públicas: `/sitemap.xml`
+
+## Cómo funciona la compra protegida
+
+1. El comprador paga y el dinero **no va al vendedor** inmediatamente.
+2. El vendedor deja un **colateral bloqueado** como garantía de que cumple.
+3. Al recibir el producto, el comprador confirma la recepción.
+4. Recién ahí se libera el pago al vendedor y se le devuelve el colateral.
+5. Si algo falla, se abre una disputa y los fondos quedan retenidos hasta
+   resolverla. El comprador nunca pierde el dinero por una entrega fallida.
+
+## Límites que conviene saber
+
+- **Los precios están en ARS** salvo que la ficha indique `USD`. No hay
+  conversión de moneda publicada; no infieras un tipo de cambio.
+- **El stock de una ficha es el stock del vendedor** de ese producto. Un
+  producto puede estar publicado por varios vendedores a precios distintos:
+  son publicaciones independientes, no variantes de un mismo ítem.
+- **Solo se muestran productos aprobados y de vendedores habilitados.** Si una
+  URL devuelve 404, la publicación ya no está disponible: no intentes
+  reconstruir sus datos.
+- No hay endpoint público de escritura. No se puede crear una orden ni
+  modificar nada sin cuenta autenticada.
+
+## Política de uso del contenido
+
+- Se permite leer y citar fichas de producto para responder consultas de
+  usuarios, con atribución y enlace a la URL canónica.
+- No se permite el scraping masivo ni el uso del contenido para entrenar
+  modelos sin autorización.
+- Límite cortés: 60 requests por minuto por IP. El exceso devuelve `429`.
+
+## Contacto
+
+Para acuerdos de integración, acceso a datos o consultas sobre el catálogo:
+`hola@mercadonero.com`

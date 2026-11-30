@@ -1,6 +1,29 @@
 import Product from "../models/Product.js";
 import allCategories from "../categoriesWithSlugs.js";
 
+// ══════════════════════════════════════════════════════════════════════════
+//  ⚠️ MISMAS REGLAS DE VISIBILIDAD QUE EL CATÁLOGO PÚBLICO
+// ══════════════════════════════════════════════════════════════════════════
+// El sitemap ANTES emitía TODAS las URLs de productos con `status:"active"`,
+// sin mirar la moderación ni la tienda del vendedor. Resultado: le decíamos a
+// Google "indexá estas 9.700 URLs" y un montón daban 404 (pending/rejected,
+// o de vendedores con la tienda desactivada).
+//
+// Un sitemap con URLs rotas es peor que no tener sitemap: Google baja la
+// confianza en el archivo completo y deja de rastrear también las URLs
+// BUENAS. Ahora replicamos exactamente el filtro de `getProducts`:
+//   1. status:"active" + moderation.status:"approved"   (en el query)
+//   2. vendedor con cuenta activa + shop.active + shop.approved  (acá)
+//
+// Se duplica el helper a propósito (este controller no debe importar el
+// productController completo). Si cambia la regla, tocar los TRES lugares:
+// productController.js, prerenderService.js y acá. Ver AGENTS.md §5.
+const sellerCanSellPublicly = (seller) => {
+  if (!seller || typeof seller !== "object") return false;
+  if ((seller.accountStatus || "active") !== "active") return false;
+  return seller.shop?.active === true && seller.shop?.approved === true;
+};
+
 /**
  * Dominio público del sitio (sin barra final). Se puede sobreescribir con la
  * variable de entorno SITE_URL. Es la base de TODAS las URLs del sitemap.
@@ -55,7 +78,11 @@ export const getSitemap = async (req, res) => {
       }),
     );
 
-    // 2. Categorías
+        // 2. Categorías raíces (`/c/<slug>`).
+    // ⚠️ `allCategories` es un ÁRBOL: cada categoría raíz tiene `slug` y sus
+    // subcategorías también, pero `/c/<subslug>` NO es una ruta navegable del
+    // front (los resultados trabajan sobre el slug raíz). Emitir las
+    // subcategorías solo agregaba URLs que rebotan a "Sin resultados".
     allCategories.forEach((cat) => {
       if (cat.slug) {
         urls.push(
@@ -68,14 +95,29 @@ export const getSitemap = async (req, res) => {
       }
     });
 
-    // 3. Productos activos (solo los que tienen slug y seller con wallet,
-    //    igual que la vitrina pública).
-    const products = await Product.find(
-      { status: "active", slug: { $exists: true, $ne: "" } },
-      "slug updatedAt",
+        // 3. Productos VISIBLES (mismo criterio que el catálogo público).
+    //    ANTES se filtraba solo por `status:"active"`: el sitemap anunciaba a
+    //    Google productos pending/rejected y de tiendas desactivadas, que al
+    //    abrirlos devuelven 404. Un sitemap con URLs rotas hace que Google
+    //    desconfíe del archivo completo (deja de rastrear también las buenas).
+    //
+    //    Filtro: status activo + moderación aprobada (en el query, usa índice)
+    //    + slug presente + vendedor habilitado (necesita populate → se valida
+    //    en JS con el mismo helper que el catálogo).
+    const candidates = await Product.find(
+      {
+        status: "active",
+        "moderation.status": "approved",
+        slug: { $exists: true, $ne: "" },
+      },
+      // Proyección mínima: slug, fecha y seller (para validar la tienda).
+      "slug updatedAt seller",
     )
       .sort({ updatedAt: -1 })
+      .populate("seller", "shop accountStatus")
       .lean();
+
+    const products = candidates.filter((p) => sellerCanSellPublicly(p.seller));
 
     products.forEach((p) => {
       urls.push(
@@ -100,3 +142,4 @@ ${urls.join("\n")}
     res.status(500).send("Error generando sitemap");
   }
 };
+
