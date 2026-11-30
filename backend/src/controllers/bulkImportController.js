@@ -411,17 +411,55 @@ export const bulkImport = async (req, res) => {
       }
 
       try {
+                // ⛔ AUDITORÍA A3: acá se hacía `...productData`, es decir se volcaba
+        // TODO lo que viniera en el body al documento. `mapRowToProduct` arma
+        // un objeto acotado, pero el endpoint recibe `products` YA MAPEADOS del
+        // cliente: nada impide que un atacante agregue campos extra
+        // (`moderation: {status:"approved"}`, `referral: {enabled:true,percent:100}`,
+        // `sellerIsVerified: true`, etc.). Por eso ahora construimos el
+        // producto CAMPO POR CAMPO con lista blanca. `seller`, `sellerName`,
+        // `sellerIsVerified`, `status`, `moderation` y `referral` quedan
+        // SIEMPRE bajo control del servidor.
+        const {
+          name, brand, description, price, currency, sale, stock, category,
+          subCategory, condition, images, specifications, sku,
+        } = productData || {};
+
         const newProduct = new Product({
-          ...productData,
+          name,
+          brand,
+          description,
+          price,
+          currency,
+          sale:
+            sale && typeof sale === "object"
+              ? { active: sale.active === true, price: Number(sale.price) || 0 }
+              : { active: false, price: 0 },
+          stock,
+          category,
+          subCategory: subCategory || "",
+          condition,
+          images,
+          specifications: Array.isArray(specifications) ? specifications : [],
+          sku: typeof sku === "string" ? sku : "",
+          listingType: "product",
+          source: "manual",
+          // Referidos: deshabilitado por defecto. El vendedor lo activa después
+          // desde el editor, que sí valida el tope global (`resolveProductReferral`).
+          referral: { enabled: false, percent: 0 },
           shipping: buildShipping(productData),
           seller: userId,
           sellerName: userProfile?.shop?.name || userProfile?.username,
           sellerIsVerified: userProfile?.isVerified || false,
           // Ubicación: la del archivo si vino, si no la del vendedor.
-          location: productData?.location?.city
-            ? productData.location
-            : sellerLocation,
+          location:
+            productData?.location?.city && productData?.location?.province
+              ? { city: productData.location.city, province: productData.location.province }
+              : sellerLocation,
           status: "active",
+          // Nace PENDIENTE de moderación, igual que createProduct. Antes, con el
+          // spread, mandar moderation.status:"approved" saltaba la revisión.
+          moderation: { status: "pending" },
         });
 
         const savedProduct = await newProduct.save();

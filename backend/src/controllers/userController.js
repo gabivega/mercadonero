@@ -1,5 +1,6 @@
 import User from "../models/User.js";
 import Product from "../models/Product.js";
+import Order from "../models/Order.js";
 import { notifyAdmin, escapeTelegramHtml as tgEsc } from "../services/telegramService.js";
 
 // -- VALIDACION DE TELEFONO (defensa en profundidad) --
@@ -353,11 +354,55 @@ export const getPublicUserProfile = async (req, res) => {
   }
 };
 
+// ⛔ AUDITORÍA A4: DATOS BANCARIOS PRIVADOS.
+// Antes esta ruta era PÚBLICA (`router.get('/bank-accounts/:sellerId', getBankAccounts)`):
+// sin sesión, con solo el id del vendedor (que es público en el catálogo),
+// devolvía banco, titular, CBU, CUIT y alias. Eso es un kit listo para
+// phishing y para que un atacante le pague "mal" y exija devolución a otra
+// cuenta. Ahora exigimos sesión (`verifyAuth` en la ruta) y que el comprador
+// que pregunta tenga una ORDEN con ese vendedor que esté en una etapa donde
+// realmente necesita los datos: recién creada, esperando/verificando pago o ya
+// pagada. Una orden cerrada (completada/cancelada/reembolsada) ya no habilita
+// la consulta, y el propio dueño siempre puede ver los suyos.
+const BANK_ACCOUNTS_VISIBLE_ORDER_STATUSES = [
+  "pending_payment",
+  "awaiting_collateral",
+  "verifying_payment",
+  "paid",
+];
+
 export const getBankAccounts = async (req, res) => {
   try {
     const { sellerId } = req.params;
 
-        // Traemos tanto las cuentas de la raíz (fuente de verdad única: perfil,
+    // El dueño puede ver sus propias cuentas; el resto necesita una orden.
+    const requesterId = req.user?._id;
+    const isOwner = requesterId && String(requesterId) === String(sellerId);
+    const isAdmin = req.user?.role === "admin";
+
+    if (!isOwner && !isAdmin) {
+      if (!requesterId) {
+        return res
+          .status(401)
+          .json({ success: false, message: "Iniciá sesión para ver los datos de pago." });
+      }
+      const hasOpenOrder = await Order.exists({
+        buyer: requesterId,
+        seller: sellerId,
+        status: { $in: BANK_ACCOUNTS_VISIBLE_ORDER_STATUSES },
+      });
+      if (!hasOpenOrder) {
+        // 403 genérico: no revelamos si el vendedor existe o tiene cuentas.
+        return res.status(403).json({
+          success: false,
+          message:
+            "Los datos bancarios solo están disponibles cuando tenés una compra en curso con este vendedor.",
+        });
+      }
+        }
+
+
+    // Traemos tanto las cuentas de la raíz (fuente de verdad única: perfil,
     // gestionado por BankAccountSection para compradores Y vendedores) como
     // las del shop (solo como fallback de migración para vendedores antiguos).
     const seller = await User.findById(sellerId).select(

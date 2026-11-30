@@ -13,7 +13,7 @@ router.put('/update-profile', verifyAuth, attachUser, updateProfile);
 router.get('/profile', verifyAuth, attachUser, getUserProfile);
 router.post('/new-address', verifyAuth, attachUser, newAddress);
 router.delete('/address/:addressId', verifyAuth, attachUser, deleteAddress);
-router.get('/bank-accounts/:sellerId', getBankAccounts);
+router.get('/bank-accounts/:sellerId', verifyAuth, attachUser, getBankAccounts);
 
 // Onboarding de vendedor
 router.post('/seller-onboarding', verifyAuth, attachUser, completeSellerOnboarding);

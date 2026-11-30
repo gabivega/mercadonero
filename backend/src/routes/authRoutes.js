@@ -28,20 +28,39 @@ import { notifyAdmin, escapeTelegramHtml as tgEsc } from "../services/telegramSe
  */
 router.post("/sync-user", verifyAuth, async (req, res) => {
   try {
-    const { did } = req.user;
-    // El email del JWT es la fuente de verdad; usamos el del body como fallback.
-        const email = (req.user.email || req.body?.email || "").toLowerCase().trim();
+        const { did } = req.user;
+    // ⛔ AUDITORÍA A5: TOMA DE CUENTAS.
+    // Antes: `const email = (req.user.email || req.body?.email || "")`. Si el
+    // JWT no traía email (login por teléfono / OTP), el endpoint confiaba en el
+    // email del BODY, y más abajo adoptaba (y reescribía el supabaseId de)
+    // cualquier usuario con ese email. Un atacante podía mandar el email de
+    // un admin y quedarse con su cuenta. La identidad SOLO sale del JWT
+    // validado contra Supabase; el body no puede dictar quién sos.
+    const email = String(req.user.email || "").toLowerCase().trim();
         // Normalizamos la wallet a minúsculas (las EVM son case-insensitive). Solo
     // se usa para BUSCAR/validar colisiones; NO se persiste desde este endpoint.
     const walletAddress = req.body?.walletAddress
       ? String(req.body.walletAddress).trim().toLowerCase()
       : undefined;
 
-    // 1. Buscamos por el id de Supabase.
+        // 1. Buscamos por el id de Supabase.
     let user = did ? await User.findOne({ supabaseId: did }) : null;
     // 2. Fallback por email (vinculación de cuentas preexistentes).
+    // ⛔ A5: el fallback por email SOLO sirve para adoptar cuentas HUÉRFANAS
+    // (sin `supabaseId`). Si el email ya pertenece a una cuenta que tiene OTRO
+    // supabaseId, esa cuenta es de otra identidad de auth: NO la tocamos y
+    // devolvemos 409. Sin este chequeo, cualquier JWT cuyo email coincidiera
+    // se quedaba con la cuenta (incluidos admins) y le pisaba el supabaseId.
     if (!user && email) {
-      user = await User.findOne({ email });
+      const byEmail = await User.findOne({ email });
+      if (byEmail && byEmail.supabaseId && did && String(byEmail.supabaseId) !== String(did)) {
+        return res.status(409).json({
+          message:
+            "Ese email ya está asociado a otra forma de inicio de sesión. Ingresá con el método con el que te registraste.",
+          code: "EMAIL_ALREADY_LINKED",
+        });
+      }
+      user = byEmail;
     }
 
     // 2.b Fallback por walletAddress.

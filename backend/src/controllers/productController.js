@@ -512,7 +512,25 @@ export const toggleProductStatus = async (req, res) => {
 // Sugiero borrado lÃ³gico (cambiar status a 'deleted') para no romper el historial de ventas
 export const deleteProduct = async (req, res) => {
   try {
-    await Product.findByIdAndUpdate(req.params.id, { status: "deleted" });
+    // â›” AUDITORÃA A1: el borrado NO filtraba por dueÃ±o. Cualquier usuario
+    // logueado podÃ­a borrar la publicaciÃ³n de otro con solo conocer el id
+    // (`findByIdAndUpdate(id, {status:"deleted"})`). Ahora el filtro incluye
+    // `seller: req.user._id`: si el producto es de otro, no matchea y
+    // devolvemos 404 (mismo mensaje que "no existe", para no filtrar ids).
+    // Un admin puede borrar cualquiera (necesario para moderaciÃ³n).
+    const isAdmin = req.user?.role === "admin";
+    const filter = isAdmin
+      ? { _id: req.params.id }
+      : { _id: req.params.id, seller: req.user._id };
+
+    const updated = await Product.findOneAndUpdate(filter, {
+      status: "deleted",
+    });
+    if (!updated) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Producto no encontrado." });
+    }
     res.json({ success: true, message: "Producto eliminado" });
   } catch (error) {
     res.status(500).json({ message: "Error al eliminar" });
@@ -1133,8 +1151,48 @@ export const getProductById = async (req, res) => {
 export const updateProduct = async (req, res) => {
   console.log("en update product")
   try {
-    const { id } = req.params;
-    const updateData = req.body;
+        const { id } = req.params;
+
+    // â›” AUDITORÃA A2: MASS ASSIGNMENT al editar.
+    // Antes se pasaba `req.body` ENTERO a `findByIdAndUpdate`, quitando solo
+    // `slug` y `moderation` (clave plana). Como Mongo/Mongoose aceptan claves
+    // con punto, un vendedor podÃ­a mandar `{"moderation.status":"approved"}` y
+    // AUTO-APROBARSE la publicaciÃ³n, o reescribir `sellerIsVerified`, `rating`,
+    // `sold`, `views`, `seller` (dueÃ±o) y precios arbitrarios.
+    //
+    // Ahora: (a) rechazamos claves con "." o que empiecen con "$" (path
+    // traversal / operadores de Mongo) y (b) dejamos pasar solo los campos de
+    // negocio editables por el vendedor. Lo que no estÃ© permitido se descarta
+    // en silencio, y el resto del handler (referral, shipping, slug, moderaciÃ³n)
+    // trabaja sobre este objeto YA filtrado: nada de lo que el cliente mande
+    // puede tocar moderaciÃ³n, dueÃ±o, mÃ©tricas ni verificaciÃ³n.
+    const EDITABLE_FIELDS = new Set([
+      "name", "description", "price", "currency", "category", "subCategory",
+      "subcategory", "condition", "brand", "model", "listingType", "images",
+      "stock", "sku", "specifications", "location", "shipping", "payment",
+      "sale", "socialSelling", "referral", "providerRef",
+    ]);
+
+    const hasUnsafeKey = (obj) => {
+      if (!obj || typeof obj !== "object") return false;
+      if (Array.isArray(obj)) return obj.some(hasUnsafeKey);
+      return Object.keys(obj).some((k) => {
+        if (k.includes(".") || k.startsWith("$")) return true;
+        return hasUnsafeKey(obj[k]);
+      });
+    };
+
+    if (hasUnsafeKey(req.body)) {
+      return res.status(400).json({
+        success: false,
+        message: "La actualizaciÃ³n contiene campos no permitidos.",
+      });
+    }
+
+    const updateData = {};
+    for (const key of Object.keys(req.body || {})) {
+      if (EDITABLE_FIELDS.has(key)) updateData[key] = req.body[key];
+    }
 
     // 1. Buscamos el producto
     const product = await Product.findById(id);
@@ -1148,6 +1206,19 @@ export const updateProduct = async (req, res) => {
       return res.status(403).json({ 
         success: false, 
         message: "No tenÃ©s permisos para editar este producto." 
+      });
+    }
+
+    // â›” AUDITORÃA A2 (defensa en profundidad): el dueÃ±o NUNCA deberÃ­a poder
+    // reasignar el producto a otro usuario. Ya estÃ¡ fuera de EDITABLE_FIELDS,
+    // pero dejamos el chequeo explÃ­cito por si alguien lo re-agrega.
+    if (
+      req.body?.seller !== undefined &&
+      String(req.body.seller) !== String(product.seller)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "No puedes reasignar la publicacion a otro usuario.",
       });
     }
 
@@ -1282,48 +1353,48 @@ export const updateProduct = async (req, res) => {
   }
 };
 // ----------------------------------------------------------------------------
-// getMyProductById — detalle COMPLETO de un producto propio (para EDITAR)
+// getMyProductById - detalle COMPLETO de un producto propio (para EDITAR)
 // ----------------------------------------------------------------------------
-// ¿Por qué existe si ya hay `getProductById`?
+// Por quÃ© existe si ya hay `getProductById`?
 //
-//  1. `getProducts`/`getMyProducts` usan la proyección `-description
-//     -specifications` para aligerar el listado (100 filas con descripción
+//  1. `getProducts`/`getMyProducts` usan la proyeccion `-description
+//     -specifications` para aligerar el listado (100 filas con descripciÃ³n
 //     completa inflan el payload). Consecuencia: el objeto que el panel tiene en
 //     memoria NO trae `description`, y como el textarea es `required`, el
-//     navegador BLOQUEA el guardado de cualquier edición ("la descripción está
-//     vacía"). El bug NO era del formulario: era del origen de los datos.
+//     navegador BLOQUEA el guardado de cualquier ediciÃ³n ("la descripciÃ³n estÃ¡
+//     vacÃ­a"). El bug NO era del formulario: era del origen de los datos.
 //
-//  2. `getProductById` (público) exige status "active" + moderation
+//  2. `getProductById` (pÃºblico) exige status "active" + moderation
 //     "approved" + vendedor habilitado. Un producto `pending`, `paused` o
-//     `out_of_stock` — justo los que más se quieren editar — devolvería 404.
+//     `out_of_stock` - justo los que mÃ¡s se quieren editar - devolverÃ­a 404.
 //
-// Este endpoint devuelve el documento TAL CUAL (sin proyectar) y solo al DUEÑO.
-// El front lo llama al abrir el modal de edición, así el formulario se precarga
-// con lo que realmente está en la base.
+// Este endpoint devuelve el documento TAL CUAL (sin proyectar) y solo al DUEÃ‘O.
+// El front lo llama al abrir el modal de ediciÃ³n, asÃ­ el formulario se precarga
+// con lo que realmente estÃ¡ en la base.
 export const getMyProductById = async (req, res) => {
   try {
     const { id } = req.params;
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ success: false, message: "ID inválido." });
+      return res.status(400).json({ success: false, message: "ID invÃ¡lido." });
     }
 
-    // Sin proyección: necesitamos description/specifications completas.
+    // Sin proyecciÃ³n: necesitamos description/specifications completas.
     const product = await Product.findById(id).lean();
 
     if (!product) {
       return res.status(404).json({ success: false, message: "Producto no encontrado." });
     }
 
-    // SEGURIDAD: solo el dueño puede leer su producto completo (incluye datos
-    // internos como costos/markup que NO deben salir al público).
+    // SEGURIDAD: solo el dueÃ±o puede leer su producto completo (incluye datos
+    // internos como costos/markup que NO deben salir al pÃºblico).
     if (String(product.seller) !== String(req.user._id)) {
-      return res.status(403).json({ success: false, message: "No tenés permiso sobre esta publicación." });
+      return res.status(403).json({ success: false, message: "No tenÃ©s permiso sobre esta publicaciÃ³n." });
     }
 
     res.status(200).json({ success: true, product });
   } catch (error) {
     console.error("Error en getMyProductById:", error);
-    res.status(500).json({ success: false, message: "Error al obtener la publicación." });
+    res.status(500).json({ success: false, message: "Error al obtener la publicaciÃ³n." });
   }
 };

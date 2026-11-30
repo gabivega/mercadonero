@@ -5,6 +5,31 @@ const resend = new Resend(process.env.RESEND_API_KEY);
 
 // Remitente predeterminado (cambiar por tu dominio cuando lo verifiques)
 const FROM_EMAIL = process.env.RESEND_FROM_EMAIL; 
+
+// ── ESCAPE DE HTML PARA LOS MAILS ─────────────────────────────────────────
+// ⛔ AUDITORÍA M10: los mails interpolaban datos del usuario (nombre de
+// producto, nombre del comprador, dirección, motivo, mensaje de contacto,
+// txHash, etc.) DIRECTAMENTE en el `html`. Eso es XSS en el cliente de correo
+// (y, si el mail se reenvía o se renderiza en el panel de admin como HTML,
+// también en la app). Centralizamos el escape acá y lo aplicamos en cada
+// interpolación de un valor de usuario. Los valores NUMÉRICOS y propios del
+// sistema (pedazo de _id, fechas) no lo necesitan, pero escapar un número no
+// rompe nada, así que por defecto se escapa todo lo que venga de afuera.
+const esc = (v) =>
+  String(v ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+// Helper: arma el <ul> de productos escapando cada título.
+const buildProductsUl = (products) =>
+  Array.isArray(products) && products.length > 0
+    ? `<ul style="margin: 10px 0; padding-left: 20px;">${products
+        .map((item) => `<li style="margin-bottom: 4px;">${esc(item.title || item.name || "")}</li>`)
+        .join("")}</ul>`
+    : '<p style="margin: 5px 0;">Sin detalle de productos</p>'; 
 /**
  * Notificación: Nueva Orden Creada (al Comprador)
  */
@@ -19,11 +44,7 @@ export const sendOrderCreatedToBuyer = async ({
 }) => {
   try {
     const shortOrderId = String(orderId).slice(-6).toUpperCase();
-    const productListHtml = Array.isArray(products) && products.length > 0
-      ? `<ul style="margin: 10px 0; padding-left: 20px;">
-          ${products.map(item => `<li style="margin-bottom: 4px;">${item.title || item.name}</li>`).join('')}
-        </ul>`
-      : '<p style="margin: 5px 0;">Sin detalle de productos</p>';
+    const productListHtml = buildProductsUl(products);
 
     const { data, error } = await resend.emails.send({
       from: FROM_EMAIL,
@@ -37,10 +58,10 @@ export const sendOrderCreatedToBuyer = async ({
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0 0 8px 0; font-size: 13px; font-weight: bold; color: #333;">Productos:</p>
             ${productListHtml}
-            <p style="margin: 10px 0 8px 0; border-top: 1px solid #e4e4e7; padding-top: 8px;"><strong>Monto a pagar:</strong> $${amount} ARS</p>
-            <p style="margin: 5px 0;"><strong>Titular:</strong> ${vendorName}</p>
-            ${vendorAlias ? `<p style="margin: 5px 0;"><strong>Alias:</strong> <code>${vendorAlias}</code></p>` : ''}
-            ${vendorCbu ? `<p style="margin: 5px 0;"><strong>CBU/CVU:</strong> <code>${vendorCbu}</code></p>` : ''}
+            <p style="margin: 10px 0 8px 0; border-top: 1px solid #e4e4e7; padding-top: 8px;"><strong>Monto a pagar:</strong> $${esc(amount)} ARS</p>
+            <p style="margin: 5px 0;"><strong>Titular:</strong> ${esc(vendorName)}</p>
+            ${vendorAlias ? `<p style="margin: 5px 0;"><strong>Alias:</strong> <code>${esc(vendorAlias)}</code></p>` : ''}
+            ${vendorCbu ? `<p style="margin: 5px 0;"><strong>CBU/CVU:</strong> <code>${esc(vendorCbu)}</code></p>` : ''}
           </div>
 
           <p style="font-size: 13px; color: #666;">
@@ -90,11 +111,7 @@ export const sendOrderCreatedToVendor = async ({
 }) => {
   try {
     const shortOrderId = String(orderId).slice(-6).toUpperCase();
-    const productListHtml = Array.isArray(products) && products.length > 0
-      ? `<ul style="margin: 10px 0; padding-left: 20px;">
-          ${products.map(item => `<li style="margin-bottom: 4px;">${item.title || item.name}</li>`).join('')}
-        </ul>`
-      : '<p style="margin: 5px 0;">Sin detalle de productos</p>';
+    const productListHtml = buildProductsUl(products);
 
     const { data, error } = await resend.emails.send({
       from: FROM_EMAIL,
@@ -103,12 +120,12 @@ export const sendOrderCreatedToVendor = async ({
       html: `
         <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 8px;">
           <h2 style="color: #111;">¡Tienes una nueva orden de compra!</h2>
-          <p>El comprador <strong>${buyerName}</strong> inició la orden <strong>#${shortOrderId}</strong>.</p>
+          <p>El comprador <strong>${esc(buyerName)}</strong> inició la orden <strong>#${shortOrderId}</strong>.</p>
 
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0 0 8px 0; font-weight: bold; color: #333;">Productos:</p>
             ${productListHtml}
-            <p style="margin: 10px 0 0 0; border-top: 1px solid #e4e4e7; padding-top: 8px;"><strong>Monto Total:</strong> $${amount} ARS</p>
+            <p style="margin: 10px 0 0 0; border-top: 1px solid #e4e4e7; padding-top: 8px;"><strong>Monto Total:</strong> $${esc(amount)} ARS</p>
           </div>
 
           <p style="font-size: 13px; color: #555;">
@@ -202,14 +219,14 @@ export const sendShippingDetailsToBuyer = async ({
 
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0 0 8px 0; font-size: 13px; font-weight: bold; color: #333;">Datos de envío:</p>
-            <p style="margin: 5px 0;"><strong>Proveedor:</strong> ${providerDisplay}</p>
-            ${trackingNumber ? `<p style="margin: 5px 0;"><strong>N° de seguimiento:</strong> <code>${trackingNumber}</code></p>` : ''}
+            <p style="margin: 5px 0;"><strong>Proveedor:</strong> ${esc(providerDisplay)}</p>
+            ${trackingNumber ? `<p style="margin: 5px 0;"><strong>N° de seguimiento:</strong> <code>${esc(trackingNumber)}</code></p>` : ''}
             <p style="margin: 10px 0 5px 0; border-top: 1px solid #e4e4e7; padding-top: 8px;"><strong>Dirección de entrega:</strong></p>
             <p style="margin: 0; color: #555;">
-              ${shippingAddress?.street || ''} ${shippingAddress?.streetNumber || ''}
-              ${shippingAddress?.city ? ', ' + shippingAddress.city : ''}
-              ${shippingAddress?.province ? ', ' + shippingAddress.province : ''}
-              ${shippingAddress?.zipCode ? ' - CP ' + shippingAddress.zipCode : ''}
+              ${esc(shippingAddress?.street || '')} ${esc(shippingAddress?.streetNumber || '')}
+              ${shippingAddress?.city ? ', ' + esc(shippingAddress.city) : ''}
+              ${shippingAddress?.province ? ', ' + esc(shippingAddress.province) : ''}
+              ${shippingAddress?.zipCode ? ' - CP ' + esc(shippingAddress.zipCode) : ''}
             </p>
             <p style="margin: 10px 0 0 0; border-top: 1px solid #e4e4e7; padding-top: 8px;"><strong>Monto de la orden:</strong> $${amount} ARS</p>
           </div>
@@ -341,7 +358,7 @@ export const sendRefundRequestedToVendor = async ({
       html: `
         <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 8px;">
           <h2 style="color: #111;">El comprador quiere cancelar la orden</h2>
-          <p>El comprador <strong>${buyerName}</strong> ya abonó la orden <strong>#${shortOrderId}</strong> y solicita la cancelación.</p>
+          <p>El comprador <strong>${esc(buyerName)}</strong> ya abonó la orden <strong>#${shortOrderId}</strong> y solicita la cancelación.</p>
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0;"><strong>Número de orden:</strong> #${shortOrderId}</p>
             <p style="margin: 5px 0 0 0;"><strong>Importe a reembolsar:</strong> $${amount} ARS</p>
@@ -471,12 +488,12 @@ export const sendAdminCancellationRequest = async ({
       html: `
         <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 8px;">
           <h2 style="color: #111;">Nueva solicitud de cancelación</h2>
-          <p>El vendedor <strong>${sellerName}</strong> solicitó cancelar la orden <strong>#${shortOrderId}</strong> y liberar los fondos en garantía.</p>
+          <p>El vendedor <strong>${esc(sellerName)}</strong> solicitó cancelar la orden <strong>#${shortOrderId}</strong> y liberar los fondos en garantía.</p>
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0;"><strong>Número de orden:</strong> #${shortOrderId}</p>
             <p style="margin: 5px 0 0 0;"><strong>Importe:</strong> $${amount} ARS</p>
-            <p style="margin: 5px 0 0 0;"><strong>Comprador:</strong> ${buyerName}</p>
-            ${reason ? `<p style="margin: 5px 0 0 0;"><strong>Motivo:</strong> ${reason}</p>` : ''}
+            <p style="margin: 5px 0 0 0;"><strong>Comprador:</strong> ${esc(buyerName)}</p>
+            ${reason ? `<p style="margin: 5px 0 0 0;"><strong>Motivo:</strong> ${esc(reason)}</p>` : ''}
           </div>
           <p style="font-size: 13px; color: #555;">
             Ingresá al panel de administración para gestionarla. Recordá: primero cancelá la orden manualmente y, tras verificar con el comprador que no hubo pago (o que recibió su reintegro), liberá la garantía.
@@ -587,7 +604,7 @@ export const sendVendorCryptoPaid = async ({
       html: `
         <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 8px;">
           <h2 style="color: #111;">¡Tenés una nueva venta pagada!</h2>
-          <p>El comprador <strong>${buyerName}</strong> ya abonó la orden <strong>#${shortOrderId}</strong> con cripto. El pago quedó <strong>retenido y protegido en el Smart Contract</strong>. Se acreditará en tu billetera luego de
+          <p>El comprador <strong>${esc(buyerName)}</strong> ya abonó la orden <strong>#${shortOrderId}</strong> con cripto. El pago quedó <strong>retenido y protegido en el Smart Contract</strong>. Se acreditará en tu billetera luego de
           que el comprador reciba el producto en las condiciones correctas.</p>
 
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
@@ -639,11 +656,7 @@ export const sendVendorCollateralHoldRequested = async ({
 }) => {
   try {
     const shortOrderId = String(orderId).slice(-6).toUpperCase();
-    const productListHtml = Array.isArray(products) && products.length > 0
-      ? `<ul style="margin: 10px 0; padding-left: 20px;">
-          ${products.map((item) => `<li style="margin-bottom: 4px;">${item.title || item.name}</li>`).join('')}
-        </ul>`
-      : '<p style="margin: 5px 0;">Sin detalle de productos</p>';
+    const productListHtml = buildProductsUl(products);
 
     const { data, error } = await resend.emails.send({
       from: FROM_EMAIL,
@@ -652,7 +665,7 @@ export const sendVendorCollateralHoldRequested = async ({
       html: `
         <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 8px;">
           <h2 style="color: #111;">Tenés una compra en espera</h2>
-          <p>El comprador <strong>${buyerName}</strong> inició la orden <strong>#${shortOrderId}</strong>, pero no tenés saldo libre de garantía suficiente para cubrirla.</p>
+          <p>El comprador <strong>${esc(buyerName)}</strong> inició la orden <strong>#${shortOrderId}</strong>, pero no tenés saldo libre de garantía suficiente para cubrirla.</p>
 
           <div style="background-color: #fffbeb; border: 1px solid #fcd34d; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0 0 8px 0; font-weight: bold; color: #92400e;">💸 Para no perder la venta:</p>
@@ -742,7 +755,7 @@ export const sendPaymentProofUploaded = async ({
         <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 8px;">
           <h2 style="color: #111;">El comprador adjunto el comprobante</h2>
           <p>El comprador cargo su comprobante de transferencia para la orden <strong>#${shortOrderId}</strong>${
-            roleLabel ? ` (destinatario: ${roleLabel})` : ''
+            roleLabel ? ` (destinatario: ${esc(roleLabel)})` : ''
           }.</p>
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0;"><strong>Numero de orden:</strong> #${shortOrderId}</p>
@@ -827,10 +840,10 @@ export const sendPoolActivityToVendor = async ({
       html: `
         <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 8px;">
           <h2 style="color: #111;">Actividad en Compra en Grupo</h2>
-          <p>Un comprador <strong>${actionText}</strong> para tu producto <strong>${productName || ""}</strong>.</p>
+          <p>Un comprador <strong>${actionText}</strong> para tu producto <strong>${esc(productName || "")}</strong>.</p>
 
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
-            ${buyerName ? `<p style="margin: 0 0 6px 0;"><strong>Comprador:</strong> ${buyerName}</p>` : ""}
+            ${buyerName ? `<p style="margin: 0 0 6px 0;"><strong>Comprador:</strong> ${esc(buyerName)}</p>` : ""}
             ${progressText ? `<p style="margin: 0 0 6px 0;"><strong>Integrantes:</strong> ${progressText}</p>` : ""}
             ${currentUnitPrice != null ? `<p style="margin: 0;"><strong>Precio unitario actual:</strong> $${currentUnitPrice} ARS</p>` : ""}
           </div>
@@ -913,7 +926,7 @@ export const sendEscrowReleasedToVendor = async ({
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0;"><strong>Número de orden:</strong> #${shortOrderId}</p>
             ${sellerNetUsd != null ? `<p style="margin: 5px 0 0 0;"><strong>Monto recibido (neto):</strong> US$ ${sellerNetUsd} USD</p>` : ""}
-            ${txHash ? `<p style="margin: 5px 0 0 0; font-size: 12px;"><strong>Tx:</strong> <code>${txHash}</code></p>` : ""}
+            ${txHash ? `<p style="margin: 5px 0 0 0; font-size: 12px;"><strong>Tx:</strong> <code>${esc(txHash)}</code></p>` : ""}
           </div>
           <p style="font-size: 13px; color: #555;">Podés ver el detalle completo en tu panel, sección <strong>"Mis Ventas"</strong>.</p>
         </div>
@@ -948,7 +961,7 @@ export const sendEscrowRefundedToBuyer = async ({
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0;"><strong>Número de orden:</strong> #${shortOrderId}</p>
             ${amountUsdt != null ? `<p style="margin: 5px 0 0 0;"><strong>Monto reembolsado:</strong> US$ ${amountUsdt} USD</p>` : ""}
-            ${txHash ? `<p style="margin: 5px 0 0 0; font-size: 12px;"><strong>Tx:</strong> <code>${txHash}</code></p>` : ""}
+            ${txHash ? `<p style="margin: 5px 0 0 0; font-size: 12px;"><strong>Tx:</strong> <code>${esc(txHash)}</code></p>` : ""}
           </div>
         </div>
       `,
@@ -988,12 +1001,12 @@ export const sendPickupReadyToBuyer = async ({
 
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0 0 8px 0; font-size: 13px; font-weight: bold; color: #333;">Punto de retiro:</p>
-            <p style="margin: 5px 0;"><strong>${where}</strong></p>
-            ${addressLine ? `<p style="margin: 3px 0; color: #555;">${addressLine}${cityLine ? ` — ${cityLine}` : ""}</p>` : ""}
-            ${loc.zipcode ? `<p style="margin: 3px 0; color: #555;">CP ${loc.zipcode}</p>` : ""}
-            ${loc.hours ? `<p style="margin: 8px 0 3px 0;"><strong>Horarios:</strong> ${loc.hours}</p>` : ""}
-            ${loc.references ? `<p style="margin: 3px 0;"><strong>Referencias:</strong> ${loc.references}</p>` : ""}
-            ${note ? `<p style="margin: 10px 0 0 0; border-top: 1px solid #e4e4e7; padding-top: 8px;"><strong>Nota del vendedor:</strong> ${note}</p>` : ""}
+            <p style="margin: 5px 0;"><strong>${esc(where)}</strong></p>
+            ${addressLine ? `<p style="margin: 3px 0; color: #555;">${esc(addressLine)}${cityLine ? ` — ${esc(cityLine)}` : ""}</p>` : ""}
+            ${loc.zipcode ? `<p style="margin: 3px 0; color: #555;">CP ${esc(loc.zipcode)}</p>` : ""}
+            ${loc.hours ? `<p style="margin: 8px 0 3px 0;"><strong>Horarios:</strong> ${esc(loc.hours)}</p>` : ""}
+            ${loc.references ? `<p style="margin: 3px 0;"><strong>Referencias:</strong> ${esc(loc.references)}</p>` : ""}
+            ${note ? `<p style="margin: 10px 0 0 0; border-top: 1px solid #e4e4e7; padding-top: 8px;"><strong>Nota del vendedor:</strong> ${esc(note)}</p>` : ""}
           </div>
 
           <p>Cuando retires tu pedido, confirmá la recepción desde la plataforma para completar la compra.</p>
@@ -1075,7 +1088,7 @@ export const sendAdminOrderIssueReport = async ({
 
           <div style="background-color: #fffbeb; border: 1px solid #fcd34d; padding: 14px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0 0 6px 0; font-weight: bold; color: #92400e;">Mensaje del usuario:</p>
-            <p style="margin: 0; font-size: 13px; color: #7c2d12; white-space: pre-wrap;">${safeMessage}</p>
+            <p style="margin: 0; font-size: 13px; color: #7c2d12; white-space: pre-wrap;">${esc(safeMessage)}</p>
           </div>
 
           <p style="font-size: 13px; color: #555;">
@@ -1133,7 +1146,7 @@ export const sendDisputeOpenedToBuyer = async ({
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0 0 6px 0;"><strong>Número de orden:</strong> #${shortOrderId}</p>
             ${amount != null ? `<p style="margin: 0 0 6px 0;"><strong>Importe:</strong> $${amount} ARS</p>` : ""}
-            ${safeDesc ? `<p style="margin: 0;"><strong>Motivo:</strong> ${safeDesc}</p>` : ""}
+            ${safeDesc ? `<p style="margin: 0;"><strong>Motivo:</strong> ${esc(safeDesc)}</p>` : ""}
           </div>
 
           <p style="font-size: 13px; color: #555;">
@@ -1190,7 +1203,7 @@ export const sendDisputeOpenedToVendor = async ({
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0 0 6px 0;"><strong>Número de orden:</strong> #${shortOrderId}</p>
             ${amount != null ? `<p style="margin: 0 0 6px 0;"><strong>Importe:</strong> $${amount} ARS</p>` : ""}
-            ${safeDesc ? `<p style="margin: 0;"><strong>Motivo:</strong> ${safeDesc}</p>` : ""}
+            ${safeDesc ? `<p style="margin: 0;"><strong>Motivo:</strong> ${esc(safeDesc)}</p>` : ""}
           </div>
 
           <p style="font-size: 13px; color: #555;">
@@ -1247,11 +1260,11 @@ export const sendContactMessageToAdmin = async ({
     const safeMessage = String(message || "").slice(0, 4000);
     // El "contexto" es un objeto con datos opcionales que el usuario completó
     // en el formulario (orden, nombre, teléfono, fecha de compra, etc.).
-    const contextRows = Object.entries(context || {})
+        const contextRows = Object.entries(context || {})
       .filter(([, v]) => v != null && String(v).trim() !== "")
       .map(
         ([k, v]) =>
-          `<p style="margin: 0 0 6px 0;"><strong>${String(k)}:</strong> ${String(v).slice(0, 500)}</p>`,
+          `<p style="margin: 0 0 6px 0;"><strong>${esc(k)}:</strong> ${esc(String(v).slice(0, 500))}</p>`,
       )
       .join("");
 
@@ -1278,7 +1291,7 @@ export const sendContactMessageToAdmin = async ({
           </div>
           <div style="background-color: #fffbeb; border: 1px solid #fcd34d; padding: 14px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0 0 6px 0; font-weight: bold; color: #92400e;">Mensaje:</p>
-            <p style="margin: 0; font-size: 13px; color: #7c2d12; white-space: pre-wrap;">${safeMessage}</p>
+            <p style="margin: 0; font-size: 13px; color: #7c2d12; white-space: pre-wrap;">${esc(safeMessage)}</p>
           </div>
           ${
             isRefund

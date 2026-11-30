@@ -1078,6 +1078,24 @@ const createOrder = async (req, res) => {
       : null;
     const effectiveShippingAddress = pickupAddress || shippingAddress || {};
 
+    // ⛔ AUDITORÍA C7 (hardening): la dirección la manda el cliente y termina en
+    // mails, paneles del vendedor y el panel de admin. No la validábamos. La
+    // pasamos por texto plano acotado (sin `<`/`>`), así lo que quede guardado
+    // NUNCA trae markup que se pueda renderizar como HTML. El escape real se
+    // hace al interpolar en el front (Utils/escapeHtml) y en los mails.
+    if (effectiveShippingAddress && typeof effectiveShippingAddress === "object") {
+      for (const key of Object.keys(effectiveShippingAddress)) {
+        const val = effectiveShippingAddress[key];
+        if (typeof val === "string") {
+          effectiveShippingAddress[key] = val
+            .replace(/[<>]/g, "")
+            .trim()
+            .slice(0, 200);
+        }
+      }
+    }
+
+
     // 3. Definir expiración (Parametrizable)
     const MINUTES_TO_EXPIRATION = 15; // Plazo para pagar/notificar el pago (anti-triangulación)
     const expiresAt = new Date();
@@ -1667,8 +1685,22 @@ const updateOrder = async (req, res) => {
     const order = await Order.findById(orderId);
     if (!order) return res.status(404).json({ message: "Orden no encontrada" });
 
-    const isBuyer = order.buyer.toString() === userId;
+        const isBuyer = order.buyer.toString() === userId;
     const isSeller = order.seller.toString() === userId;
+
+    // ⛔ AUDITORÍA A6: TERCEROS. Este handler calculaba isBuyer/isSeller pero
+    // NUNCA cortaba con 403. Cualquier usuario logueado que conociera (o
+    // adivinara) un orderId recibía la orden completa al final del flujo:
+    // dirección del comprador, su CBU para reembolsos y los datos bancarios
+    // del vendedor. Cortamos de entrada: orden, comprador, vendedor y admin
+    // son los únicos que pueden tocarla. Mensaje genérico para no filtrar si
+    // el id existe.
+    const isAdmin = req.user?.role === "admin";
+    if (!isBuyer && !isSeller && !isAdmin) {
+      return res
+        .status(403)
+        .json({ success: false, message: "No tenés acceso a esta orden." });
+    }
 
     console.log("[updateOrder] flags", {
       isBuyer,
@@ -1714,9 +1746,16 @@ const updateOrder = async (req, res) => {
         });
       }
 
-      // Si mandaron el link del comprobante, lo guardamos (es opcional)
+            // Si mandaron el link del comprobante, lo guardamos (es opcional).
+      // ⛔ AUDITORÍA M12: se guardaba CRUDO y el panel del vendedor y del admin
+      // lo muestran como enlace. Sin validación, un comprador podía mandar
+      // `javascript:...` u otra URL peligrosa. Solo aceptamos http(s) y
+      // limitamos el largo; si no cumple, se ignora (no rompe la notificación).
       if (updates.paymentProof) {
-        order.paymentProof = updates.paymentProof;
+        const proof = String(updates.paymentProof).trim();
+        if (/^https?:\/\/\S+$/i.test(proof) && proof.length <= 2000) {
+          order.paymentProof = proof;
+        }
       }
 
             order.status = "verifying_payment";

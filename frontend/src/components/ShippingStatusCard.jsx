@@ -4,6 +4,7 @@ import Swal from 'sweetalert2';
 import axios from 'axios';
 import { usePrivy } from "../Utils/authClient";
 import LoadingSpinner from './LoadingSpinner';
+import { escapeHtml } from '../Utils/escapeHtml';
 
 export default function ShippingStatusCard({ order, role, onUpdate }) {
         const { status, shippingDetails } = order;
@@ -142,7 +143,9 @@ export default function ShippingStatusCard({ order, role, onUpdate }) {
           'No se pudo completar la orden. Intentá de nuevo en unos segundos.';
         Swal.fire({
           title: 'No se pudo procesar',
-          html: `${msg}<br/><br/><span style="font-size:12px;opacity:.7">La orden no se marcó como recibida todavía. Podés reintentar o contactar a soporte.</span>`,
+          // ⚠️ escapeHtml: el mensaje del backend puede traer texto controlado
+          // por el vendedor (nombre de producto) y va dentro de `html:`.
+          html: `${escapeHtml(msg)}<br/><br/><span style="font-size:12px;opacity:.7">La orden no se marcó como recibida todavía. Podés reintentar o contactar a soporte.</span>`,
           icon: 'error',
           confirmButtonColor: '#ef4444',
           background: document.documentElement.classList.contains('dark') ? '#18181b' : '#fff',
