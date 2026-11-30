@@ -122,19 +122,25 @@ try {
   // Contacto y Botón de Arrepentimiento (footer). Público (sin auth) con
   // rate limit en memoria; el mensaje se envía al admin por mail + Telegram.
   app.use('/api/contact', contactRoutes);
-  // PRERENDER PARA BOTS / AGENTES DE IA.
-  // El frontend es una SPA: a un bot se le devuelve un <div id="root"> vacío.
-  // Estas rutas sirven HTML con JSON-LD (schema.org/Product) en las MISMAS
-  // URLs públicas que ve el humano (/producto/:slug, /c/:slug), así el HTML
-  // prerenderizado y la SPA comparten una única URL canónica.
-  // Quién decide a QUÉ cliente mandar acá es Nginx (por User-Agent).
-  app.use('/', prerenderRoutes);
-
-  // Sitemap dinámico para motores de búsqueda (SEO orgánico)
-  app.get('/sitemap.xml', getSitemap);
   // Config PÚBLICA de medios de pago crypto: redes con escrow desplegado y su
   // token de pago (USDT en BSC, USDC en Base, USDXM en Polygon). El Checkout
   // la consume para ofrecer al comprador en qué red/token pagar y mostrarle su
+  // ── SITIOS PÚBLICOS PARA MÁQUINAS (bots, agentes, buscadores) ──
+  // ⚠️ ORDEN IMPORTANTE: las rutas explícitas (sitemap) van ANTES del router
+  // de prerender montado en '/'. Express evalúa en orden; si el router de
+  // prerender se monta primero, captura /sitemap.xml y devuelve la SPA.
+
+  // Sitemap dinámico para motores de búsqueda (SEO orgánico)
+  app.get('/sitemap.xml', getSitemap);
+
+  // PRERENDER PARA BOTS / AGENTES DE IA.
+  // El frontend es una SPA: a un bot se le devuelve un <div id="root"> vacío.
+  // Estas rutas sirven HTML con JSON-LD (schema.org/Product) en las MISMAS
+  // URLs públicas que ve el humano (/producto/:slug, /c/:slug), así que el
+  // HTML prerenderizado y la SPA comparten una única URL canónica.
+  // Quién decide a QUÉ cliente mandar acá es Nginx (por User-Agent).
+  app.use('/', prerenderRoutes);
+
   // saldo real. No expone secretos: solo direcciones de contratos públicos.
   app.get('/api/config/payment-options', (req, res) => {
     try {
@@ -177,6 +183,4 @@ try {
   console.error('DB connection failed', err);
   process.exit(1);
 }
-
-
 
