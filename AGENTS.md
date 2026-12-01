@@ -374,8 +374,16 @@ NO hay gas sponsorship premium (Crossmint lo exige en plan pago, sin pricing pú
 
 ## 9. Trampas conocidas (leer antes de editar)
 
-- **⚠️ OneDrive (mientras el repo esté en `OneDrive/Desktop/Diseño Web/...`):** se detectó
-  que `read_file` puede devolver una versión **desincronizada** del archivo real en disco
+- **⚠️ Disco lleno (síntoma real 2026-12):** con muy poco espacio libre en `C:`
+  (se detectó con ~1,8 GB), las escrituras de archivos pueden quedar a medias o
+  desincronizadas: `read_file` devuelve una versión distinta a la del disco,
+  `node --check` pasa pero el archivo no cambia, y el backend sirve código viejo
+  (síntoma: **404 en una ruta que el editor muestra como existente**). NO es
+  OneDrive (el repo ya se movió a `C:\dev\mercadonero`). Diagnóstico:
+  `Get-PSDrive C` y comparar el conteo real con
+  `[regex]::Matches((Get-Content archivo -Raw), "patrón")` en PowerShell.
+    Mitigación: liberar espacio y, tras editar un archivo crítico, VERIFICAR en
+  disco con PowerShell (no solo con `read_file`/`node --check`).
 - **`escape` de strings multilínea:** NUNCA metas el string de búsqueda dentro del
   `new_string` al usar `single_find_and_replace` con bloques de varias líneas: si el
   `old_string` corta a mitad de línea, se pierde el resto del texto. Después de CUALQUIER
@@ -396,10 +404,6 @@ NO hay gas sponsorship premium (Crossmint lo exige en plan pago, sin pricing pú
   recepción" ahora exigen `isBuyer && !isSeller` / `isSeller && !isBuyer`: antes un
   usuario que era ambos (o el comprador con el vendedor) podía cerrar su propia venta sin
   pagar y liberar el colateral del vendedor gratis.
-  (archivos "on-demand"/deshidratados). Síntoma: editás algo que "existe" pero Node ejecuta
-  otra cosa → p.ej. **404 en una ruta aunque "se ve" en el editor**. Diagnóstico: verificar
-  con `Select-String`/`Get-Content` en PowerShell o listar `router.stack`. **Mitigación:
-  mover el repo FUERA de OneDrive** (recomendado). Ver §11 para el flujo de mudanza.
 - **404 silencioso por import faltante:** si una ruta usa un handler que **no está
   exportado/importado**, Express registra `undefined` y responde **404** (no 500). Si una
   ruta "no existe" pero el código la tiene, revisá exports/imports.
@@ -479,21 +483,17 @@ Resumen al 2026-11-30 (commit `d372d04`):
 
 ---
 
-## 11. Mudanza fuera de OneDrive (flujo recomendado)
+## 11. Entorno de desarrollo (Windows)
 
-```shell
-# 1) En la carpeta vieja (OneDrive): commitear estado estable
-git add -A && git commit -m "wip: estado estable" && git push
-# 2) Clonar fresco fuera de OneDrive
-git clone <repo> C:\dev\MVP
-# 3) Copiar los .env A MANO (git no los trae; deben estar en .gitignore)
-#    backend/.env  y  frontend/.env
-# 4) Instalar deps (node_modules no se clona)
-cd C:\dev\MVP\backend && npm install
-cd C:\dev\MVP\frontend && npm install
-# 5) Verificar que levante y funcione; recién después borrar la carpeta vieja.
-```
-Comprobar lo no versionado que falte: `git status --ignored` en la carpeta vieja.
+- **Repositorio:** `C:\dev\mercadonero`. Ya NO está en OneDrive (migrado).
+- **⚠️ Disco C: es el límite.** El entorno vive con muy poco espacio libre
+  (~2 GB al momento de escribir esto). Eso NO es un detalle: produce los
+  síntomas de §9 (escrituras a medias, `read_file` desincronizado, `node --check`
+  verde pero el archivo sin cambiar). Antes de una sesión larga de edición,
+  chequear `Get-PSDrive C`; si hay menos de ~2 GB, liberar espacio primero.
+- **`.env`:** `backend/.env` y `frontend/.env` NO están versionados. Al clonar
+  en una máquina nueva hay que copiarlos a mano. `git status --ignored` los lista.
+- **Deps:** `npm install` en `backend/` y `frontend/` (node_modules no se clona).
 
 ---
 
