@@ -1,0 +1,1606 @@
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.crossmint.com/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# Overview
+
+> Payment infrastructure for AI agents
+
+<video autoPlay muted loop playsInline src="https://mintcdn.com/crossmint/-Rn7L8WaqdsO5e7L/images/agents/agents-overview.mp4?fit=max&auto=format&n=-Rn7L8WaqdsO5e7L&q=85&s=98749b1bc0c368ba16720b4ca627a274" />
+
+Let your users **buy anything** through an agent: on any website, from an API, or from another agent, with any payment method. The agent spends within secure limits that your user approves and can cancel at any time. Integrate with a white-label SDK that plugs into your agent framework as a tool or skill.
+
+Three products make it happen. Each one works on its own, and they work well together.
+
+## Products
+
+> [card] [Agent Cards](https://docs.crossmint.com/agents/cards/overview.md)
+>
+> A card vault in your own app: users save their card once and approve secure spending limits
+
+> [card] [Agent Wallets and Onramps](https://docs.crossmint.com/agents/wallets/overview.md)
+>
+> Non-custodial stablecoin wallets that users fund with a card, for x402, MPP, and onchain payments
+
+> [card] [Agent Checkouts](https://docs.crossmint.com/agents/checkouts/overview.md)
+>
+> One API to buy, manage carts, and manage subscriptions on any website
+
+## Key Features
+
+> [card] User stays in control
+>
+> Every allowance is scoped, explicit, and revocable
+
+> [card] Enforced by the network
+>
+> Card limits hold at Visa and Mastercard, wallet limits hold onchain
+
+> [card] Works globally
+>
+> Any credit or debit card, from any country
+
+> [card] Any merchant
+>
+> Agentic commerce protocols where merchants support them, an optimized browser everywhere else
+
+> [card] Any payment method
+>
+> Your users' cards, agent cards from other providers, cards saved at the merchant, Klarna, Shop Pay, and local methods such as Pix
+
+> [card] Card data stays in the vault
+>
+> Cards live in Crossmint's PCI-compliant vault, and with Agent Checkouts your app handles only IDs
+
+## Which Product Do I Need?
+
+Cards and wallets are **how your users pay**: they let an agent use their card or wallet, within limits that they set and can cancel. Agent Checkouts and the x402 and MPP protocols are **where the purchase happens**.
+
+| You want the agent to... | How your user pays | Where the purchase happens |
+| - | - | - |
+| Buy, manage a cart, or manage a subscription on a website | Your user's card, with [Agent Cards](https://docs.crossmint.com/agents/cards/overview.md), or any other method | [Agent Checkouts](https://docs.crossmint.com/agents/checkouts/overview.md) |
+| Pay in your own checkout, such as your own browser agent or a merchant API | Your user's card, with [Agent Cards](https://docs.crossmint.com/agents/cards/overview.md) | Your checkout, with a [one-time card number](https://docs.crossmint.com/agents/cards/rails-and-pci.md#with-your-own-checkout) |
+| Pay an API per call, or pay another agent | Your user's stablecoin wallet, with [Agent Wallets](https://docs.crossmint.com/agents/wallets/overview.md) | [x402](https://docs.crossmint.com/agents/payment-flows/x402.md) and [MPP](https://docs.crossmint.com/agents/payment-flows/mpp.md) |
+| Send stablecoins, swap, or call a contract | Your user's stablecoin wallet, with [Agent Wallets](https://docs.crossmint.com/agents/wallets/overview.md) | [Onchain actions](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/on-chain-actions.md) |
+
+## Use Each Product on Its Own
+
+You can use each product without the others, together with the tools that you already have:
+
+* **Agent Checkouts with other payment methods.** Your user pays with any method that the merchant accepts, such as a card saved in their merchant account, Shop Pay, or an agent card or wallet from another provider. You do not need Agent Cards. See [Pay for a Checkout](https://docs.crossmint.com/agents/checkouts/payments.md).
+* **Agent Cards with your own checkout.** Get a one-time card number from an order intent, and use it in your own browser automation or with a merchant API. You do not need Agent Checkouts. See [Card Rails and PCI Compliance](https://docs.crossmint.com/agents/cards/rails-and-pci.md#with-your-own-checkout).
+* **Agent Wallets on their own.** Pay APIs and other agents with x402 and MPP, with no cards and no checkouts. See [Agent Wallets](https://docs.crossmint.com/agents/wallets/overview.md).
+
+> [card] [How Agents Pay](https://docs.crossmint.com/agents/how-agents-pay.md)
+>
+> Why agents could not pay securely, and how scoped cards and wallets fix it
+
+> [card] [How Agents Buy](https://docs.crossmint.com/agents/how-agents-buy.md)
+>
+> Why a secure card was not enough to buy anything, and how one API covers every merchant
+
+## See It in Action
+
+> [card] [Try Menta](https://menta.crossmint.com)
+>
+> Our reference implementation: ChatGPT, Claude, and other agents buying on any website
+
+> [card] [View the code](https://github.com/Crossmint/menta)
+>
+> Open source, built on Agent Checkouts and Agent Cards
+
+## Get Started
+
+> [card] [Cards Quickstart](https://docs.crossmint.com/agents/cards-quickstart.md)
+>
+> Get an agent paying with your users' cards, within secure limits
+
+> [card] [Wallets Quickstart](https://docs.crossmint.com/agents/stablecoin-wallet-quickstart.md)
+>
+> Get an agent paying with stablecoins
+
+> [card] [Checkouts Quickstart](https://docs.crossmint.com/agents/agent-checkouts-quickstart.md)
+>
+> Call the API, add it to your app with one prompt, or try it in Menta
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.crossmint.com/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# How Agents Pay
+
+> Why giving an agent a payment method used to mean handing over the user's real card, and how scoped cards and wallets fix it
+
+An agent that can only recommend is a search engine. An agent that can act needs to spend money, and the web gave developers no safe way to let it.
+
+## Problems
+
+The only payment credential most of your users have is a card, and nothing about a card was designed to be handed to software that acts on its own:
+
+* **The real card number ends up in the agent's context.** It travels through prompts, logs, tool calls, and model providers. Once leaked, it can be charged again and again. There is no limit the agent cannot exceed, no expiry, and no way to revoke without cancelling the card. It also drags the developer into PCI scope.
+* **Keeping a human in the loop defeats the purpose.** Approving every payment is safe, but the user is interrupted at the exact moment the agent was supposed to save them time.
+* **Prepaid or virtual cards from a fintech give up the user's card.** The user funds a new balance instead of using the card they already have, loses their rewards, refunds, and chargeback protections, and the developer often becomes the account holder for money that is not theirs.
+* **Custodial agent wallets create custody and trust problems.** Someone other than the user controls the funds, which raises licensing questions and still gives the agent unlimited access to whatever is in the wallet.
+* **A card vault with a browser proxy leaves the checkout to you, and does not work at every merchant.** The proxy sits between the browser and the merchant, and puts the real card number into the network traffic, so the agent does not see it. But you run the browser and the agent yourself, and you keep a token for each session, a proxy with a trusted certificate, and a list of card-entry hostnames for each merchant. Some merchants protect card details end to end: their payment form encrypts the card in the browser, or their payment provider checks that no one intercepts the connection. The proxy cannot work there. The merchant also gets the real card number, and the token has no spending limit.
+* **Limits enforced only in application code do not hold.** They stop honest mistakes, not a compromised agent, a manipulated model, or a leaked credential.
+
+Agents amplify every one of these risks. An agent with unlimited access to money is a liability. What is missing is spending power that is **scoped, enforced outside the agent, and revocable by the user**, while the user keeps their own card.
+
+## Solutions
+
+Crossmint gives agents two payment instruments. Both follow the same principle: the user delegates a bounded allowance, the bound is enforced outside the agent, and the user can revoke it at any time.
+
+### Agent Cards
+
+![The user saves a card once in Crossmint's vault, then approves order intents with an amount, an expiration, and optionally a merchant. The agent pays twice with the Groceries order intent, up to 150 USD, and each payment gets a new one-time card number. 44.40 USD is still available. The user canceled another order intent.](https://mintcdn.com/crossmint/eLFFFOlQTcnBWJ-s/images/agents/cards/agent-cards-overview-light.png?fit=max\&auto=format\&n=eLFFFOlQTcnBWJ-s\&q=85\&s=61be20c0eb58d3746e9bf9ee34439cc5)
+
+The user saves their own card once, in a Crossmint card form inside your app. Then the user approves an **order intent**: a secure spending limit on that card, with an amount, a description, an expiration, and optionally a merchant. The user can cancel it at any time. The agent can pay several times with one order intent, until it spends the amount or the order intent expires. Your app can create as many order intents as it needs from one saved card.
+
+From an approved order intent, the agent **gets a new credential for each payment**, as many as the amount allows. On Visa Intelligent Commerce and Mastercard Agent Pay, each credential is a one-time card number:
+
+| Rail | What the agent receives | Enforced by |
+| - | - | - |
+| Visa Intelligent Commerce | A one-time card number for each payment, within the order intent | Visa |
+| Mastercard Agent Pay | A one-time card number for each payment, within the order intent | Mastercard |
+| Encrypted card | For every other card: the saved card, used inside the Crossmint vault by Agent Checkouts, or encrypted to your key for your own checkout | Crossmint in Agent Checkouts; your code in your own checkout |
+| Stripe shared payment token (SPT) | A Stripe token for each payment, for a seller that accepts it | Stripe |
+
+Read [Card Rails and PCI Compliance](https://docs.crossmint.com/agents/cards/rails-and-pci.md) for the card data path, and the [Agent Cards overview](https://docs.crossmint.com/agents/cards/overview.md) for the product.
+
+### Agent Wallets
+
+For machine-to-machine payments, cards do not always fit. Paying an API per call or settling with another agent often involves amounts too small and too frequent for card fees and chargeback rules. These payments usually run on stablecoins, but MPP also accepts cards.
+
+The user owns a non-custodial wallet and adds the agent as a **signer with a scoped permission set**: a spend cap, allowed counterparties, and a time window. The permissions are enforced onchain, so a transaction outside them is rejected at the wallet level, and the user can revoke the signer at any time. Neither you nor Crossmint takes custody. Read the [Agent Wallets overview](https://docs.crossmint.com/agents/wallets/overview.md) for the product.
+
+> [!NOTE]
+>
+> Every delegation is explicit, scoped, enforced outside the agent, and revocable. The agent gets exactly the spending power the user granted, and nothing that survives a leak.
+
+## See Also
+
+> [card] [How Agents Buy](https://docs.crossmint.com/agents/how-agents-buy.md)
+>
+> Why a secure card was not enough, and how one API buys from any merchant
+
+> [card] [Agent Cards](https://docs.crossmint.com/agents/cards/overview.md)
+>
+> Save once, approve many, pay on the right rail
+
+> [card] [Agent Wallets](https://docs.crossmint.com/agents/wallets/overview.md)
+>
+> Scoped, non-custodial stablecoin wallets
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.crossmint.com/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# How Agents Buy
+
+> Why a secure payment method was not enough for an agent to buy anything, and how one API covers every merchant
+
+Once an agent has a secure card, a second problem appears: it still cannot buy much. Almost every merchant built its checkout for a human with a mouse.
+
+## Problems
+
+An agent that can pay with the user's card still has no way to complete most purchases programmatically:
+
+* **Most merchants have no purchase API.** There is nothing to call. The only path to a purchase is the same web checkout a human uses.
+* **Checkouts are built to keep bots out.** CAPTCHAs, bot detection, and multi-factor prompts are aimed precisely at automated buyers.
+* **Every merchant is different.** Carts, guest checkout, account login, shipping forms, coupon fields, and payment pages all vary. A hand-rolled integration works for one store and breaks on the next.
+* **Browser automation is slow and expensive even when it works.** A general-purpose browser agent has to look at every page, decide what to click, and recover from every surprise. One checkout can take minutes and cost several dollars in tokens.
+* **Generic automation is not a checkout solution.** A browser agent built for any task treats a purchase like any other web page. A checkout needs things it does not provide: a spending cap enforced outside the model, a way to enter card details without exposing them to the model, a structured way to ask the buyer a question mid-run, and a structured result at the end. It also starts from scratch at each merchant instead of reusing what worked there before.
+
+Three approaches to closing that gap emerged, and each covers only part of the market:
+
+| Approach | Where it works | Where it falls short |
+| - | - | - |
+| **Merchant APIs** | The few merchants that expose one | Nearly every other merchant |
+| **Agentic commerce protocols** (UCP, ACP, AP2, ...) | Merchants that have adopted a given protocol | Adoption is early and fragmented across several protocols, and many implementations hand back a checkout link rather than completing the purchase |
+| **Browser automation** | Anywhere a human could buy | Slow, brittle, and expensive: with frontier models a single checkout can cost several dollars in tokens, and it needs constant maintenance |
+
+To buy anywhere, an agent developer would have to build and maintain all three, choose between them per merchant, and keep up as protocols change. That is the effort most teams cannot afford, and the reason many "shopping agents" stop at a product link.
+
+## Solutions
+
+### Agent Checkouts
+
+[Agent Checkouts](https://docs.crossmint.com/agents/checkouts/overview.md) puts all three approaches behind one API. Hand it a link, a natural-language task, and a hard spending cap. Agent Checkouts finds the products, builds the cart, and checks out for your user:
+
+* **The right rail for each merchant.** The checkout uses an agentic commerce protocol, such as the Universal Commerce Protocol (UCP), where the merchant supports one. Everywhere else, it uses an **optimized browser session** that Crossmint runs. You integrate once and get every rail, including new ones as merchants adopt them.
+* **A complete purchase, not a cart.** The checkout runs end to end and returns a receipt with the merchant order id, not a link for the user to finish.
+* **Your user is the buyer.** The merchant is the seller and the merchant of record. It sends the receipt to your user and handles returns.
+* **Any payment method the merchant accepts.** An order intent on your user's saved card, an agent card from another provider such as Ramp or Link, a card already on file in the user's merchant account, Klarna, Shop Pay, or a local method such as bank transfer, Bizum, or Pix.
+* **Bounded and observable.** No purchase goes above the cap you set. You can embed the live browser session so the user watches the purchase happen, and the agent asks the user only for what you did not provide up front.
+* **Crossmint runs the browser side.** The browser infrastructure, the models, the prompts, and the per-merchant behavior live in Crossmint's service rather than in your integration. Improvements to them apply to every checkout without a change on your side.
+
+### x402 and MPP
+
+Not every purchase has a checkout page. When the counterparty is an API or another agent, the payment is a protocol exchange settled in stablecoins:
+
+| Protocol | How it works | Best for |
+| - | - | - |
+| [x402](https://docs.crossmint.com/agents/payment-flows/x402.md) | The agent calls an endpoint, receives `402 Payment Required`, pays in stablecoin, and retries | Pay-per-call APIs and micropayments |
+| [MPP](https://docs.crossmint.com/agents/payment-flows/mpp.md) | Agent-to-agent and service-to-service payments over the Machine Payment Protocol | Programmatic machine economies |
+
+Both are paid from an [Agent Wallet](https://docs.crossmint.com/agents/wallets/overview.md), with the same scoped, revocable permissions described in [How Agents Pay](https://docs.crossmint.com/agents/how-agents-pay.md).
+
+> [!NOTE]
+>
+> One integration covers both kinds of counterparty: Agent Checkouts for merchants, x402 and MPP for machines. The per-merchant work lives in Crossmint's service, not in your codebase.
+
+## See Also
+
+> [card] [How Agents Pay](https://docs.crossmint.com/agents/how-agents-pay.md)
+>
+> Scoped cards and wallets the user controls
+
+> [card] [Agent Checkouts](https://docs.crossmint.com/agents/checkouts/overview.md)
+>
+> The product, its features, and where to start
+
+> [card] [Checkouts Quickstart](https://docs.crossmint.com/agents/agent-checkouts-quickstart.md)
+>
+> Create your first checkout from a product URL
+
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.crossmint.com/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# Agent Wallets
+
+> Give an agent scoped access to a non-custodial stablecoin wallet for x402, MPP, and onchain actions
+
+<video autoPlay muted loop playsInline src="https://mintcdn.com/crossmint/-Rn7L8WaqdsO5e7L/images/agents/wallets/agent-wallets.mp4?fit=max&auto=format&n=-Rn7L8WaqdsO5e7L&q=85&s=117c584df2eb84cca6f298dc844e1758" />
+
+An Agent Wallet is a non-custodial smart wallet that an agent can spend from within limits the owner sets. For consumer agents, the user owns the wallet and adds the agent as a signer with a spend cap, allowed counterparties, and a time window. For autonomous agents with no end user, your backend owns the wallet directly.
+
+Permissions are enforced onchain and the owner can revoke them at any time. Neither you nor Crossmint takes custody of funds. Agent Wallets are how agents pay other machines: APIs behind x402 and MPP, other agents, and any contract onchain. For the problem this solves, read [How Agents Pay](https://docs.crossmint.com/agents/how-agents-pay.md#agent-wallets).
+
+## Key Features
+
+> [card] Non-custodial
+>
+> The user, or your backend, holds the root key; nobody else can move funds
+
+> [card] Scoped agent access
+>
+> Spend cap, allowed counterparties, and time window per agent
+
+> [card] Enforced onchain
+>
+> A transaction outside the delegation is rejected at the wallet level
+
+> [card] Machine-to-machine ready
+>
+> Pay x402 and MPP endpoints per call, in stablecoins
+
+> [card] Fund with a card
+>
+> Users top up with the Crossmint onramp or a direct USDC transfer
+
+> [card] Revocable
+>
+> Remove the agent signer at any time; the user keeps the wallet and funds
+
+## When Are Agent Wallets the Best Fit?
+
+* **The agent pays machines, not stores.** APIs behind x402 or MPP and other agents settle in stablecoins, per call, with no merchant account.
+* **Payments are small or frequent.** Card fees and chargebacks make micropayments impractical; stablecoins do not have that problem.
+* **The agent acts onchain.** Sending stablecoins, swapping, bridging, and calling contracts all run from the same wallet.
+
+## How It Works
+
+**1. The user creates and funds a wallet**
+
+The Crossmint SDK creates a non-custodial wallet with email or passkey recovery. The user funds it through the Crossmint onramp or a direct USDC transfer.
+
+**2. The user authorizes the agent**
+
+The agent's key is added as a signer, bound to a permission set the user approves: spend cap, allowed counterparties, and time window.
+
+**3. The agent transacts within scope**
+
+The agent signs and submits transactions with its own key, with no user prompt per action. Anything outside the delegated scope is rejected at the wallet level.
+
+**4. The user revokes access when done**
+
+Removing the agent signer ends its access immediately. The user keeps the wallet and its funds.
+
+## Two Wallet Models
+
+| Model | Who owns the wallet | Use it when |
+| - | - | - |
+| [User wallet](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/create-user-wallet.md) | Your end user | An agent spends on behalf of a person who stays in control |
+| [Server agent wallet](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/server-agent-wallets.md) | Your backend | An autonomous agent operates entirely on its own keys with no human in the loop |
+
+## Get Started
+
+> [card] [Quickstart](https://docs.crossmint.com/agents/stablecoin-wallet-quickstart.md)
+>
+> Run the reference app: create a user wallet, authorize an agent, and send a stablecoin transfer from your backend
+
+> [card] [Try the live demo](https://stablecoin-wallet-quickstart.vercel.app/)
+>
+> See the full flow without setting anything up locally
+
+## Guides
+
+> [card] [Create a User Wallet](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/create-user-wallet.md)
+>
+> A non-custodial wallet owned by your end user
+
+> [card] [Authorize the Agent](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/authorize-agent.md)
+>
+> Grant your agent delegated, scoped control
+
+> [card] [Onramp & Add Funds](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/onramp-add-funds.md)
+>
+> Fund the wallet with a card or a direct transfer
+
+> [card] [Server Agent Wallets](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/server-agent-wallets.md)
+>
+> Backend-only wallets for autonomous agents
+
+> [card] [Using the Wallet](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/on-chain-actions.md)
+>
+> Send, swap, bridge, and call any contract
+
+> [card] [x402](https://docs.crossmint.com/agents/payment-flows/x402.md)
+>
+> Pay x402-protected endpoints per call, in stablecoins
+
+> [card] [MPP](https://docs.crossmint.com/agents/payment-flows/mpp.md)
+>
+> Pay Machine Payment Protocol endpoints from an EVM wallet
+
+> [card] [Remove Agent Access](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/remove-agent-access.md)
+>
+> Revoke the agent signer from a user's wallet
+
+## FAQs
+
+> [accordion] Does Crossmint or my app take custody of the funds?
+>
+> No. The wallet is non-custodial. The user (or, for server agent wallets, your backend) holds the root signer, and the agent only holds a delegated key bound to the permissions the owner approved.
+
+> [accordion] What can the user limit?
+>
+> The spend cap, the addresses or protocols the agent can interact with, and the time window in which the delegation is valid. The limits are enforced onchain, so a transaction outside them is rejected at the wallet level.
+
+> [accordion] Can the user revoke the agent?
+>
+> Yes, at any time. See [Remove Agent Access](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/remove-agent-access.md).
+
+> [accordion] Where can I learn more about the underlying wallets?
+>
+> Agent Wallets are Crossmint smart wallets. The [Wallets documentation](https://docs.crossmint.com/wallets/overview.md) covers chains, signers, recovery, and the full SDK.
+
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.crossmint.com/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# Agent Wallets Quickstart ⚡
+
+> Get your agent paying with stablecoins in 10 minutes.
+
+Create a user-owned smart wallet, authorize an agent as a delegated signer, and send USDXM on Base Sepolia. This quickstart runs the [stablecoin wallet reference app](https://github.com/Crossmint/stablecoin-wallet-quickstart).
+
+By the end you'll have a running app where a user can sign in, get a non-custodial wallet, authorize an agent with a one-time email code, and watch the agent send a stablecoin transfer signed entirely on your backend — no user prompt per transaction.
+
+> [card] [Try the live demo](https://stablecoin-wallet-quickstart.vercel.app/)
+>
+> See the full flow in action without setting anything up locally.
+
+> [card] [Stablecoin Wallet Quickstart](https://github.com/Crossmint/stablecoin-wallet-quickstart)
+>
+> Explore the full reference implementation for user wallets, server signers, and USDXM transfers.
+
+## Prerequisites
+
+* Node.js 20+ and pnpm
+
+## Setup
+
+**1. Clone the repo and install dependencies**
+
+You can ask your agent to walk you through the setup to run this quickstart.
+
+```bash theme={null}
+git clone https://github.com/Crossmint/stablecoin-wallet-quickstart.git
+cd stablecoin-wallet-quickstart
+pnpm install
+```
+
+**2. Configure environment variables**
+
+Copy the example file. You'll fill in the values in the next steps.
+
+```bash theme={null}
+cp .env.example .env.local
+```
+
+```bash .env.local theme={null}
+NEXT_PUBLIC_CROSSMINT_CLIENT_API_KEY=your-crossmint-client-api-key
+CROSSMINT_SERVER_SIDE_API_KEY=your-crossmint-server-api-key
+CROSSMINT_SIGNER_SECRET=your-64-char-hex-secret
+```
+
+**3. Get Crossmint staging API keys**
+
+Sign in to the [Crossmint Staging Console](https://staging.crossmint.com/signin?callbackUrl=/console) and create a project. Then in **Project Settings → API keys**, create:
+
+1. A **client-side** key → paste into `NEXT_PUBLIC_CROSSMINT_CLIENT_API_KEY`.
+2. A **server-side** key → paste into `CROSSMINT_SERVER_SIDE_API_KEY`.
+
+Staging keys come with **all scopes enabled by default**, so you don't need to configure anything else for the quickstart.
+
+Your AI assistant can also create the project and both keys in staging with the [Crossmint MCP server](https://docs.crossmint.com/mcp-server/connect.md).
+
+**4. Generate a signer secret**
+
+The agent's server signer uses a 32-byte secret that never leaves your backend. Generate one and paste it into `CROSSMINT_SIGNER_SECRET`. Both raw 64-char hex and the prefixed `xmsk1_<64-hex>` format are accepted.
+
+### Signer Secret Generator
+
+Generate a master secret for your signing environment
+
+Client-side only
+
+Generate
+
+> [!WARNING]
+>
+> Anyone who holds this secret can sign on behalf of the wallets it has been authorized on. Store it only as a server-side environment variable; never commit it or ship it to the browser.
+
+**5. Run the dev server**
+
+```bash theme={null}
+pnpm dev
+```
+
+Open [http://localhost:3000](http://localhost:3000).
+
+## Understanding the user flow
+
+Once running, the app walks the user through four steps on Base Sepolia:
+
+1. **Authenticate.** Sign in with email OTP or Google via `CrossmintAuthProvider`. Crossmint issues a user JWT that scopes every subsequent SDK call to the signed-in user.
+2. **Get a wallet.** `CrossmintWalletProvider` is configured with `createOnLogin={{ chain: "base-sepolia", recoveryMethods: [{ type: "email" }] }}`, so a non-custodial smart wallet is created on first login with the user's email as the recovery method. The address appears as soon as `useWallet()` resolves.
+3. **Authorize the agent.** Clicking **Authorize your agent** calls `wallet.addSigner({ type: "server", secret }, { prepareOnly: true })` from your backend, then the user approves the pending registration with a one-time email code. From here on, the server signer can sign for the wallet without any user prompt.
+4. **Fund and send.** `wallet.stagingFund(5)` mints 5 USDXM into the wallet (staging-only). A server action then activates the server signer with `wallet.useSigner({ type: "server", secret })` and calls `wallet.send(recipient, "usdxm", amount)` — signed entirely on your backend. This is how an agent spends from a user's wallet in production. To fund a production wallet with USDC, use [Onramp & Add Funds](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/onramp-add-funds.md) or a direct transfer.
+
+Toggle **Show code** in the header to view the relevant SDK snippet alongside each step.
+
+## Next Steps
+
+> [card] [Using the Wallet](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/on-chain-actions.md)
+>
+> Send stablecoins, swap, bridge, and call any contract from your agent.
+
+> [card] [x402](https://docs.crossmint.com/agents/payment-flows/x402.md)
+>
+> HTTP-native micropayments — pay-per-call APIs and machine-to-machine settlement.
+
+> [card] [Remove Agent Access](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/remove-agent-access.md)
+>
+> Revoke an agent's signer from a user's wallet.
+
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.crossmint.com/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# Create a User Wallet
+
+> Create a non-custodial wallet owned by your end user, with email or passkey recovery.
+
+## Introduction
+
+The user wallet is the root of every agent stablecoin flow. It is **non-custodial** and owned by the end user, with an **email** (or passkey) recovery method that stays in the user's control. Your agent is later authorized to use the wallet as a [signer](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/authorize-agent.md) with explicit spending limits, and that access can be revoked at any time.
+
+Subsequent logins from the same user return the same wallet — creation is idempotent.
+
+## Prerequisites
+
+* A staging Crossmint client API key from the [Crossmint Console](https://staging.crossmint.com/console/projects/apiKeys). In staging, all scopes are enabled by default.
+* The user must be authenticated. If you have not set up authentication, see the [Agents overview](https://docs.crossmint.com/agents/overview.md) first.
+
+## Steps
+
+**1. Install the SDK**
+
+```bash npm theme={null}
+npm install @crossmint/client-sdk-react-ui
+```
+
+```bash yarn theme={null}
+yarn add @crossmint/client-sdk-react-ui
+```
+
+```bash pnpm theme={null}
+pnpm add @crossmint/client-sdk-react-ui
+```
+
+```bash bun theme={null}
+bun add @crossmint/client-sdk-react-ui
+```
+
+**2. Wrap your app with the Crossmint providers**
+
+Set up `CrossmintProvider`, `CrossmintAuthProvider`, and `CrossmintWalletProvider` at the root of your app. Pass `createOnLogin` to `CrossmintWalletProvider` so the SDK creates the user's wallet automatically as soon as they sign in, with an email-recovery.
+
+```tsx theme={null}
+"use client";
+
+import {
+    CrossmintAuthProvider,
+    CrossmintProvider,
+    CrossmintWalletProvider,
+} from "@crossmint/client-sdk-react-ui";
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+    return (
+        <CrossmintProvider apiKey={process.env.NEXT_PUBLIC_CROSSMINT_CLIENT_API_KEY}>
+            <CrossmintAuthProvider loginMethods={["email", "google"]}>
+                <CrossmintWalletProvider
+                    createOnLogin={{
+                        chain: "base-sepolia",
+                        recoveryMethods: [{ type: "email" }],
+                    }}
+                >
+                    {children}
+                </CrossmintWalletProvider>
+            </CrossmintAuthProvider>
+        </CrossmintProvider>
+    );
+}
+```
+
+**3. Read the wallet from any component**
+
+Use `useWallet()` anywhere below the provider to access the wallet. The hook exposes a `status` field you can use to render a loading state during creation.
+
+```tsx theme={null}
+"use client";
+
+import { useWallet } from "@crossmint/client-sdk-react-ui";
+
+export function WalletSection() {
+    const { wallet, status } = useWallet();
+
+    if (status === "in-progress" || status === "not-loaded") {
+        return <p>Creating wallet…</p>;
+    }
+
+    return <code>{wallet?.address}</code>;
+}
+```
+
+When `status` is `loaded`, `wallet.address` is the user's wallet address and the wallet is ready for delegation.
+
+## Manual Creation (Non-React or Server-Side)
+
+If you are not using the React SDK — for example, creating the wallet server-side from a custom auth backend — use the wallets SDK directly:
+
+```typescript theme={null}
+import { createCrossmint, CrossmintWallets } from "@crossmint/wallets-sdk";
+
+const crossmint = createCrossmint({
+    apiKey: process.env.CROSSMINT_SERVER_SIDE_API_KEY,
+});
+const wallets = CrossmintWallets.from(crossmint);
+
+const wallet = await wallets.createWallet({
+    chain: "base-sepolia",
+    owner: `userId:${userId}`,
+    signer: { type: "email", email: userEmail },
+});
+```
+
+`owner` scopes the wallet to your authenticated user. Pass the same identifier on subsequent `getWallet` calls to resolve it.
+
+## Common Gotchas
+
+> [accordion] Calling createOnLogin twice for the same user is safe
+>
+> Wallet creation is idempotent — repeated calls return the same wallet. You do not need to guard against double-creation in your UI.
+
+> [accordion] Recovery is configured during wallet creation
+>
+> The current API accepts one recovery method when the wallet is created. Add the agent as a scoped signer so you can revoke its access without changing the wallet address.
+
+> [accordion] `owner` is required for server-side creation
+>
+> On the React SDK, the user is identified by the auth provider's session. On the server, you must explicitly scope ownership with `owner: userId:<id>` so the wallet resolves correctly on later `getWallet` calls.
+
+## What Is Next
+
+With the user's wallet created, the next step is to add your agent as a signer so it can sign on the user's behalf.
+
+Continue to [Authorize the Agent](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/authorize-agent.md).
+
+For a full app you can clone and test end-to-end, see the [Stablecoin Wallet Quickstart](https://docs.crossmint.com/agents/stablecoin-wallet-quickstart.md).
+
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.crossmint.com/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# Authorize the Agent
+
+> Grant your agent delegated control over the user's wallet.
+
+## Introduction
+
+To let the agent move funds from the user's wallet, you create a **signer** for the agent and add it to the wallet. A signer is just a key that can authorize transactions — the agent gets its own, separate from the user's.
+
+You add the signer in two parts so the user stays in control:
+
+1. **On your server**, you create the signer and register it on the wallet as *pending*. The signer's secret stays in your backend and never reaches the browser or the agent.
+2. **On the client**, the user approves the new signer with a one-time email code. Only after this step can the agent sign anything.
+
+Once approved, the agent can transact within the limits you set — and the user can revoke it at any time.
+
+## Prerequisites
+
+* A user wallet. See [Server signer setup](https://docs.crossmint.com/wallets/guides/signers/server-signer.md#signer-secret-generator) if you have not done this yet.
+* A Crossmint **server-side** API key from the [Crossmint Console](https://staging.crossmint.com/console/projects/apiKeys).
+* The user must be authenticated and signed in to your app.
+
+## Steps
+
+**1. Generate and store the signer secret**
+
+The server signer is backed by a 32-byte secret. Generate one with [the signer secret generator](https://docs.crossmint.com/agents/stablecoin-wallet-quickstart.md#setup) and store it only as a backend environment variable.
+
+```bash theme={null}
+CROSSMINT_SERVER_SIDE_API_KEY=sk_staging_...
+CROSSMINT_SIGNER_SECRET=your-64-char-hex-secret
+```
+
+> [!WARNING]
+>
+> Anyone who holds `CROSSMINT_SIGNER_SECRET` can sign on behalf of every wallet it has been authorized on. Never commit it, never expose it to the client, and rotate it if you suspect leakage.
+
+**2. Register the signer from the server**
+
+Use a server action (or any server-only handler) to call `addSigner` in `prepareOnly` mode. The secret is read from the environment and never sent over the wire.
+
+```typescript theme={null}
+"use server";
+
+import { createCrossmint, CrossmintWallets } from "@crossmint/wallets-sdk";
+
+export async function prepareServerSigner({ walletAddress }: { walletAddress: string }) {
+    const crossmint = createCrossmint({
+        apiKey: process.env.CROSSMINT_SERVER_SIDE_API_KEY,
+    });
+    const wallets = CrossmintWallets.from(crossmint);
+    const wallet = await wallets.getWallet(walletAddress, { chain: "base-sepolia" });
+
+    const { locator, signatureId } = await wallet.addSigner(
+        { type: "server", secret: process.env.CROSSMINT_SIGNER_SECRET },
+        { prepareOnly: true }
+    );
+
+    return { locator, signatureId };
+}
+```
+
+`prepareOnly: true` is what makes this safe. Without it, the SDK would auto-approve using whatever signer is active, which on the server is the server signer itself — the user would never see a prompt.
+
+**3. Approve from the client**
+
+On the client, call the server action and then ask the SDK to approve the pending signature with the user's recovery method. This is the step that triggers the email code.
+
+```tsx theme={null}
+"use client";
+
+import { useWallet, useCrossmintAuth } from "@crossmint/client-sdk-react-ui";
+import { prepareServerSigner } from "@/app/actions/add-server-signer";
+
+export function AuthorizeAgent() {
+    const { wallet } = useWallet();
+    const { user } = useCrossmintAuth();
+
+    const handleAuthorize = async () => {
+        if (!wallet || !user?.email) return;
+
+        const { signatureId } = await prepareServerSigner({ walletAddress: wallet.address });
+
+        await wallet.useSigner({ type: "email", email: user.email });
+        await wallet.approve({ signatureId });
+    };
+
+    return <button onClick={handleAuthorize}>Authorize agent</button>;
+}
+```
+
+Once the user completes the verification, the server signer becomes an authorized signer on the wallet. Verify by calling `wallet.signers()` — you should see an entry with `type: "server"`.
+
+## Revoking the Agent
+
+Once authorized, the agent can be revoked at any time. See [Remove Agent Access](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/remove-agent-access.md).
+
+## Common Gotchas
+
+> [accordion] Always pass `prepareOnly: true` from the server
+>
+> If you omit it, the server signer signs its own authorization and the user never approves. The pending signature step is what gives the user veto power.
+
+> [accordion] The signer secret must stay server-side
+>
+> Anyone holding the secret can sign for every wallet it has been authorized on. Treat it like a database password — environment variables only, never the client bundle.
+
+## Next Steps
+
+> [card] [Onramp Funds](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/onramp-add-funds.md)
+>
+> Add stablecoin balance to the user's wallet so the authorized agent can start spending.
+
+> [card] [Server Signer Deep Dive](https://docs.crossmint.com/wallets/guides/signers/server-signer.md)
+>
+> Full reference for the server signer, secret rotation, and multi-tenant patterns.
+
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.crossmint.com/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# Onramp & Add Funds
+
+> Fund an agent wallet for x402, MPP, and onchain transactions.
+
+## Introduction
+
+Once a user wallet is created and the agent is authorized, the next step is to fund it with stablecoins. The agent needs USDC in the wallet to pay x402 endpoints, settle MPP requests, and submit onchain transactions. The onramp flow lets users buy USDC with a credit card and deliver it directly to their Crossmint wallet.
+
+<video autoPlay muted loop playsInline src="https://mintcdn.com/crossmint/eLFFFOlQTcnBWJ-s/images/agents/wallets/onramp.mp4?fit=max&auto=format&n=eLFFFOlQTcnBWJ-s&q=85&s=5eb5ebd1f234c1748b64038ac852ac23" />
+
+Onramp is a **UI flow, not a headless API**. Card authorization, 3DS challenges, and KYC checks all require the user to interact with a Crossmint-hosted component, the same way Apple Pay or Stripe Elements work. Raw card data and PII never reach your servers.
+
+In this guide, you will learn how to:
+
+* Create a Crossmint order using a server action
+* Use Crossmint's embedded checkout component to handle KYC, payment, and delivery automatically
+
+<Snippet file="enterprise-feature-production.mdx" />
+
+## Prerequisites
+
+**1. Install the SDK**
+
+Install the Crossmint client SDK:
+
+```bash npm theme={null}
+npm install @crossmint/client-sdk-react-ui
+```
+
+```bash yarn theme={null}
+yarn add @crossmint/client-sdk-react-ui
+```
+
+```bash pnpm theme={null}
+pnpm add @crossmint/client-sdk-react-ui
+```
+
+```bash bun theme={null}
+bun add @crossmint/client-sdk-react-ui
+```
+
+**2. Create API keys**
+
+Create a [server-side API key](https://docs.crossmint.com/introduction/platform/api-keys/server-side.md) with the `orders.create` and `orders.read` scopes enabled.
+
+Create a [client-side API key](https://docs.crossmint.com/introduction/platform/api-keys/client-side.md) for the embedded checkout component.
+
+In staging, all scopes are enabled by default.
+
+**3. Create a user wallet**
+
+Make sure the user has a Crossmint wallet. See [Create a User Wallet](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/create-user-wallet.md) if you have not done this yet.
+
+**4. Add environment variables**
+
+Add environment variables to your `.env.local`:
+
+```bash .env.local theme={null}
+NEXT_PUBLIC_CROSSMINT_CLIENT_SIDE_API_KEY="_YOUR_CLIENT_API_KEY_"
+CROSSMINT_SERVER_SIDE_API_KEY="_YOUR_SERVER_API_KEY_"
+```
+
+## Steps
+
+**1. Create the server action**
+
+Create a server action that creates onramp orders via the Crossmint API. The recipient is the user's wallet address — funds are delivered straight to the wallet your agent is authorized on.
+
+```typescript app/actions/createOrder.ts theme={null}
+"use server";
+
+const USDC_TOKEN_LOCATORS = {
+    solanaDevnet: "solana:4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+    baseSepolia: "base-sepolia:0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    stellarTestnet: "stellar:CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+};
+
+interface CreateOrderParams {
+    walletAddress: string;
+    receiptEmail: string;
+    amount: string;
+    chain: "solanaDevnet" | "baseSepolia" | "stellarTestnet";
+}
+
+export async function createOrder({ walletAddress, receiptEmail, amount, chain }: CreateOrderParams) {
+    const serverApiKey = process.env.CROSSMINT_SERVER_SIDE_API_KEY;
+    if (serverApiKey == null) {
+        throw new Error("CROSSMINT_SERVER_SIDE_API_KEY is not set");
+    }
+
+    const response = await fetch("https://staging.crossmint.com/api/2022-06-09/orders", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "x-api-key": serverApiKey,
+        },
+        body: JSON.stringify({
+            lineItems: [
+                {
+                    tokenLocator: USDC_TOKEN_LOCATORS[chain],
+                    executionParameters: {
+                        mode: "exact-in",
+                        amount,
+                    },
+                },
+            ],
+            payment: {
+                method: "card",
+                receiptEmail,
+            },
+            recipient: {
+                walletAddress,
+            },
+        }),
+    });
+
+    if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.message || "Failed to create order");
+    }
+
+    return response.json();
+}
+```
+
+**2. Build the onramp component**
+
+Create a client component that pulls the user's wallet from `useWallet()`, creates an order, and renders the embedded checkout. Because the agent is already authorized on the wallet, any USDC delivered here is immediately spendable by the agent on x402 endpoints, MPP requests, and onchain transactions.
+
+```tsx app/components/OnrampCheckout.tsx theme={null}
+"use client";
+
+import { useState } from "react";
+import {
+    CrossmintEmbeddedCheckout,
+    useCrossmintAuth,
+    useWallet,
+} from "@crossmint/client-sdk-react-ui";
+import { createOrder } from "../actions/createOrder";
+
+export default function OnrampCheckout() {
+    const { wallet } = useWallet();
+    const { user } = useCrossmintAuth();
+    const [order, setOrder] = useState<{ orderId: string; clientSecret: string } | null>(null);
+    const [amount, setAmount] = useState("5");
+    const [isLoading, setIsLoading] = useState(false);
+
+    async function handleSubmit() {
+        if (!wallet || !user?.email) return;
+        setIsLoading(true);
+        try {
+            const result = await createOrder({
+                walletAddress: wallet.address,
+                receiptEmail: user.email,
+                amount,
+                chain: "baseSepolia",
+            });
+            setOrder({ orderId: result.order.orderId, clientSecret: result.clientSecret });
+        } catch (error) {
+            console.error("Failed to create order:", error);
+        } finally {
+            setIsLoading(false);
+        }
+    }
+
+    if (order != null) {
+        return (
+            <div className="max-w-[450px] w-full mx-auto p-6 rounded-xl bg-white">
+                <CrossmintEmbeddedCheckout
+                    orderId={order.orderId}
+                    clientSecret={order.clientSecret}
+                    payment={{
+                        receiptEmail: user?.email,
+                        crypto: { enabled: false },
+                        fiat: { enabled: true },
+                        defaultMethod: "fiat",
+                    }}
+                />
+            </div>
+        );
+    }
+
+    return (
+        <div className="max-w-md mx-auto p-8 rounded-xl border border-gray-300 bg-white shadow-sm space-y-6">
+            <h2 className="text-2xl font-semibold text-gray-900">Add funds to your wallet</h2>
+
+            <div className="space-y-2">
+                <label className="text-sm font-medium text-gray-900">Recipient Wallet</label>
+                <div className="w-full px-3 py-2 rounded-lg border border-gray-300 bg-gray-50 text-gray-900 text-sm font-mono break-all">
+                    {wallet?.address ?? "Connect a wallet…"}
+                </div>
+            </div>
+
+            <div className="space-y-2">
+                <label className="text-sm font-medium text-gray-900">Amount (USD)</label>
+                <input
+                    type="number"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-gray-300 bg-white text-gray-900 text-sm"
+                />
+            </div>
+
+            <button
+                onClick={handleSubmit}
+                disabled={isLoading || !wallet || !user?.email}
+                className="w-full py-3 rounded-lg bg-black text-white font-medium hover:bg-gray-800 disabled:opacity-50 transition-colors"
+            >
+                {isLoading ? "Creating Order…" : "Continue to Checkout"}
+            </button>
+        </div>
+    );
+}
+```
+
+The embedded checkout already runs inside the `CrossmintProvider` you set up to create the user's wallet, so no extra provider is needed here.
+
+**3. Add the component to your page**
+
+Drop `OnrampCheckout` into the page where the user funds their wallet — for example, right after authorizing the agent.
+
+```tsx app/page.tsx theme={null}
+import OnrampCheckout from "./components/OnrampCheckout";
+
+export default function FundPage() {
+    return (
+        <main className="min-h-screen flex items-center justify-center">
+            <OnrampCheckout />
+        </main>
+    );
+}
+```
+
+When the user clicks **Continue to Checkout**, the server action creates an order and the embedded checkout component handles KYC, payment, and delivery automatically. As soon as USDC lands in the wallet, the agent can spend it on x402 endpoints, MPP requests, and onchain transactions.
+
+> [!TIP]
+>
+> **Testing:** Use the test credit card number `4242 4242 4242 4242` with any future expiration date and any 3-digit CVC.
+
+## Common Gotchas
+
+> [accordion] Onramp delivers to the user wallet, not the agent
+>
+> The recipient of the order is always the user's wallet address. The agent does not have its own balance — it spends from the user's wallet using its delegated server signer to pay x402 endpoints, MPP requests, and onchain transactions.
+
+> [accordion] Use staging chains while testing
+>
+> The token locators above target Base Sepolia, Solana Devnet, and Stellar Testnet. Switch to mainnet locators only after end-to-end staging tests pass.
+
+> [accordion] The user is the payer, even if the agent triggers the flow
+>
+> Card collection, 3DS, and KYC must be completed by the user in the embedded checkout. An agent cannot complete onramp on behalf of the user.
+
+## What Is Next
+
+> [card] [Using the Wallet](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/on-chain-actions.md)
+>
+> Once funded, send stablecoins, call contracts, and handle x402 or MPP payments from your agent.
+
+> [card] [Save a Card](https://docs.crossmint.com/agents/payment-methods/cards/save-card.md)
+>
+> Set up the card that will fund the wallet.
+
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.crossmint.com/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# Server Agent Wallets
+
+> Backend-only wallets for autonomous agents with no end user.
+
+## Introduction
+
+A **server agent wallet** is a wallet whose root signer is your backend, not an end user. Use it when there is no human in the loop — autonomous market makers, scheduled task runners, treasury bots, or any agent that operates entirely on its own keys.
+
+This is the opposite end of the trust spectrum from the user-authorized flow. The server signer is the wallet's recovery method, so there is no user-controlled recovery method to delegate to and no user OTP step. Your backend creates the wallet, signs every transaction, and is fully responsible for the secret.
+
+## Prerequisites
+
+* A Crossmint **server-side** API key from the [Crossmint Console](https://staging.crossmint.com/console/projects/apiKeys).
+* A secure secret store for the signer key (environment variable, KMS, or hardware-backed vault). The user-authorized flow has the user as a fallback if the server is compromised — this flow does not.
+
+> [!NOTE]
+>
+> This page is under construction. Full content — including signer key management patterns, multi-tenant isolation, and the canonical [server signer reference](https://docs.crossmint.com/wallets/guides/signers/server-signer.md) — is coming soon.
+
+## What Is Next
+
+> [card] [Server Signer Deep Dive](https://docs.crossmint.com/wallets/guides/signers/server-signer.md)
+>
+> Full reference for the server signer, secret rotation, and key management.
+
+> [card] [On-Chain Actions](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/on-chain-actions.md)
+>
+> Once the wallet is set up, drive it the same way as a user-authorized wallet.
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.crossmint.com/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# Server Agent Wallets
+
+> Backend-only wallets for autonomous agents with no end user.
+
+## Introduction
+
+A **server agent wallet** is a wallet whose root signer is your backend, not an end user. Use it when there is no human in the loop — autonomous market makers, scheduled task runners, treasury bots, or any agent that operates entirely on its own keys.
+
+This is the opposite end of the trust spectrum from the user-authorized flow. The server signer is the wallet's recovery method, so there is no user-controlled recovery method to delegate to and no user OTP step. Your backend creates the wallet, signs every transaction, and is fully responsible for the secret.
+
+## Prerequisites
+
+* A Crossmint **server-side** API key from the [Crossmint Console](https://staging.crossmint.com/console/projects/apiKeys).
+* A secure secret store for the signer key (environment variable, KMS, or hardware-backed vault). The user-authorized flow has the user as a fallback if the server is compromised — this flow does not.
+
+> [!NOTE]
+>
+> This page is under construction. Full content — including signer key management patterns, multi-tenant isolation, and the canonical [server signer reference](https://docs.crossmint.com/wallets/guides/signers/server-signer.md) — is coming soon.
+
+## What Is Next
+
+> [card] [Server Signer Deep Dive](https://docs.crossmint.com/wallets/guides/signers/server-signer.md)
+>
+> Full reference for the server signer, secret rotation, and key management.
+
+> [card] [On-Chain Actions](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/on-chain-actions.md)
+>
+> Once the wallet is set up, drive it the same way as a user-authorized wallet.
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.crossmint.com/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# x402
+
+> Pay x402-protected endpoints with a Crossmint wallet.
+
+This guide shows how to pay [x402](https://x402.org/)-protected endpoints using a Crossmint wallet. The example uses the `@x402/core` client library to handle the 402 negotiation and payment automatically.
+
+## Prerequisites
+
+* A funded Crossmint EVM wallet on Base with USDC. See the [Wallets quickstart](https://docs.crossmint.com/agents/stablecoin-wallet-quickstart.md), then [fund it with USDC](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/onramp-add-funds.md).
+* The agent must be authorized as a signer on the wallet. See [Authorize the Agent](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/authorize-agent.md).
+
+## Install dependencies
+
+```bash npm theme={null}
+npm i @crossmint/client-sdk-react-ui @crossmint/wallets-sdk @x402/core @x402/evm viem
+```
+
+```bash yarn theme={null}
+yarn add @crossmint/client-sdk-react-ui @crossmint/wallets-sdk @x402/core @x402/evm viem
+```
+
+```bash pnpm theme={null}
+pnpm add @crossmint/client-sdk-react-ui @crossmint/wallets-sdk @x402/core @x402/evm viem
+```
+
+```bash bun theme={null}
+bun add @crossmint/client-sdk-react-ui @crossmint/wallets-sdk @x402/core @x402/evm viem
+```
+
+## Fund the wallet
+
+Before the wallet can pay an x402 endpoint, it must hold USDC. In production, fund it through the [Crossmint onramp](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/onramp-add-funds.md) or by transferring USDC directly to `wallet.address`. In staging, `wallet.stagingFund(5)` mints test USDXM into the wallet.
+
+```tsx x402-funding.tsx theme={null}
+// Add this after you have a wallet handle and an authorized signer.
+// In production, replace wallet.stagingFund(5) with your onramp order or direct transfer.
+await wallet.stagingFund(5); // 5 USDXM, staging only
+```
+
+## Pay an x402 endpoint
+
+```tsx x402-payment.tsx theme={null}
+import { EVMWallet } from "@crossmint/client-sdk-react-ui";
+import { x402Client, x402HTTPClient, wrapFetchWithPayment } from "@x402/core/client";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import type { Hex } from "viem";
+import { CrossmintWallets, createCrossmint } from "@crossmint/wallets-sdk";
+
+const crossmint = createCrossmint({
+    apiKey: "<your-server-api-key>",
+});
+
+const crossmintWallets = CrossmintWallets.from(crossmint);
+
+const wallet = await crossmintWallets.getWallet(
+    "<wallet-address>",
+    { chain: "base" }
+);
+
+// Use the agent signer
+await wallet.useSigner({
+    type: "server",
+    secret: process.env.CROSSMINT_SIGNER_SECRET,
+});
+
+// The wallet must be funded with USDC before it can pay x402 endpoints.
+// In production, use the Crossmint onramp or a direct USDC transfer.
+// In staging, call wallet.stagingFund(5).
+
+const evmWallet = EVMWallet.from(wallet);
+
+const x402Signer = {
+  address: evmWallet.address as `0x${string}`,
+  async signTypedData(typedData: any) {
+    const { signature } = await evmWallet.signTypedData({
+      ...typedData,
+      chain: "base",
+    });
+    return signature as Hex;
+  },
+};
+
+const client = new x402Client();
+client.register("eip155:*", new ExactEvmScheme(x402Signer));
+
+const fetchWithPayment = wrapFetchWithPayment(fetch, client);
+
+const response = await fetchWithPayment("https://api.example.com/protected", {
+  method: "GET",
+});
+
+const responseText = await response.text();
+console.log("Response:", response.status, responseText);
+
+if (response.ok) {
+  const httpClient = new x402HTTPClient(client);
+  const paymentResponse = httpClient.getPaymentSettleResponse(
+    (name) => response.headers.get(name)
+  );
+  console.log("Payment settled:", paymentResponse);
+}
+```
+
+## How the code works
+
+**1. Create an EVM signer from the Crossmint wallet**
+
+The `EVMWallet.from(wallet)` call wraps the Crossmint wallet into an EVM-compatible interface. A custom signer object is created that delegates `signTypedData` calls to the Crossmint wallet, which signs on Base using the agent's delegated permissions.
+
+**2. Register the signer with the x402 client**
+
+The `x402Client` is initialized and the EVM scheme is registered for all EIP-155 chains (`eip155:*`). This tells the x402 client how to sign payments on any EVM chain.
+
+**3. Wrap fetch with x402 payment handling**
+
+`wrapFetchWithPayment` returns a modified `fetch` function that automatically handles the 402 flow: if a request returns `402 Payment Required`, it reads the payment terms, signs a stablecoin payment, and retries with the payment proof attached.
+
+**4. Verify the payment receipt**
+
+After a successful response, `getPaymentSettleResponse` extracts the settlement receipt from the response headers, confirming the payment was processed onchain.
+
+## Learn more
+
+> [card] [Wallets quickstart](https://docs.crossmint.com/agents/stablecoin-wallet-quickstart.md)
+>
+> Set up a stablecoin wallet for your agent.
+
+> [card] [Onramps](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/onramp-add-funds.md)
+>
+> Fund the wallet with USDC so the agent can pay.
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.crossmint.com/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# MPP
+
+> Pay MPP endpoints with a Crossmint EVM wallet
+
+This guide shows how to pay MPP (Machine Payment Protocol) endpoints using a Crossmint wallet. The example uses the `mppx/client` library to handle the payment automatically.
+
+## Prerequisites
+
+* A Crossmint EVM wallet with USDC. See the [Wallets quickstart](https://docs.crossmint.com/agents/stablecoin-wallet-quickstart.md), then [fund it with USDC](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/onramp-add-funds.md).
+* The agent must be authorized as a signer on the wallet. See [Authorize the Agent](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/authorize-agent.md).
+
+## Install dependencies
+
+```bash npm theme={null}
+npm i @crossmint/client-sdk-react-ui mppx/client viem
+```
+
+```bash yarn theme={null}
+yarn add @crossmint/client-sdk-react-ui mppx/client viem
+```
+
+```bash pnpm theme={null}
+pnpm add @crossmint/client-sdk-react-ui mppx/client viem
+```
+
+```bash bun theme={null}
+bun add @crossmint/client-sdk-react-ui mppx/client viem
+```
+
+## Pay an MPP endpoint
+
+```tsx mpp-payment.tsx theme={null}
+import { EVMWallet, useWallet } from "@crossmint/client-sdk-react-ui";
+import {
+  createWalletClient,
+  custom,
+  http,
+  MethodNotFoundRpcError,
+  type EIP1193RequestFn,
+} from "viem";
+import { tempoDevnet } from "viem/chains";
+import { Mppx, tempo } from "mppx/client";
+import { CrossmintWallets, createCrossmint } from "@crossmint/wallets-sdk";
+
+const crossmint = createCrossmint({
+    apiKey: "<your-server-api-key>",
+});
+
+const crossmintWallets = CrossmintWallets.from(crossmint);
+
+const wallet = await crossmintWallets.getWallet(
+    "<wallet-address>",
+    { chain: "base" }
+);
+
+// Use the agent signer
+await wallet.useSigner({
+    type: "server",
+    secret: process.env.CROSSMINT_SIGNER_SECRET,
+});
+
+const evmWallet = EVMWallet.from(wallet);
+const address = evmWallet.address as `0x${string}`;
+
+const httpTransport = http();
+
+const request: EIP1193RequestFn = async ({ method, params }) => {
+  if (method === "wallet_sendCalls") {
+    throw new MethodNotFoundRpcError(
+      new Error("wallet_sendCalls not implemented; falling back"),
+    );
+  }
+  if (method === "eth_sendTransaction") {
+    const [tx] = params as Array<{
+      to: `0x${string}`;
+      data?: `0x${string}`;
+      value?: `0x${string}`;
+    }>;
+    const sent = await evmWallet.sendTransaction({
+      to: tx.to,
+      data: tx.data ?? "0x",
+      value: tx.value ? BigInt(tx.value) : undefined,
+    });
+    return sent.hash as `0x${string}`;
+  }
+  return httpTransport.request({ method, params } as any);
+};
+
+const walletClient = createWalletClient({
+  account: address,
+  chain: tempoDevnet,
+  transport: custom({ request }),
+});
+
+const mppx = Mppx.create({
+  polyfill: false,
+  methods: [
+    tempo({
+      mode: "push",
+      getClient: () => walletClient as any,
+    }),
+  ],
+});
+
+const response = await mppx.fetch("https://api.example.com/protected");
+
+const responseText = await response.text();
+console.log("MPP response:", response.status, responseText);
+```
+
+## How the code works
+
+**1. Create a wallet client from the Crossmint wallet**
+
+The `EVMWallet.from(wallet)` call wraps the Crossmint wallet into an EVM-compatible interface. A custom EIP-1193 request handler is created that delegates `eth_sendTransaction` calls to the Crossmint wallet, which sends transactions using the agent's delegated permissions.
+
+**2. Build a viem wallet client**
+
+A viem `walletClient` is created with the custom transport, targeting the Tempo devnet chain. This client bridges the Crossmint wallet to standard EVM tooling.
+
+**3. Initialize the MPPX client with Tempo**
+
+`Mppx.create` initializes the MPP client with the `tempo` payment method in push mode. The `getClient` callback provides the wallet client for signing and sending the onchain transactions.
+
+**4. Fetch the MPP endpoint**
+
+`mppx.fetch` works like a standard `fetch` call but automatically handles MPP payment negotiation. If the endpoint requires payment, the client pays via Tempo and retries the request.
+
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.crossmint.com/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# Remove Agent Access
+
+> Revoke an agent signer from a user's wallet.
+
+## Introduction
+
+This page covers how to remove an agent's access to a user's wallet by revoking its server signer. The user authorizes the removal with their recovery method, and the signer is immediately removed from the wallet's signer set.
+
+## Prerequisites
+
+* A user wallet with at least one server signer authorized. See [Authorize the Agent](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/authorize-agent.md) if you have not done this yet.
+* The `locator` returned by `wallet.addSigner(...)` (or the signer address — both work as locators).
+* The user's recovery method (for example, their email signer) — revocation must be authorized by the user, not by the agent itself.
+
+## Revoke an agent signer
+
+Use this when the user wants to cut off a specific agent from a specific wallet. The user authorizes removal with their recovery method (one-time email code), and the server signer is immediately removed from the wallet's signer set. Any in-flight signature requests against that signer fail.
+
+```typescript theme={null}
+"use client";
+
+import { useWallet, useCrossmintAuth } from "@crossmint/client-sdk-react-ui";
+
+export function RevokeAgent({ locator }: { locator: string }) {
+    const { wallet } = useWallet();
+    const { user } = useCrossmintAuth();
+
+    const handleRevoke = async () => {
+        if (!wallet || !user?.email) return;
+
+        await wallet.useSigner({ type: "email", email: user.email });
+        await wallet.removeSigner({ locator });
+    };
+
+    return <button onClick={handleRevoke}>Revoke agent</button>;
+}
+```
+
+> [!NOTE]
+>
+> Revocation is per-wallet. If the same server secret has been authorized on multiple wallets — for example because you use a single backend signer for many users — removing it from one wallet does **not** affect the others.
+
+## Common Gotchas
+
+> [accordion] Only the recovery method can remove an agent
+>
+> Calls to `wallet.removeSigner` must be made with the user's recovery method active (e.g. `wallet.useSigner({ type: "email", email: user.email })`). If the server signer is active when you call remove, the request fails — by design, an agent cannot revoke itself.
+
+> [accordion] Per-wallet `locator`s, not per-secret
+>
+> The same secret produces a different `locator` on each wallet it is authorized on. Persist the `locator` returned by `addSigner` against the wallet address so revocation can target the right entry.
+
+## Next Steps
+
+> [card] [Authorize the Agent](https://docs.crossmint.com/agents/payment-methods/stablecoin-wallets/authorize-agent.md)
+>
+> Re-authorize an agent on the wallet after revocation.
+
+> [card] [Server Signer Deep Dive](https://docs.crossmint.com/wallets/guides/signers/server-signer.md)
+>
+> Full reference for the server signer.
+
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.crossmint.com/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# Agent Checkouts
+
+> One API for shopping tasks on any website: buy, manage a cart, check a price, or manage a subscription, under a spending cap you set
+
+<video autoPlay muted loop playsInline src="https://mintcdn.com/crossmint/-Rn7L8WaqdsO5e7L/images/agents/checkouts/agent-checkouts.mp4?fit=max&auto=format&n=-Rn7L8WaqdsO5e7L&q=85&s=85dc92cef34eb73a194bccbc1da6de20" />
+
+Agent Checkouts lets your agent shop on any website for your user. It can search for products, build and manage a cart, find the total with shipping and tax, manage a subscription, and check out when your user wants to buy. You send a link, the task, and the maximum amount to spend. Crossmint picks the best way to buy at each merchant: an agentic commerce protocol such as UCP, the merchant's API, or a browser that Crossmint runs. For the problem this solves, read [How Agents Buy](https://docs.crossmint.com/agents/how-agents-buy.md).
+
+When the merchant needs something from your user, such as a size, an address, or the payment approval, the checkout stops and asks your app. Your app shows the question and sends the answer. At the end, you get the result, such as the receipt or the items in the cart.
+
+Your user is the buyer, and the merchant is the seller and merchant of record: it sends the receipt and handles returns. To pay, the checkout uses any method that the merchant accepts: [an order intent on a card that the user saved in your app](https://docs.crossmint.com/agents/cards/overview.md), a card saved in the user's merchant account, Shop Pay, and more. Agent Checkouts works on its own, so you do not need Agent Cards. Agent Cards is the way to pay with a card that the user saved in your app.
+
+> [!NOTE]
+>
+> Test Agent Checkouts on real merchants from the first call. The first 1,000 checkouts each month are free, and you can test it without buying anything. See [Test Agent Checkouts](https://docs.crossmint.com/agents/checkouts/test-agent-checkouts.md).
+
+## What You Can Do
+
+> [card] [Buy a product](https://docs.crossmint.com/agents/checkouts/payments.md)
+>
+> From a product link, with the user's approval at the payment step
+
+> [card] [Buy several items](https://docs.crossmint.com/agents/checkouts/use-cases/buy-several-items.md)
+>
+> One cart and one payment for a list of products
+
+> [card] [Manage a store cart](https://docs.crossmint.com/agents/checkouts/use-cases/manage-a-cart.md)
+>
+> Add, remove, and list items, and check out later
+
+> [card] [Check a price](https://docs.crossmint.com/agents/checkouts/use-cases/check-a-price.md)
+>
+> Get the exact total with shipping and tax, without buying
+
+> [card] [Buy when the price drops](https://docs.crossmint.com/agents/checkouts/use-cases/buy-when-the-price-drops.md)
+>
+> Check on a schedule, and buy under the user's limit
+
+> [card] [Manage subscriptions](https://docs.crossmint.com/agents/checkouts/use-cases/manage-subscriptions.md)
+>
+> Subscribe, change a plan, or cancel in the user's account
+
+## Key Features
+
+> [card] Any merchant
+>
+> Any website where a person can buy online, with no list of merchants to set up
+
+> [card] Any payment method
+>
+> Your users' saved cards, cards saved at the merchant, Klarna, Shop Pay, Pix, and more
+
+> [card] Right path per merchant
+>
+> The merchant's agentic commerce protocol or API when it has one, a browser on every other website
+
+> [card] Hard spending cap
+>
+> No purchase goes above the cap you set
+
+> [card] Live browser view
+>
+> Embed the session so your user watches the purchase happen
+
+> [card] Ask only when needed
+>
+> Give the user's details up front, and the checkout asks only for what is missing
+
+## How It Works
+
+**1. Start a checkout**
+
+Send a link, the task, and the maximum amount to spend. The task says what to do, for example "Buy one in size M with standard delivery" or "Add this to my cart, and do not pay". Attach the user's browser profile, so that the checkout starts signed in at the merchant. See [Sign In to Stores](https://docs.crossmint.com/agents/checkouts/merchant-sessions.md).
+
+**2. Answer the questions (optional)**
+
+When the checkout needs something, such as "Which size?", it sends a question to your app. Show the question to your user, then send the answer. When you send all the details up front, the checkout does not need to ask. You can also send a message at any time to change the order, for example "Use standard shipping".
+
+**3. Pay**
+
+At the payment step, the checkout asks your app to pay, for example "Approve a payment of 42.50 USD". Send the ID of an order intent that your user approved, or pay with another method, such as Shop Pay. See [Pay for a Checkout](https://docs.crossmint.com/agents/checkouts/payments.md).
+
+**4. Read the result**
+
+The checkout ends with a receipt, a safe stop with a code that says why, or a failure reason. You can cancel it at any time before it ends.
+
+See [How Agent Checkouts Works](https://docs.crossmint.com/agents/checkouts/how-it-works.md) for the parts and the statuses.
+
+## Get Started
+
+> [card] [Quickstart](https://docs.crossmint.com/agents/agent-checkouts-quickstart.md)
+>
+> Call the API, add it to your app with one prompt, or try it in Menta
+
+> [card] [Try Menta](https://menta.crossmint.com)
+>
+> Our reference implementation: ChatGPT, Claude, and other agents buying on any website
+
+> [card] [View the code](https://github.com/Crossmint/menta)
+>
+> Open source, built on Agent Checkouts and Agent Cards
+
+## Guides
+
+> [card] [Configure a Checkout](https://docs.crossmint.com/agents/checkouts/configure.md)
+>
+> Set the task, buyer details, browser country, and merchant guidance
+
+> [card] [Answer Questions](https://docs.crossmint.com/agents/checkouts/buyer-inputs.md)
+>
+> Show the checkout's questions and send the answers
+
+> [card] [Pay for a Checkout](https://docs.crossmint.com/agents/checkouts/payments.md)
+>
+> Pay with an order intent, Klarna, Shop Pay, or another method
+
+> [card] [Sign In to Stores](https://docs.crossmint.com/agents/checkouts/merchant-sessions.md)
+>
+> Attach to every checkout to keep the user signed in
+
+> [card] [Stream Updates](https://docs.crossmint.com/agents/checkouts/follow-run.md)
+>
+> Stream the conversation and recover after disconnects
+
+> [card] [Test Agent Checkouts](https://docs.crossmint.com/agents/checkouts/test-agent-checkouts.md)
+>
+> Test it on real merchants at low cost
+
+## API Reference
+
+> [card] [Agent Checkouts](https://docs.crossmint.com/api-reference/agent-checkouts/create-agent-checkout.md)
+>
+> Create, read, respond to, and cancel checkouts
+
+> [card] [Buyer Profiles](https://docs.crossmint.com/api-reference/agent-checkouts/create-buyer-profile.md)
+>
+> Reusable name, contact, and shipping details
+
+> [card] [Browser Profiles](https://docs.crossmint.com/api-reference/agent-checkouts/create-browser-profile.md)
+>
+> Saved merchant logins for later checkouts
+
+## FAQs
+
+> [accordion] Which merchants does Agent Checkouts support?
+>
+> Any merchant website where a person can buy online. There is no list of supported merchants, and you do not set up merchants. Some merchants block automated browsers. Then the checkout ends as `blocked`, with a code that says why. See [Common Questions](https://docs.crossmint.com/agents/checkouts/common-questions.md#merchants).
+
+> [accordion] Which payment methods can a checkout use?
+>
+> Any method the merchant accepts: an order intent on your user's saved card, an agent card from another provider such as Ramp or Link, a card already saved in the user's account at the merchant, Klarna, Shop Pay, or a local method such as bank transfer, Bizum, or Pix. See [Pay for a Checkout](https://docs.crossmint.com/agents/checkouts/payments.md).
+
+> [accordion] Can I pass card details when I create the checkout?
+>
+> No. When the checkout asks for a card payment, create an order intent for the same user and amount, then send only its `orderIntentId`. Card details never belong in the request or in the messages. See [Pay for a Checkout](https://docs.crossmint.com/agents/checkouts/payments.md).
+
+> [accordion] Do I need an agent to use Agent Checkouts?
+>
+> No. A page that starts the checkout and shows its questions is enough. When you have an agent, it can start checkouts as a tool and pass the questions to the user in its own conversation.
+
+> [accordion] How is Agent Checkouts different from UCP and ACP?
+>
+> The Universal Commerce Protocol (UCP) and the Agentic Commerce Protocol (ACP) are protocols. Your agent can buy with a protocol only at the merchants that implement it, and adoption is early. Agent Checkouts is an API that buys at any merchant:
+>
+> * **It uses the protocols.** When a merchant supports UCP, ACP, or WebMCP, or has an API, the checkout uses it. At every other merchant, it uses a browser session that Crossmint runs and tunes for checkouts. You integrate once.
+> * **No merchant setup.** With ACP, each merchant must allow your agent before your agent can buy. Agent Checkouts needs no setup at the merchant.
+> * **Any payment method that the merchant accepts.** Not only cards: Klarna, Shop Pay, a card saved in the user's merchant account, bank transfers, and local methods such as Bizum and Pix.
+> * **The user's merchant account.** The checkout can sign in to the user's account at the merchant and keep the session for later checkouts. See [Sign In to Stores](https://docs.crossmint.com/agents/checkouts/merchant-sessions.md).
+> * **More than a purchase.** The checkout can also manage a cart, check a price, or manage a subscription.
+>
+> For more, read [How Agents Buy](https://docs.crossmint.com/agents/how-agents-buy.md).
+
+> [accordion] How is this different from a card vault with a browser proxy?
+>
+> With a vault and a browser proxy, you run the browser and the agent, and you maintain the proxy and a list of merchant hostnames. The proxy does not work at merchants that protect card details end to end, for example by encrypting the card in the browser. With Agent Checkouts, Crossmint runs the checkout and enters the card in the merchant's own payment form, and every purchase stays within an order intent that the user approved. See [Common Questions](https://docs.crossmint.com/agents/checkouts/common-questions.md#card-data-and-users).
+
+> [accordion] What does it cost?
+>
+> Each project gets 1,000 checkouts free each month. After that, each checkout costs 0.05 USD. See [Common Questions](https://docs.crossmint.com/agents/checkouts/common-questions.md#cost-and-testing).
+
+> [accordion] Can I call the API from the browser?
+>
+> Yes. Every endpoint accepts a server key, or a client key with the signed-in user's JWT from your auth provider. See [Stream Updates](https://docs.crossmint.com/agents/checkouts/follow-run.md#authenticate-each-request).
+
+

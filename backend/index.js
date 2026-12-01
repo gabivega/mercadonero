@@ -30,6 +30,10 @@ import contactRoutes from './src/routes/contactRoutes.js';
 // Prerender para bots / agentes de IA: Nginx nos manda acá cuando el
 // User-Agent es un crawler, y servimos HTML con JSON-LD en vez de la SPA vacía.
 import prerenderRoutes from './src/routes/prerenderRoutes.js';
+// API DE AGENTES IA (Fase A: registro + wallet). Ver AGENTS.md §7c.
+import agentRoutes from './src/routes/agentRoutes.js';
+// Discovery para agentes: llms.txt y well-known/ai-plugin.json.
+import { buildLlmsTxt, buildAiPluginManifest } from './src/services/agentDiscoveryService.js';
 import startOrderCleanup from './src/services/orderCleanup.js';
 import startElitSyncCron from './src/services/elitSyncCron.js';
 import { getSitemap } from './src/controllers/seoController.js';
@@ -122,6 +126,9 @@ try {
   // Contacto y Botón de Arrepentimiento (footer). Público (sin auth) con
   // rate limit en memoria; el mensaje se envía al admin por mail + Telegram.
   app.use('/api/contact', contactRoutes);
+  // AGENTES IA — registro autónomo (Fase A: solo registro y wallet).
+  // Montado acá, ANTES del prerender en '/', por orden de rutas.
+  app.use('/api/agents', agentRoutes);
   // Config PÚBLICA de medios de pago crypto: redes con escrow desplegado y su
   // token de pago (USDT en BSC, USDC en Base, USDXM en Polygon). El Checkout
   // la consume para ofrecer al comprador en qué red/token pagar y mostrarle su
@@ -130,6 +137,17 @@ try {
   // de prerender montado en '/'. Express evalúa en orden; si el router de
   // prerender se monta primero, captura /sitemap.xml y devuelve la SPA.
 
+  // ─── DISCOVERY PARA AGENTES IA (llms.txt + well-known) ───
+  // Un LLM que llega a mercadonero.com aterriza en la SPA vacia y no sabe
+  // que existe /api/agents. Estas dos convenciones (llmstxt.org y
+  // well-known) son las que usan hoy los agentes para descubrir APIs.
+  // ORDEN: van ANTES del prerender montado en '/' (mismo motivo que sitemap).
+  app.get('/llms.txt', (req, res) => {
+    res.type('text/plain; charset=utf-8').send(buildLlmsTxt());
+  });
+  app.get('/.well-known/ai-plugin.json', (req, res) => {
+    res.json(buildAiPluginManifest());
+  });
   // Sitemap dinámico para motores de búsqueda (SEO orgánico)
   app.get('/sitemap.xml', getSitemap);
 

@@ -230,6 +230,9 @@ const renderHtml = ({ title, description, canonical, ogImage, jsonLd, bodyHtml }
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(description)}" />
 <link rel="canonical" href="${escapeHtml(canonical)}" />
+<!-- Discovery para agentes IA: apunta al llms.txt con el flujo de registro. -->
+<link rel="alternate" type="text/plain" href="/llms.txt" title="Agent API — llms.txt" />
+<link rel="alternate" type="application/json" href="/.well-known/ai-plugin.json" title="Agent API — manifest" />
 <meta property="og:site_name" content="${escapeHtml(SITE_NAME)}" />
 <meta property="og:type" content="product" />
 <meta property="og:title" content="${escapeHtml(title)}" />

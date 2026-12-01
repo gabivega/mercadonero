@@ -66,6 +66,15 @@ export const EVENT_CATALOG = {
   user_suspended: { label: "Cuenta suspendida", default: true, group: "Usuarios" },
   user_reactivated: { label: "Cuenta reactivada", default: false, group: "Usuarios" },
 
+  // ── Agentes IA ─
+  // Registro/verificación de un agente. Off por defecto: en fase de pruebas
+  // se registran varios y no queremos ruido. El admin lo prende si quiere.
+  agent_registered: { label: "Agente IA registrado", default: false, group: "Agentes IA" },
+  // Alerta de flood: muchos registros en poco tiempo. IMPORTANTE que arranque
+  // OFF y que el admin lo prenda en el panel: es la señal del circuit breaker.
+  agent_flood: { label: "Posible flood de agentes (circuit breaker)", default: false, group: "Agentes IA" },
+
+
   // ── Publicaciones ──
   product_created: { label: "Publicación pendiente de aprobación (nueva o editada)", default: true, group: "Publicaciones" },
   product_approved: { label: "Publicación aprobada", default: false, group: "Publicaciones" },

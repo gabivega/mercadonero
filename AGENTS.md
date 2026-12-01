@@ -359,6 +359,52 @@ NO hay gas sponsorship premium (Crossmint lo exige en plan pago, sin pricing pú
 
 ---
 
+## 7c. AGENT API — registro autónomo de agentes IA (Fase A)
+
+**Objetivo del negocio:** que un LLM que llega a `mercadonero.com` se registre solo,
+obtenga una **wallet on-chain propia** y una **API key**, sin intervención humana salvo
+el OTP (que es la barrera anti-abuso a propósito). La compra es **Fase B**, no existe aún.
+
+### Piezas (backend puro — no hay frontend)
+| Archivo | Rol |
+|---|---|
+| `models/AgentAccount.js` | Doc del agente. **Separado de `User`**: un agente NO es un usuario del marketplace. |
+| `services/agentWalletService.js` | Crossmint **server agent wallet** (backend-only, autónomo). |
+| `services/agentEmailService.js` | OTP + welcome + alerta admin (Resend). |
+| `services/agentAccountService.js` | Registro, verify, resend, rate limits, circuit breaker, hash de API key. |
+| `services/agentDiscoveryService.js` | `llms.txt`, `ai-plugin.json`, guía de onboarding. |
+| `middleware/verifyAgentAuth.js` | Auth por API key (`Bearer nero_sk_…`) → inyecta `req.agent`. |
+| `routes/agentRoutes.js` | Endpoints en `/api/agents`. |
+| `scripts/fixAgentIndexes.mjs` | Índices (correr en cada entorno nuevo). |
+
+### Endpoints
+- `GET /llms.txt`, `GET /.well-known/ai-plugin.json` → **discovery** (index.js, antes del prerender). El prerender inyecta `<link rel="alternate">` a ambos en el `<head>` de bots.
+- `GET /api/agents` → manifest JSON · `GET /api/agents/docs` → markdown · `GET /api/agents/onboarding` → "qué datos necesito".
+- `POST /api/agents/register` → `{displayName, email, ownerEmail, country:"AR", acceptedTerms:true, idempotencyKey?}` → OTP al **ownerEmail**.
+- `POST /api/agents/register/resend` · `POST /api/agents/verify` → `{agentId, code}` → `apiKey` (única vez) + wallet.
+- `GET /api/agents/me` · `POST /api/agents/wallet/ensure-gas` → autenticados con `verifyAgentAuth` (`req.agent`, NO `req.user`).
+
+### ⚠️ Trampas específicas de esta feature
+- **Crossmint server agent wallets:** el patrón correcto es
+  `createWallet({ chain, recoveryMethods: [{ type: "server", secret }], alias })`.
+  **NO** `signer:` ni `owner:` — eso es para user-authorized wallets y falla con
+  `wallet:signer-invalid` / *"A recovery method is required"*. La recuperación es
+  `getWallet("evm:alias:<alias>")` (con prefijo `evm:`). Ver `backend/docs/crossmint-agentic-wallets.txt`.
+- **Hash de OTP y API key:** `sha256(value + AGENT_API_KEY_PEPPER)`. La API key en claro
+  se devuelve **solo** en `/verify`. En la DB solo va `apiKeyHash` (índice único sparse).
+- **`idempotencyKey` con `default: undefined`** (NO `""`): si fuera `""`, varios docs sin
+  key colisionarían en el índice unique sparse.
+- **Rate limit de `/register` y `/verify` usa `skipFailed: true`**: un payload inválido u
+  OTP mal tipeado NO debe consumir la cuota de IP. La protección real está en el service
+  (rate limit por email + circuit breaker), no en el conteo de IP.
+- **`index.js` monta `/api/agents` ANTES del prerender en `/`** (orden de rutas Express) y
+  `llms.txt`/`.well-known` antes también.
+- **`verifyAgentAuth` inyecta `req.agent`, nunca `req.user`**; son excluyentes.
+- **`.env` requerido en el server:** `CROSSMINT_SERVER_SIDE_API_KEY`, `CROSSMINT_SIGNER_SECRET`,
+  `AGENT_API_KEY_PEPPER`. Sin ellas el registro falla en wallet/mail (no-op silencioso si faltan).
+- **Encoding roto:** `AgentAccount.js` y `telegramService.js` tienen acentos corruptos que el
+  repo ya arrastraba; se editaron con `[System.IO.File]::WriteAllText` UTF-8 sin BOM. NO los
+  reescribas con `Out-File`/`Set-Content`.
 ## 8. Frontend
 
 - Auth: importá siempre desde `Utils/authClient` (NO existe `@privy-io/...`, fue desinstalado).
