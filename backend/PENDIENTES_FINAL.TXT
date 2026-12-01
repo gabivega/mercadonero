@@ -293,6 +293,54 @@ MODELO ACTUAL (funciona, con confianza entre users):
    Polygon Amoy es USDXM, pero el token configurado es USDC real de Circle
    (0x14196F…, verificado on-chain). Corregir el AGENTS.md o cambiar el token.
 
+╔═══════════════════════════════════════════════════════════════════════════╗
+║  6b. BUG DE DATOS — Intelbras / Macrotecno (NO es código, son datos)       ║
+╚═══════════════════════════════════════════════════════════════════════════╝
+
+[ ] Los 14 productos de la tienda "intelbras-macrotecno" tienen la COTIZACIÓN
+    DEL PROVEEDOR metida en el NOMBRE del producto. Ejemplos reales:
+        "ANM 24 NET - Intelbras (Cercos electricos) — 93 USD"
+        "KIT AMT 8000 - Intelbras (Cercos electricos) — 188 USD"
+    PERO el precio real (campo `price`) está en ARS: 197.261 / 398.763.
+    O sea: el nombre anuncia un precio en USD que CONTRADICE el precio que el
+    usuario paga (ARS). También aparece en el slug de la URL.
+
+    IMPACTO:
+      - Confunde al comprador (¿son 188 dólares o 398.763 pesos?).
+      - ChatGPT ya lo detectó al analizar el sitio: "Precio adicional en el
+        nombre del enlace: 188 USD".
+      - Contamina el JSON-LD del prerender (el `name` de schema.org/Product).
+
+    MITIGACIÓN APLICADA (parcial): el <title> del prerender ya NO incluye el
+    precio (usa solo product.name). El nombre sigue sucio en el body.
+
+    CORRECCIÓN DE FONDO (pendiente, decidir CUÁNDO y CÓMO):
+      - Opción A: editar el `name` de los 14 productos (quitar " — NN USD").
+        ⚠️ Ojo: el slug se genera del name (pre-save). Si se usa
+        updateProduct (findByIdAndUpdate) NO se regenera solo → las URLs
+        viejas quedan vivas y puede haber duplicados de slug. Hay que
+        regenerarlo a mano.
+      - Opción B: revisar el IMPORTADOR que los cargó (probablemente un
+        script de _cleanMacrotecno.mjs / scraping de la lista de precios
+        Macrotecno) y corregir la concatenación del nombre.
+      - Opción C: volver a cargar el catálogo con el importador ya corregido.
+    DECISIÓN: dejar para después del lanzamiento de las features de SEO/IA.
+    El usuario pidió explícitamente "dejalo y luego lo revisamos y cargamos
+    de nuevo".
+
+[ ] frontend/src/components/SearchSuggestions.jsx usa DATOS HARDCODEADOS
+    (frontend/src/data/mercadolibre_productos.json), NO la API real.
+    Consecuencia: las sugerencias del buscador (autocompletado) muestran
+    productos viejos de MercadoLibre que no existen en el catálogo de Nero.
+    Al hacer click, navegan a /search?q=<palabra> y ahí sí se busca de verdad
+    en Mongo. O sea: la SUGERENCIA es mentira, la BÚSQUEDA es real.
+    IMPACTO: confusión (el usuario ve "iPhone 15 Pro Max" de sugerencia y al
+    entrar no hay resultados), y peso muerto de un JSON grande en el bundle.
+    ARREGLAR: reemplazar `allWords` (derivadas del JSON) por un endpoint de
+    sugerencias real, p.ej. GET /api/product/suggestions?q= que devuelva
+    nombres/marcas/categorías del catálogo visible. Reusar el mismo criterio
+    de visibilidad que getProducts. Borrar el JSON cuando ya no se use.
+
 
 ╔═══════════════════════════════════════════════════════════════════════════╗
 ║  7. DECISIONES TOMADAS (para no re-discutir)                               ║
@@ -340,3 +388,5 @@ D7. MAINNET ES OPT-IN, NUNCA HEREDADO. Si una red es mainnet y no hay valores
 D8. LA PLATAFORMA NO CUSTODIA DINERO. El USDT/USDC del comprador vive en su
     wallet hasta que lo congela en el escrow. De ahí que el pago del gas del
     comprador sea un problema real y necesite drip.
+
+
