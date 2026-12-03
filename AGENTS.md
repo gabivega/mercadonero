@@ -405,6 +405,115 @@ el OTP (que es la barrera anti-abuso a propósito). La compra es **Fase B**, no 
 - **Encoding roto:** `AgentAccount.js` y `telegramService.js` tienen acentos corruptos que el
   repo ya arrastraba; se editaron con `[System.IO.File]::WriteAllText` UTF-8 sin BOM. NO los
   reescribas con `Out-File`/`Set-Content`.
+
+### 7c-bis. AGENT API — Fase B (COMPRAS) — CÓDIGO LISTO, ENDPOINTS APAGADOS
+
+**Estado 2026-12:** el código del flujo de compra **está escrito y probado localmente**, pero
+**los endpoints de compra están APAGADOS** por el feature flag `AGENT_PURCHASES_ENABLED`
+(default `false`). Motivo: el flujo autónomo completo (firma de escrow server-side + gas drip
++ verificación on-chain) necesita mucho más testing end-to-end (fondeando wallets de agente en
+testnet) del que hubo tiempo. Se deja el código listo para retomar.
+
+**Qué existe (todo probado localmente, NO en prod):**
+| Archivo | Rol |
+|---|---|
+| `services/agentOrderService.js` | `createAgentOrder` / `fundAgentOrder` / `getAgentOrder` (1 producto = 1 orden, sin carrito). El monto se calcula SIEMPRE en el backend desde el producto. |
+| `services/agentBuyerValidation.js` | Valida datos del comprador **argentinos**: provincia real (24 jurisdicciones, normaliza alias "cordoba"→"Córdoba"), CP 4 dígitos (o CPA), DNI 7-8, teléfono. Rechaza direcciones extranjeras. |
+| `gasDripService.dripGasForAgent()` | Drip de gas a wallet de AGENTE. `GasDrip.user` ahora **opcional** + `GasDrip.agentId`; hook `pre("validate")` exige `user` XOR `agentId`. Tope diario por agentId. |
+| `models/Order.js` | Nuevos: `createdByAgent`, `buyerSnapshot`, `shippingPendingQuote`. `buyer` ahora **opcional**; hook `pre("validate")` exige `buyer` XOR `createdByAgent`. |
+| `routes/agentRoutes.js` | `POST /orders`, `POST /orders/pay`, `GET /orders/:id`. Las 2 POST pasan por `requireAgentPurchases` (503 `FEATURE_DISABLED` si el flag off); `GET` siempre disponible. |
+| `telegramService.js` | Evento `agent_order_created` (ON por defecto). |
+
+**Cómo funcionaría el flujo cripto (cuando se active):**
+1. `POST /api/agents/orders` → crea `Order` `pending_payment` (payment.method=crypto, USDC base-sepolia).
+2. `POST /api/agents/orders/pay` → `dripGasForAgent` (gas a la wallet del agente) + `approve` + `fundOrder` **firmados por el server signer de Crossmint** (`signWithAgent`). Verifica on-chain con `verifyOrderFunded`. **Tú (humano) compras firmando desde el browser; el agente firma desde el backend.**
+3. `GET /api/agents/orders/:id` → estado.
+
+**⚠️ Decisión: el camino de compra ADOPTADO es TRANSFERENCIA BANCARIA, no escrow cripto.**
+
+### 7c-bis-1. TRANSFERENCIA BANCARIA — IMPLEMENTADO (flag propio)
+
+Es más simple que el escrow (sin firma on-chain, sin gas, sin approve/fundOrder): el agente crea
+la orden, el backend responde los datos bancarios del vendedor + monto, y el **owner humano
+transfiere** (intervención natural, coherente con el OTP). Después el flujo es el MISMO que una
+orden humana por transferencia (`verifying_payment` → `paid`).
+
+| Archivo | Rol |
+|---|---|
+| `services/agentBankTransferService.js` | `createAgentBankTransferOrder()` — valida producto + comprador argentino, **congela colateral del vendedor** (`lockVendorCollateral`, 100% del monto), crea la `Order` `pending_payment` con `payment.method="bank_transfer"`. Devuelve `bankAccount` + `amount` + `payment.deadline` + `protection`. |
+| `routes/agentRoutes.js` | `POST /api/agents/orders/bank-transfer` (flag **`AGENT_TRANSFER_PURCHASES_ENABLED`**, separado de `AGENT_PURCHASES_ENABLED`). `GET /orders/:id` sirve para ambos caminos. |
+
+- **Flag SEPARADO a propósito:** se puede prender transferencia sin abrir la compra crypto.
+- **Plazo de pago: 60 min** (`AGENT_TRANSFER_PAYMENT_MINUTES`, default 60). **Por qué 60 y no 15:**
+  la orden congela saldo de garantía del VENDEDOR; con 2 holds activos no puede recibir más
+  pedidos. Un plazo largo le congela garantía sin venta. El humano necesita tiempo para entrar al
+  home banking; 60 min es el balance. **No toca** los 15 min hardcodeados del flujo humano.
+- **Si el vendedor no tiene colateral suficiente → NO se crea la orden** (`SELLER_COLLATERAL_INSUFFICIENT`):
+  no aceptamos compras sin protección.
+- **Si el vendedor no tiene CBU/alias → NO se crea** (`SELLER_BANK_ACCOUNT_MISSING`). Se chequea
+  ANTES de congelar colateral.
+- **`orderCleanup.js`**: en la expiración hay guard `if (order.buyer)` — antes
+  `User.findByIdAndUpdate(null, ...)` corría para órdenes de agente (`buyer: null`).
+- **Discovery**: el manifest (`GET /api/agents`) y `/docs` explican el flujo completo (pago al
+  vendedor, protección por colateral 100%, plazo de 60 min) — eso es lo que hace que un LLM entienda
+  QUÉ está comprando y por qué es seguro.
+
+#### Validado end-to-end el 2026-12-02 (orden real, NO deployado)
+
+Se creo una orden real de agente por transferencia (`6b1087befe93eb753a5ff6d2`, Auricular,
+$37.200 ARS, colateral US$21,33 congelado en Base Sepolia). Llegaron email + notif in-app al
+seller y Telegram al admin. **Aprendizajes clave:**
+
+- **CONTRATOS v3 = la UNICA fuente de verdad.** En Base Sepolia los contratos validos
+  (admin `0xF15b...4A94`) son `NeroCollateral 0x2928eB66a3Af3bC502C3bbE68Ac0a0f4131BdEC1`
+  y `NeroEscrow 0x34313067A260c92e4A473E59BfCbFB95535171D7`. Los **viejos pre-auditoria**
+  (`0x43453f16...`, `0x072eC07...`, admin `0x4c9f...`) NO se usan; son inmutables on-chain,
+  solo se dejan de referenciar. **Regla:** `COLLATERAL_CONTRACT_<RED>` / `ESCROW_CONTRACT_<RED>`
+  DEBEN COINCIDIR entre local y server. Un desalineamiento hace que el backend vea **0 colateral**
+  aunque el deposito exista en el contrato correcto (fue el bug de esta sesion: local apuntaba
+  a los viejos). Verificar leyendo `getVendorCollateralMultiChain`.
+- **Bug `financials` (corregido):** `agentBankTransferService.js` NO seteaba
+  `sellerNetReleaseUsd` (required en `Order`) -> `order.save()` fallaba **despues** de congelar
+  colateral, dejando un **lock huerfano** on-chain sin orden. Fix: setear
+  `sellerNetReleaseUsd = totalUsd - platformFeeUsd` + `baseFeeUsd` + `referralFeeUsd`
+  (espejo de `calculateOrderFinancials` en `OrderUtils.js`). **Regla:** todo `order.save()` de
+  agente debe pasar el mismo shape de `financials` que el flujo humano. Si `save()` falla tras
+  `lockOrderCollateral`, hay que liberar el lock a mano: leer el evento
+  `CollateralLocked(vendor, orderId, amount)` y llamar `cancelVendorCollateral(orderId, vendor, chainId)`.
+- **Orden de lectura de datos bancarios (seguridad):** `getSellerBankAccount` se lee DESPUES del
+  chequeo de colateral, no antes. Asi el CBU/alias del vendedor **solo** se consulta cuando la
+  orden se va a crear de verdad (evita enumerar CBU con ordenes que siempre rebotan).
+
+#### PENDIENTE CRITICO antes de habilitar: el SELLER no puede ver la orden del agente
+
+Las ordenes de agente viven en la coleccion `Order` (NO otro esquema), pero con `buyer: null`
+(y `createdByAgent` + `buyerSnapshot`). Todo el codigo de ordenes **asume `buyer` no-null** y
+eso rompe para el seller:
+
+- **`getOrderById`** (`orderController.js`): hace `order.buyer._id.toString()` -> con `buyer: null`
+  **lanza TypeError** -> catch -> responde **404 "Orden no encontrada"**. FIX: null-guard
+  (`order.buyer?._id`) y permitir al `seller` ver cuando `createdByAgent != null`.
+- **Front `mis-ordenes` / detalle:** muestra "Usuario eliminado" porque lee `order.buyer?.firstName`.
+  FIX: si `buyer` es null y hay `buyerSnapshot`, mostrar `buyerSnapshot.fullName`.
+- **Revisar TODO `order.buyer._id`** en handlers de orden (markAsPaid, updateOrder, dispute...):
+  mismo riesgo de TypeError con `buyer: null`.
+
+Mientras esto no se cierre, el feature queda **APAGADO** por `AGENT_TRANSFER_PURCHASES_ENABLED`
+/ `AGENT_PURCHASES_ENABLED`. Detalle completo en `PENDIENTES_FINAL.TXT` (seccion "2026-12-02").
+
+**PENDIENTE (heredado, sigue abierto):** envío en modo `"zipnova"` queda en 0
+(`shippingPendingQuote=true`). Integrar `quoteShipment()` y que el agente elija opción **antes** de
+producción. Ver `PENDIENTES_FINAL.TXT`.
+
+### 7c-ter. GAS DRIP A AGENTES (detalle)
+- `dripGasForAgent({ agentId, walletAddress, reason:"agent_order", refId, chainId })` en
+  `gasDripService.js`. Mismo tope `GAS_DRIP_MAX_PER_DAY` que un usuario, contado por `agentId`.
+- **Se llama en `/orders/pay`, NUNCA en `/orders`**: un bot sin intención real de comprar no
+  puede consumirnos gas. (Probado: transfiere ETH de testnet correctamente, tx confirmada.)
+- `GasDrip` guarda `agentId` (sparse) y ya NO exige `user`. Índice `{ agentId, createdAt }`.
+- Índices nuevos a crear en cada entorno nuevo: correr `node scripts/fixAgentIndexes.mjs` y
+  Mongoose crea `agentId_1` (GasDrip) y `createdByAgent_1` (Order) al arrancar (`autoIndex`).
+
 ## 8. Frontend
 
 - Auth: importá siempre desde `Utils/authClient` (NO existe `@privy-io/...`, fue desinstalado).
