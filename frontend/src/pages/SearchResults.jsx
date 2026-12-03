@@ -35,13 +35,19 @@ const SearchResults = () => {
     brands: []
   });
   
-  // Estado de filtros sincronizado con la URL
+    // Estado de filtros sincronizado con la URL.
+  // ⚠️ `freeShipping` se hidrata desde la URL: sin esto, recargar o compartir
+  // un link con el toggle "Envío gratis" activo lo perdía (el backend filtraba
+  // pero el checkbox aparecía apagado y el próximo cambio lo borraba).
+  // La URL lo guarda como string "true"; acá lo normalizamos a booleano para
+  // que el switch del sidebar (que compara `!filters.freeShipping`) funcione.
   const [filters, setFilters] = useState({
     minPrice: searchParams.get('minPrice') || '',
     maxPrice: searchParams.get('maxPrice') || '',
     sort: searchParams.get('sort') || 'newest',
     brand: searchParams.get('brand') || '',
     subCategory: searchParams.get('subCategory') || '',
+    freeShipping: searchParams.get('freeShipping') === 'true',
   });
 
   const query = searchParams.get('q');

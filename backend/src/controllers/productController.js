@@ -582,7 +582,7 @@ const sellerCanSellPublicly = (seller) => {
 // OBTENER PRODUCTOS POR CATEGORIA O GENERAL
 export const getProducts = async (req, res) => {
   try {
-                                                                const { search, category, subCategory, brand, minPrice, maxPrice, sort, sellerId, page, limit, excludeSellerId } = req.query;
+                                                                const { search, category, subCategory, brand, minPrice, maxPrice, sort, sellerId, page, limit, excludeSellerId, freeShipping } = req.query;
     // ── VISIBILIDAD PÚBLICA ──
     // Un producto se muestra solo si está ACTIVO (ciclo de venta) Y APROBADO
     // por el admin (moderación). El catálogo público NUNCA expone productos
@@ -734,7 +734,22 @@ export const getProducts = async (req, res) => {
     if (subCategory) {
       query.subCategory = subCategory.toLowerCase();
     }
-    if (brand) query.brand = brand;
+        if (brand) query.brand = brand;
+
+    // ── FILTRO: SOLO ENVÍO GRATIS ──────────────────────────────────────
+    // El toggle del sidebar manda `freeShipping=true` (al apagarlo no manda
+    // nada, porque el front borra los params falsy/undefined).
+    // ⚠️ El campo del modelo es `shipping.free` (NO un `freeShipping` de raíz:
+    // ese era el shape viejo / del mock). Si no traducimos acá, el filtro se
+    // ignora en silencio y el backend devuelve TODO — el bug reportado.
+    // Aceptamos "true"/"1" por los distintos callers.
+    if (
+      freeShipping === true ||
+      freeShipping === "true" ||
+      freeShipping === "1"
+    ) {
+      query["shipping.free"] = true;
+    }
 
     // Filtros de precio tradicionales
     if (minPrice || maxPrice) {
