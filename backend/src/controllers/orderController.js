@@ -967,6 +967,46 @@ const createOrder = async (req, res) => {
       maxShippingCost,
       referralPercent,
     );
+
+    // ─────────────────────────────────────────────────────────────
+    // ⚠️ ANTI-REDONDEO EN CRYPTO (productos 100% en USD).
+    //
+    // `calculateOrderFinancials` convierte ARS→USD dividiendo por el TDC. Pero
+    // el ARS (`calculatedTotal`) se obtuvo ANTES multiplicando el precio USD
+    // por ese mismo TDC (`toArs`). Ese ida-y-vuelta, con `.toFixed(2)`
+    // intermedios, puede desviar el monto un centavo (110 → 109.99 / 110.01).
+    //
+    // Para el ESCROW CRIPTO el monto a fondear es lo que importa (se paga 1:1
+    // en USDC/USDT), así que si TODOS los productos están publicados en USD
+    // fijamos `financials.totalUsd` con el precio USD EXACTO (precio × cantidad,
+    // con oferta aplicada). El `orderCryptoController` recalcula fee/neto a
+    // partir de `totalUsd`, así que queda todo consistente. El caso mixto
+    // (USD + ARS) y la transferencia bancaria (que trabaja en ARS) NO se tocan.
+    // ─────────────────────────────────────────────────────────────
+    if (paymentMethod === "crypto") {
+      const allProductsInUsd =
+        dbProducts.length > 0 && dbProducts.every((p) => isProductInUsd(p));
+      if (allProductsInUsd) {
+        let exactProductsUsd = 0;
+        for (const it of itemsSnapshot) {
+          const prod = dbProducts.find(
+            (p) => p._id.toString() === String(it.productId),
+          );
+          if (!prod) continue;
+          let unit = Number(prod.price) || 0;
+          if (prod.sale?.active && prod.sale?.price > 0) {
+            unit = Number(prod.sale.price);
+          }
+          exactProductsUsd += unit * (it.quantity || 1);
+        }
+        exactProductsUsd = Number(exactProductsUsd.toFixed(2));
+        financials.totalUsd = exactProductsUsd;
+        console.log(
+          `[Server] Crypto USD exacto (sin redondeo de TDC): totalUsd=${financials.totalUsd}`,
+        );
+      }
+    }
+
     console.log("[Server] Financials:", financials);
 
     // ─────────────────────────────────────────────────────────────
