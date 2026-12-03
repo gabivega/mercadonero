@@ -157,14 +157,44 @@ export const getMyReferral = async (req, res) => {
 };
 
 /**
- * POST /api/referral/withdraw
- * Retira saldo de referidos fuera de la plataforma (a la wallet del usuario).
- * body: { amountUsd: number }
+ * POST /api/referral/withdraw — DESHABILITADO (2026-12).
  *
- * Igual que el cashback: descuenta el saldo al instante (sin aprobación) y
- * registra el movimiento. El envío on-chain se resuelve aparte.
+ * ⚠️ POR QUÉ ESTÁ APAGADO:
+ * La versión anterior descontaba el saldo del usuario en la base (vía
+ * `withdrawReferral`) y respondía 200 "Retiro de referidos procesado", PERO
+ * **el envío on-chain nunca se implementó** (el comentario decía "el envío
+ * on-chain se resuelve aparte" y ese código no existe). Resultado: cualquier
+ * llamada al endpoint le borraba el saldo al usuario sin transferirle nada.
+ *
+ * El retiro se resuelve HOY de forma MANUAL desde el admin. El endpoint se deja
+ * cerrado —no borrado— para que:
+ *   1. Un cliente viejo (o un script) NO pueda perder el saldo por accidente.
+ *   2. El día que exista el pago real, sea un cambio de una función y no de
+ *      rutas ni del front.
+ *
+ * Se responde 410 Gone (el recurso existió y se retiró) en vez de 404: un 404
+ * haría pensar que la ruta está mal tipeada. Mismo criterio que el 503
+ * `FEATURE_DISABLED` de la Agent API.
+ *
+ * NO re-activar sin implementar ANTES la transferencia (ver AUDITORIA A10).
  */
-export const withdrawMyReferral = async (req, res) => {
+export const withdrawMyReferral = async (_req, res) => {
+  return res.status(410).json({
+    success: false,
+    code: "WITHDRAW_DISABLED",
+    error: "El retiro de referidos no está disponible en la app.",
+    message:
+      "El retiro se procesa manualmente. Escribinos y coordinamos la transferencia de tu saldo.",
+  });
+};
+
+/**
+ * (histórico) Cuerpo anterior de withdrawMyReferral. Se conserva como
+ * referencia del flujo que hay que restaurar cuando exista el pago real:
+ * validar monto → `withdrawReferral(user, amount)` → refrescar saldo.
+ * NO usar tal cual: descuenta saldo SIN transferir.
+ */
+const withdrawMyReferralHistoric = async (req, res) => {
   try {
     const { amountUsd } = req.body;
     const user = await User.findById(req.user._id);

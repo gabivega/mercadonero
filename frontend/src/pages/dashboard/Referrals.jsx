@@ -69,8 +69,13 @@ export default function Referrals() {
   const [loadingProducts, setLoadingProducts] = useState(false);
 
   // Resumen de recompensas (saldo retirable como referidor + crédito seller).
-  const [rewards, setRewards] = useState(null);
+    const [rewards, setRewards] = useState(null);
   // Estado del retiro (modal + loading).
+  // ⚠️ RETIRO DESHABILITADO (2026-12): el pago on-chain del retiro de referidos
+  // NO EXISTE todavía; el claim se resuelve MANUALMENTE desde el admin.
+  // `withdrawOpen` se mantiene (siempre en false) para poder devolver el modal
+  // el día que exista el pago real. El botón está deshabilitado y
+  // POST /api/referral/withdraw responde 501. Ver AGENTS.md §10b / A10.
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawAmount, setWithdrawAmount] = useState("");
   const [withdrawing, setWithdrawing] = useState(false);
@@ -223,7 +228,12 @@ export default function Referrals() {
     }
   };
 
-  // Ejecuta el retiro de la GANANCIA como referidor (única retirable).
+    // ⚠️ DESHABILITADO (2026-12): se deja el código pero NO se puede disparar.
+  // Este handler llamaba a POST /api/referral/withdraw, que descuenta el saldo
+  // en la base SIN transferir nada (el envío on-chain nunca se implementó).
+  // Con el claim manual desde el admin, un click acá hacía perder el saldo.
+  // El endpoint ahora responde 501. Al implementar el pago real, restaurar el
+  // botón y sacar el 501 del controller.
   const handleWithdraw = async () => {
     setWithdrawError("");
     const amount = Number(String(withdrawAmount).replace(",", "."));
@@ -592,18 +602,29 @@ export default function Referrals() {
                             <p className="text-2xl font-black text-gray-900 dark:text-white mt-1">
                               {formatUsdt(withdrawable)}
                             </p>
+                                                        {/* ⚠️ BOTÓN DESHABILITADO A PROPÓSITO (2026-12).
+                                El formulario de retiro abre un modal que
+                                llamaba a POST /api/referral/withdraw, que
+                                descuenta el saldo SIN transferir nada (el pago
+                                on-chain nunca se implementó). Hoy el claim se
+                                hace MANUALMENTE desde el admin, así que el
+                                botón se deja visible pero sin acción: el saldo
+                                se muestra y nadie lo puede perder por un click.
+                                Al implementar el pago real: re-habilitar este
+                                onClick + sacar el 501 del controller. */}
                             <button
                               type="button"
-                              onClick={() => {
-                                setWithdrawAmount(withdrawable.toFixed(2));
-                                setWithdrawError("");
-                                setWithdrawOpen(true);
-                              }}
-                              disabled={withdrawable <= 0}
-                              className="mt-3 w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#F26722] text-white text-xs font-bold transition-all hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
+                              onClick={() => {}}
+                              disabled
+                              title="El retiro se coordina manualmente con el equipo. Escribinos y lo procesamos."
+                              className="mt-3 w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#F26722] text-white text-xs font-bold grayscale opacity-60 cursor-not-allowed"
                             >
                               <Wallet size={14} /> Retirar a mi wallet
                             </button>
+                            <p className="mt-1.5 text-[10px] leading-snug text-center text-gray-500 dark:text-zinc-400">
+                              Retiro manual: coordinamos la transferencia con
+                              vos.
+                            </p>
                           </div>
 
                           {/* Saldo USABLE por el comprador (checkout). */}

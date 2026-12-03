@@ -17,7 +17,7 @@ const desktopBanners = [
   },
   {
     image: '/assets/img/banner-desktop/agentic-commerce.webp',
-    title: "Preparados para el comercio agentico",
+    title: "Preparados para el comercio agéntico",
     subtitle: "Primer marketplace del mundo donde los agentes pueden operar de forma autónoma",
         button: "Conocer más",
     url: "/agentic-commerce",
