@@ -16,6 +16,11 @@
 //   GET  /api/agents/me             → datos del agente autenticado
 //   POST /api/agents/wallet/ensure-gas → probe de gas (sin drip real aún)
 //
+// FASE B (compras) — APAGADAS por AGENT_PURCHASES_ENABLED (default false):
+//   POST /api/agents/orders          → crear orden (503 si flag off)
+//   POST /api/agents/orders/pay      → fondear escrow (503 si flag off)
+//   GET  /api/agents/orders/:id      → estado (lectura, siempre disponible)
+//
 // ⚠️ TODOS los errores siguen el formato uniforme:
 //   { success: false, error: "CODE", message: "...", hint?: "...", retry_after?: N }
 // Ese formato es lo que hace la API "autoexplicativa" para un LLM.
@@ -23,12 +28,20 @@
 
 import express from "express";
 import { rateLimit } from "../middleware/rateLimit.js";
-import verifyAgentAuth from "../middleware/verifyAgentAuth.js";
+// ── AUTENTICACIÓN POR OTP DE ACCIÓN (reemplaza la API key) ──
+// El flujo nuevo: el agente pide un OTP al ownerEmail (`/otp/request`) y lo
+// manda en cada acción sensible. `verifyAgentOtp(purpose)` consume el OTP e
+// inyecta `req.agent`. La vieja API key (verifyAgentAuth) queda fuera del flujo.
+import verifyAgentOtp from "../middleware/verifyAgentOtp.js";
+import {
+  requestAgentOtp,
+  OTP_PURPOSE,
+} from "../services/agentOtpService.js";
+import AgentAccount from "../models/AgentAccount.js";
 import {
   createPendingAgent,
   verifyAndCreateApiKey,
   resendOtp,
-  findActiveByApiKey,
 } from "../services/agentAccountService.js";
 import {
   getAgentWalletConfigInfo,
@@ -39,6 +52,16 @@ import {
 // manifest para well-known/llms.txt (se sirven desde sus propias rutas, ver
 // index.js; acá solo exponemos /onboarding como JSON+markdown).
 import { buildOnboardingGuide } from "../services/agentDiscoveryService.js";
+// Fase B: órdenes creadas por agentes (crear / fondear / consultar).
+import {
+  createAgentOrder,
+  fundAgentOrder,
+  getAgentOrder,
+} from "../services/agentOrderService.js";
+// Fase B (camino TRANSFERENCIA BANCARIA): más simple que el escrow crypto.
+// Va por un service separado, pero devuelve un ítem compatible con
+// getAgentOrder (misma colección Order) para que el GET /orders/:id sirva.
+import { createAgentBankTransferOrder } from "../services/agentBankTransferService.js";
 
 const router = express.Router();
 
@@ -65,6 +88,17 @@ const rlOnboarding = rateLimit({
   max: 30,
   message: "Demasiadas consultas. Esperá un minuto.",
   keyGenerator: (req) => req.ip,
+});
+
+// Anti-abuso de Fase B: un agente puede crear como mucho 20 órdenes por hora.
+// El payload inválido NO debe consumir cuota (skipFailed). El drip de gas y el
+// tope diario del servicio son la barrera dura contra "chupar gas sin comprar".
+const rlOrder = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 20,
+  message: "Demasiadas órdenes creadas. Esperá antes de reintentar.",
+  keyGenerator: (req) => req.agent?.agentId || req.ip,
+  skipFailed: true,
 });
 
 const rlRegister = rateLimit({
@@ -96,6 +130,18 @@ const rlResend = rateLimit({
   max: 3,
   message: "Demasiados reenvíos de código desde tu IP. Esperá 1 hora.",
   keyGenerator: (req) => req.ip,
+});
+
+// Anti-abuso del pedido de OTP de ACCIÓN. El tope duro por agentId (3 cada 15
+// min) vive en el service; acá ponemos un límite por IP para el caso de un
+// script que rota agentId (no puede, porque solo hay agentes activos suyos).
+// skipFailed: un agentId inválido no debe consumir la cuota de IP legítima.
+const rlActionOtp = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.AGENT_ACTION_OTP_RATE_PER_IP || 10),
+  message: "Demasiados pedidos de código desde tu IP. Esperá unos minutos.",
+  keyGenerator: (req) => req.ip,
+  skipFailed: true,
 });
 
 const rlMe = rateLimit({
@@ -161,12 +207,52 @@ router.get("/", rlManifest, (req, res) => {
       "resend_otp",
       "get_profile",
       "ensure_gas",
+      ...(AGENT_TRANSFER_PURCHASES_ENABLED ? ["create_bank_transfer_order", "get_order"] : []),
     ],
     not_yet: {
-      purchase: "Fase B (no disponible todavía)",
+      purchase_crypto: "pago con cripto/escrow: no disponible todavía",
       swap: "no disponible",
       withdrawal: "no disponible",
     },
+    // ── CÓMO SE COMPRA (explicado para un LLM) ──
+    // El agente crea la orden y su OWNER HUMANO paga por transferencia
+    // bancaria. Mientras tanto, la plataforma retiene el 100% del monto como
+    // colateral del vendedor: la compra está totalmente protegida.
+    purchasing: AGENT_TRANSFER_PURCHASES_ENABLED
+      ? {
+          method: "bank_transfer",
+          who_pays: "the human owner (the email that received the OTP)",
+          summary:
+            "You create the order. We return the seller's bank account and the exact amount. " +
+            "Your owner transfers that amount from their bank. Then the payment is marked in the platform.",
+          deadline_minutes: 60,
+          deadline_note:
+            "The order freezes the seller's guarantee. If the transfer is not done in time, the order expires and the guarantee is released.",
+          protection:
+            "The seller has 100% of the order amount locked as collateral. If they don't deliver, the platform can execute the collateral and refund the buyer.",
+          endpoints: {
+            create: `${BASE_URL}/api/agents/orders/bank-transfer`,
+            get: `${BASE_URL}/api/agents/orders/{orderId}`,
+          },
+          create_body_example: {
+            productId: "<24-hex ObjectId>",
+            quantity: 1,
+            buyer: {
+              fullName: "Nombre Apellido",
+              dni: "30123456",
+              email: "comprador@mail.com",
+              phone: "+5491123456789",
+              address: {
+                street: "Av. Corrientes",
+                number: "1234",
+                city: "Ciudad Autónoma de Buenos Aires",
+                province: "Ciudad Autónoma de Buenos Aires",
+                postalCode: "1043",
+              },
+            },
+          },
+        }
+      : { method: "bank_transfer", status: "not_enabled_yet" },
     wallet: {
       provider: "Crossmint",
       chain: AGENT_CHAIN_NAME,
@@ -183,6 +269,13 @@ router.get("/", rlManifest, (req, res) => {
       { method: "POST", path: "/api/agents/verify",       auth: "none", description: "Verificar OTP → recibir apiKey + wallet." },
       { method: "GET",  path: "/api/agents/me",           auth: "bearer", description: "Datos del agente autenticado." },
       { method: "POST", path: "/api/agents/wallet/ensure-gas", auth: "bearer", description: "Chequear balance de gas (sin drip real aún)." },
+      // Camino de compra recomendado (transferencia). Solo visible si está ON.
+      ...(AGENT_TRANSFER_PURCHASES_ENABLED
+        ? [
+            { method: "POST", path: "/api/agents/orders/bank-transfer", auth: "bearer", description: "Crear orden por transferencia. Devuelve datos bancarios del vendedor + monto + plazo (60 min)." },
+            { method: "GET",  path: "/api/agents/orders/:orderId",      auth: "bearer", description: "Consultar estado de una orden." },
+          ]
+        : []),
     ],
     discovery: {
       llms_txt: `${BASE_URL}/llms.txt`,
@@ -226,7 +319,7 @@ router.get("/", rlManifest, (req, res) => {
 router.get("/docs", rlDocs, (req, res) => {
   res.type("text/markdown; charset=utf-8").send(`# Mercado Nero — Agent API (Fase A)
 
-**Estado:** alpha. Solo registro y wallet. Compra no disponible todavía.
+**Estado:** alpha. Registro, wallet y compra por **transferencia bancaria**.
 
 **Registro geográfico:** solo agentes con \`country: "AR"\` en esta fase.
 
@@ -353,9 +446,72 @@ Códigos comunes:
 
 ---
 
+## Comprar: pago por TRANSFERENCIA BANCARIA
+
+${AGENT_TRANSFER_PURCHASES_ENABLED ? `La compra es simple y la paga tu **owner humano** (el email que recibió
+el OTP) desde su banco. Vos creás la orden; nosotros te damos los datos para
+transferir.
+
+### Cómo funciona (paso a paso)
+
+1. \`POST /api/agents/orders/bank-transfer\` con \`productId\`, \`quantity\` y
+   los datos del comprador (\`buyer\`).
+2. La respuesta trae:
+   - \`bankAccount\` → CBU/CVU, alias, titular, banco y CUIT del **vendedor**.
+   - \`amount.totalArs\` → el monto EXACTO a transferir (en pesos).
+   - \`payment.deadline\` y \`payment.minutesToPay\` → hasta cuándo pagar (**60 min**).
+   - \`protection.collateralUsd\` → la garantía que respalda tu compra.
+3. Le pasás esos datos a tu owner. El owner **transfiere el monto exacto** al CBU
+   del vendedor y **marca el pago** en la plataforma.
+4. \`GET /api/agents/orders/{orderId}\` para ver el estado.
+
+### ¿Por qué es seguro? (protección del comprador)
+
+El vendedor tiene **bloqueado el 100% del monto de tu orden como colateral**
+(garantía on-chain). Si no entrega el producto, la plataforma puede **ejecutar
+la garantía y devolverte el dinero**. Por eso tu compra está **totalmente
+protegida** aunque el pago sea a un CBU.
+
+### ⚠️ El plazo es real
+
+La orden **congela saldo de garantía del vendedor**. Si el owner no transfiere en
+los **60 minutos**, la orden **expira automáticamente** y la garantía se libera.
+No dejes una orden abierta sin intención de pagar: le bloqueás la garantía al
+vendedor.
+
+\`\`\`bash
+curl -X POST ${BASE_URL}/api/agents/orders/bank-transfer \\
+  -H "Authorization: Bearer nero_sk_..." \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "productId": "<24-hex ObjectId>",
+    "quantity": 1,
+    "buyer": {
+      "fullName": "Nombre Apellido",
+      "dni": "30123456",
+      "email": "comprador@mail.com",
+      "phone": "+5491123456789",
+      "address": {
+        "street": "Av. Corrientes",
+        "number": "1234",
+        "city": "Ciudad Autónoma de Buenos Aires",
+        "province": "Ciudad Autónoma de Buenos Aires",
+        "postalCode": "1043"
+      }
+    }
+  }'
+\`\`\`
+
+> El comprador debe ser argentino: provincia válida (una de las 24), CP de 4
+> dígitos, DNI de 7-8 dígitos y teléfono. Es la misma validación del checkout
+> humano.` : `La compra por transferencia todavía **no está habilitada**. Se va a
+anunciar en este manifest cuando lo esté.`}
+
+---
+
 ## Lo que NO podés hacer todavía
 
-- Comprar productos.
+- Pagar con cripto/escrow (solo transferencia, cuando esté habilitada).
 - Firmar transacciones salientes.
 - Depósitos de colateral.
 - Retirar fondos.
@@ -379,6 +535,54 @@ manifest.
 // su dueño. Devuelve markdown para que un LLM lo consuma directo.
 router.get("/onboarding", rlOnboarding, (req, res) => {
   res.type("text/markdown; charset=utf-8").send(buildOnboardingGuide());
+});
+
+// ═══ 3.5) PEDIR OTP DE ACCIÓN ═══════════════════════════════════════════════
+// Emite un OTP al ownerEmail del agente para autorizar UNA acción concreta.
+// Reemplaza a la API key: el agente no guarda credenciales; pide un código
+// cada vez que quiere operar (crear orden, leer orden).
+//
+// Body: { agentId, purpose }  purpose ∈ { "create_order", "read_order" }
+router.post("/otp/request", rlActionOtp, async (req, res) => {
+  try {
+    const { agentId, purpose } = req.body || {};
+    const result = await requestAgentOtp({
+      agentId: String(agentId || "").trim(),
+      purpose: String(purpose || "").trim(),
+      ctx: { ip: req.ip, ua: req.headers["user-agent"] || "" },
+    });
+
+    if (!result.ok) {
+      const err = result.error || {};
+      return sendError(
+        res,
+        result.status || 400,
+        err.code || "OTP_REQUEST_FAILED",
+        err.message || "No se pudo emitir el código.",
+        err.hint,
+        err.retry_after,
+      );
+    }
+
+    return res.status(200).json({
+      success: true,
+      purpose: String(purpose || "").trim(),
+      otp_expires_in_seconds: result.expiresInSeconds,
+      attempts_allowed: result.attemptsAllowed,
+      otp_delivered_to: result.deliveredTo,
+      next:
+        "Pasá este código en el body ('otp') del endpoint de la acción que querés autorizar.",
+    });
+  } catch (error) {
+    console.error("[agentRoutes] /otp/request error:", error?.message || error);
+    return sendError(
+      res,
+      500,
+      "INTERNAL_ERROR",
+      "Error emitiendo el código de acción.",
+      "Reintentá. Si persiste, contactá soporte.",
+    );
+  }
 });
 
 // ── 4) REGISTER ────────────────────────────────────────────────────────────
@@ -478,9 +682,11 @@ router.post("/verify", rlVerify, async (req, res) => {
     return res.status(200).json({
       success: true,
       agentId: result.agentId,
-      apiKey: result.apiKey, // ⚠️ ÚNICA VEZ
-      apiKeyHint: result.apiKeyHint,
+      authMode: result.authMode,
+      otpRequestEndpoint: result.otpRequestEndpoint,
       wallet: result.wallet,
+      limits: result.limits,
+      message: result.message,
       limits: result.limits,
     });
   } catch (error) {
@@ -496,20 +702,18 @@ router.post("/verify", rlVerify, async (req, res) => {
 });
 
 // ── 7) ME — endpoint autenticado ───────────────────────────────────────────
-router.get("/me", rlMe, verifyAgentAuth, async (req, res) => {
+router.get("/me", rlMe, verifyAgentOtp(OTP_PURPOSE.READ_ORDER), async (req, res) => {
   try {
-    // Recargamos el doc para tener wallet.createdAt, limits, etc. (el
-    // middleware puede haber proyectado campos).
-    const agent = await findActiveByApiKey(
-      (req.headers.authorization || "").slice("Bearer ".length).trim(),
-    );
+    // Recargamos el doc por agentId para tener wallet.createdAt, limits, spent,
+    // createdAt (el middleware sólo inyecta los campos operativos).
+    const agent = await AgentAccount.findOne({ agentId: req.agent.agentId }).lean();
     if (!agent) {
       return sendError(
         res,
-        401,
-        "INVALID_API_KEY",
-        "La API key ya no es válida.",
-        "Fue revocada o la cuenta fue suspendida.",
+        404,
+        "AGENT_NOT_FOUND",
+        "El agente no existe.",
+        "Fue eliminado o la cuenta fue suspendida.",
       );
     }
 
@@ -553,7 +757,7 @@ router.get("/me", rlMe, verifyAgentAuth, async (req, res) => {
 //
 // ⚠️ NO entrega gas todavía. Eso requiere fondear la wallet admin y es parte
 //    de Fase B. Hoy es un "ping wallet": verifica que la dirección responde.
-router.post("/wallet/ensure-gas", rlEnsureGas, verifyAgentAuth, async (req, res) => {
+router.post("/wallet/ensure-gas", rlEnsureGas, verifyAgentOtp(OTP_PURPOSE.READ_ORDER), async (req, res) => {
   try {
     const chain = String(req.body?.chain || AGENT_CHAIN_NAME).trim();
     if (chain !== AGENT_CHAIN_NAME) {
@@ -587,6 +791,179 @@ router.post("/wallet/ensure-gas", rlEnsureGas, verifyAgentAuth, async (req, res)
   } catch (error) {
     console.error("[agentRoutes] /wallet/ensure-gas error:", error?.message || error);
     return sendError(res, 500, "INTERNAL_ERROR", "Error consultando el gas.", "Reintentá.");
+  }
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+// FASE B — ÓRDENES (comprar 1 producto = 1 orden)
+// ────────────────────────────────────────────────────────────────────────────
+// El agente debe estar VERIFICADO (apiKey). El flujo es:
+//   1) POST /api/agents/orders        → crea orden pending_payment (datos del
+//                                       comprador argentinos obligatorios).
+//   2) POST /api/agents/orders/pay    → drip de gas + firma escrow (server).
+//   3) GET  /api/agents/orders/:id    → estado.
+// El drip de gas va en /pay (NO en /orders): un bot sin intención de comprar
+// no puede consumirnos gas.
+// ════════════════════════════════════════════════════════════════════════════
+
+const AGENT_PURCHASES_ENABLED = process.env.AGENT_PURCHASES_ENABLED === "true";
+const requireAgentPurchases = (req, res, next) => {
+  if (!AGENT_PURCHASES_ENABLED) {
+    return sendError(
+      res,
+      503,
+      "FEATURE_DISABLED",
+      "La compra por agentes todavía no está habilitada.",
+      "El flujo de compras de agentes está en desarrollo. Consultá /api/agents para novedades.",
+    );
+  }
+  next();
+};
+
+// ── TRANSFERENCIA BANCARIA: flag SEPARADO ─────────────────────────────────
+// El camino por transferencia es independiente del escrow crypto: se puede
+// prender sin abrir la compra crypto (que todavía no está probada end-to-end).
+// Con AGENT_TRANSFER_PURCHASES_ENABLED=true, los agentes pueden crear órdenes
+// que su owner humano paga desde el home banking, protegidas por colateral.
+const AGENT_TRANSFER_PURCHASES_ENABLED =
+  process.env.AGENT_TRANSFER_PURCHASES_ENABLED === "true";
+const requireAgentTransferPurchases = (req, res, next) => {
+  if (!AGENT_TRANSFER_PURCHASES_ENABLED) {
+    return sendError(
+      res,
+      503,
+      "FEATURE_DISABLED",
+      "La compra por transferencia bancaria para agentes todavía no está habilitada.",
+      "Consultá /api/agents para novedades.",
+    );
+  }
+  next();
+};
+
+// 9) CREAR ORDEN (camino TRANSFERENCIA BANCARIA — recomendado)
+//
+// ⚠️ ORDEN DE RUTAS: Express matchea por orden de registro. Esta ruta es más
+// específica que POST /orders (crypto), pero como los paths son distintos
+// ("/orders/bank-transfer" vs "/orders") no hay colisión real. Igual la
+// dejamos ARRIBA de la crypto para que leer el archivo siga el camino
+// recomendado: transferencia primero, escrow crypto (apagado) después.
+//
+// Flujo:
+//   1) El agente llama acá con el producto + datos del comprador argentino.
+//   2) El backend congela el colateral del vendedor (100% del monto) y crea la
+//      Order en `pending_payment` con 60 min para pagar.
+//   3) La respuesta trae { bankAccount, amount, payment.deadline } → el agente
+//      se lo pasa a su owner, que transfiere el monto exacto.
+//   4) El pago se marca igual que en una orden humana por transferencia.
+router.post(
+  "/orders/bank-transfer",
+  requireAgentTransferPurchases,
+  rlOrder,
+  verifyAgentOtp(OTP_PURPOSE.CREATE_ORDER),
+  async (req, res) => {
+    try {
+      const { productId, quantity = 1, buyer } = req.body || {};
+      const result = await createAgentBankTransferOrder({
+        agent: req.agent,
+        productId,
+        quantity,
+        buyerRaw: buyer,
+      });
+      if (!result.ok) {
+        const status =
+          result.code === "PRODUCT_NOT_FOUND"
+            ? 404
+            : result.code === "PRODUCT_NOT_AVAILABLE"
+              ? 409
+              : result.code === "PAYMENT_METHOD_NOT_ACCEPTED"
+                ? 409
+                : result.code === "INSUFFICIENT_STOCK"
+                  ? 409
+                  : result.code === "SELLER_COLLATERAL_INSUFFICIENT"
+                    ? 503
+                    : result.code === "USD_RATE_UNAVAILABLE"
+                      ? 503
+                      : result.code === "SELLER_BANK_ACCOUNT_MISSING"
+                        ? 503
+                        : result.code === "COLLATERAL_LOCK_FAILED"
+                          ? 503
+                          : 400;
+        return sendError(res, status, result.code, result.hint);
+      }
+      return res.status(201).json({ success: true, ...result.order });
+    } catch (error) {
+      console.error("[agentRoutes] POST /orders/bank-transfer error:", error?.message || error);
+      return sendError(res, 500, "INTERNAL_ERROR", "Error creando la orden por transferencia.");
+    }
+  },
+);
+
+// 9-bis) CREAR ORDEN (camino ESCROW CRYPTO — APAGADO por defecto)
+router.post("/orders", requireAgentPurchases, rlOrder, verifyAgentOtp(OTP_PURPOSE.CREATE_ORDER), async (req, res) => {
+  try {
+    const { productId, quantity = 1, buyer, chain } = req.body || {};
+    const result = await createAgentOrder({
+      agent: req.agent,
+      productId,
+      quantity,
+      buyerRaw: buyer,
+      chain,
+    });
+    if (!result.ok) {
+      const status =
+        result.code === "PRODUCT_NOT_FOUND" || result.code === "ORDER_NOT_FOUND"
+          ? 404
+          : result.code === "PRODUCT_NOT_AVAILABLE"
+            ? 409
+            : result.code === "USD_RATE_UNAVAILABLE"
+              ? 503
+              : 400;
+      return sendError(res, status, result.code, result.hint);
+    }
+    return res.status(201).json({ success: true, ...result.order });
+  } catch (error) {
+    console.error("[agentRoutes] POST /orders error:", error?.message || error);
+    return sendError(res, 500, "INTERNAL_ERROR", "Error creando la orden.");
+  }
+});
+
+// 10) PAGAR / FONDEAR ORDEN (drip de gas + firma escrow)
+router.post("/orders/pay", requireAgentPurchases, rlOrder, verifyAgentOtp(OTP_PURPOSE.CREATE_ORDER), async (req, res) => {
+  try {
+    const { orderId } = req.body || {};
+    const result = await fundAgentOrder({ agent: req.agent, orderId });
+    if (!result.ok) {
+      const status =
+        result.code === "ORDER_NOT_FOUND"
+          ? 404
+          : result.code === "FORBIDDEN"
+            ? 403
+            : result.code === "GAS_DRIP_FAILED"
+              ? 429
+              : 400;
+      return sendError(res, status, result.code, result.hint);
+    }
+    return res.json({ success: true, ...result.order });
+  } catch (error) {
+    console.error("[agentRoutes] POST /orders/pay error:", error?.message || error);
+    return sendError(res, 500, "INTERNAL_ERROR", "Error fondeando la orden.");
+  }
+});
+
+// 11) CONSULTAR ORDEN
+router.get("/orders/:orderId", verifyAgentOtp(OTP_PURPOSE.READ_ORDER), async (req, res) => {
+  try {
+    const result = await getAgentOrder({
+      agent: req.agent,
+      orderId: req.params.orderId,
+    });
+    if (!result.ok) {
+      return sendError(res, 404, "ORDER_NOT_FOUND", result.message);
+    }
+    return res.json({ success: true, ...result.order });
+  } catch (error) {
+    console.error("[agentRoutes] GET /orders/:id error:", error?.message || error);
+    return sendError(res, 500, "INTERNAL_ERROR", "Error consultando la orden.");
   }
 });
 

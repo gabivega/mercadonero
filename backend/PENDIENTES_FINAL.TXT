@@ -390,3 +390,158 @@ D8. LA PLATAFORMA NO CUSTODIA DINERO. El USDT/USDC del comprador vive en su
     comprador sea un problema real y necesite drip.
 
 
+
+
+════════════════════════════════════════════════════════════════════════════
+AGENTES IA — FASE B (COMPRAS) — ESTADO 2026-12
+════════════════════════════════════════════════════════════════════════════
+
+CÓDIGO ESCRITO Y FUNCIONANDO (probado localmente, NO en prod todavía):
+  - backend/src/services/agentOrderService.js
+      createAgentOrder() / fundAgentOrder() / getAgentOrder()
+  - backend/src/services/agentBuyerValidation.js
+      Validación de datos del comprador argentinos (provincia, CP 4 dígitos,
+      DNI 7-8, teléfono). Normaliza alias ("cordoba" -> "Córdoba").
+  - gasDripService.dripGasForAgent(): drip de gas a wallets de AGENTES
+      (GasDrip.agentId; user ahora opcional; hook user XOR agentId).
+  - Order.createdByAgent + buyerSnapshot + shippingPendingQuote
+      (hook pre-validate: buyer XOR createdByAgent; buyer puede ser null).
+  - Rutas: POST /api/agents/orders, POST /api/agents/orders/pay,
+      GET /api/agents/orders/:id (en agentRoutes.js).
+  - Telegram: evento agent_order_created.
+  - Discovery (llms.txt / manifest / onboarding) actualizado a Fase B.
+
+DECISIÓN: LOS ENDPOINTS DE COMPRA ESTÁN APAGADOS (AGENT_PURCHASES_ENABLED).
+  Motivo: el flujo autónomo completo (firma de escrow server-side, gas drip,
+  verificación on-chain, testing end-to-end) requiere mucho más trabajo y
+  testing del que hay tiempo ahora. El código queda listo para retomar.
+  - Flag en agentRoutes.js: si AGENT_PURCHASES_ENABLED !== "true", las rutas
+    /orders y /orders/pay devuelven 503 FEATURE_DISABLED.
+  - Para retomar: setear AGENT_PURCHASES_ENABLED=true en backend/.env del
+    server y PROBAR A FONDO en testnet (fondeando una wallet de agente).
+
+CAMINO DE COMPRA ELEGIDO PARA AGENTES: TRANSFERENCIA BANCARIA ✅ IMPLEMENTADO.
+  Por qué: es MÁS SIMPLE que el escrow cripto (no hay firma on-chain, no hay
+  gas, no hay approve/fundOrder). El agente crea la orden, el backend le
+  devuelve los datos bancarios + monto, y el OWNER humano hace la transferencia
+  (intervención humana natural, coherente con el OTP). Luego el flujo sigue
+  igual que una orden humana por transferencia (verificación del pago, etc.).
+  HECHO (2026-12):
+    - backend/src/services/agentBankTransferService.js
+        createAgentBankTransferOrder(): valida producto + comprador argentino,
+        congela colateral del vendedor (100% del monto) y crea la Order en
+        pending_payment con payment.method="bank_transfer".
+        Devuelve bankAccount (CBU/alias/titular/banco/CUIT del vendedor),
+        amount (totalArs + desglose), payment.deadline y protection.
+    - Ruta: POST /api/agents/orders/bank-transfer con flag PROPIO
+      AGENT_TRANSFER_PURCHASES_ENABLED (separado de AGENT_PURCHASES_ENABLED).
+    - Plazo: 60 min (AGENT_TRANSFER_PAYMENT_MINUTES, default 60). Por qué 60 y
+      no 15: la orden congela saldo de garantía del vendedor; un plazo largo le
+      bloquea garantía sin venta. No toca los 15 min del flujo humano.
+    - NO se crea la orden si el vendedor no tiene colateral suficiente
+      (SELLER_COLLATERAL_INSUFFICIENT) ni CBU/alias (SELLER_BANK_ACCOUNT_MISSING).
+    - Discovery (manifest + /docs) explica el flujo completo al LLM: paga el
+      owner humano, protección por colateral 100%, plazo de 60 min.
+    - orderCleanup.js: guard if (order.buyer) para no romper con buyer=null.
+  - NO se fusionó con el escrow cripto (quedan como dos caminos separados).
+  - Regla que queda: NO fusionar tampoco con orderController.createOrder.
+
+PENDIENTE (shipping en órdenes de agente):
+  - Hoy computeShippingArs() contempla "fixed" (suma product.shipping.cost) y
+    "arrange" (0). El modo "zipnova" queda en 0 + shippingPendingQuote=true
+    (NO cotizamos aún). PENDIENTE: integrar quoteShipment() y hacer que el
+    agente elija opción de envío antes de pagar. Ver nota en agentOrderService.
+  - Decisión: para la PRIMERA prueba se dejó envío en 0, pero NO es definitivo:
+    un checkout sin costo de envío no es serio. Resolver antes de producción.
+
+LO QUE YA ESTÁ EN PIE Y NO NECESITA MÁS TRABAJO:
+  - Registro + OTP al ownerEmail + verify (Fase A).
+  - Wallet Crossmint por agente (alias evm:alias:agent-<agentId>).
+  - API key (Bearer nero_sk_...) + verifyAgentAuth + /me.
+  - Gas drip a agentes (probado: transfiere ETH de testnet correctamente).
+  - Notificación Telegram de agent_order_created.
+
+RESTRICCIONES QUE SIGUEN VIGENTES:
+  - Comprar exige datos de entrega de ARGENTINA válidos (anti-bot extranjero).
+  - Un producto = una orden (sin carrito).
+  - Telegram: agent_registered está OFF por defecto; agent_order_created ON.
+==============================================================================
+2026-12-02 — PRUEBA END-TO-END ORDEN DE AGENTE (transferencia bancaria)
+==============================================================================
+RESULTADO: EXITO. Se creo una orden real de agente IA por transferencia
+(orderId 6b1087befe93eb753a5ff6d2, producto Auricular, .200 ARS, colateral
+US,33 congelado on-chain en Base Sepolia). Llegaron email + notif in-app al
+seller y Telegram al admin. El flujo "registro -> verify -> OTP -> orden" se
+valido completo.
+
+BUGS ENCONTRADOS Y CORREGIDOS en esta sesion (NO deployados: solo local):
+  1. Contratos desalineados: el .env LOCAL apuntaba a contratos PRE-auditoria
+     (COLLATERAL 0x4345... / ESCROW 0x072e..., admin 0x4c9f...). Los v3
+     POST-auditoria (admin 0xF15b...4A94) son:
+        NeroCollateral (Base Sepolia): 0x2928eB66a3Af3bC502C3bbE68Ac0a0f4131BdEC1
+        NeroEscrow     (Base Sepolia): 0x34313067A260c92e4A473E59BfCbFB95535171D7
+     Se alineo el .env local a 0x2928/0x3431. El server ya estaba bien.
+  2. agentBankTransferService.js: order.financials NO seteaba
+     sellerNetReleaseUsd (required en el modelo) -> order.save() fallaba
+     DESPUES de congelar colateral, dejando un LOCK HUERFANO. Se agrego
+     sellerNetReleaseUsd (= totalUsd - platformFeeUsd) + baseFeeUsd +
+     referralFeeUsd. Regla: replicar calculateOrderFinancials de OrderUtils.js.
+  3. (Sesion previa) getSellerBankAccount se leia ANTES del chequeo de colateral.
+     Se movio DESPUES: los datos bancarios del vendedor solo se leen si la orden
+     se va a crear (evita enumeracion de CBU/alias con ordenes que rebotan).
+
+LOCK HUERFANO LIBERADO MANUALMENTE:
+  - orderId on-chain 6b10828c28853607917a9a44, 21.39 USDC. Liberado con
+    cancelVendorCollateral() (0% fee), tx 0xecae0c28...ba0aa4626c. Verificado.
+  - LECCION: si order.save() falla tras lockOrderCollateral, el colateral queda
+    congelado sin orden. Hay que liberarlo a mano leyendo el evento
+    CollateralLocked(vendor, orderId, amount) por la wallet del vendedor.
+
+------------------------------------------------------------------------------
+PENDIENTE CRITICO — CICLO COMPLETO DE LA ORDEN DE AGENTE (NO PRODUCCION AUN)
+------------------------------------------------------------------------------
+El vendedor NO puede abrir la orden generada por un agente:
+  - "Mis ordenes" muestra el comprador como "Usuario eliminado".
+    Causa: la orden tiene buyer=null (el agente NO es un User de Mongo). El
+    front lee order.buyer?.firstName -> null -> "Usuario eliminado".
+    En su lugar hay que mostrar order.buyerSnapshot.fullName.
+  - Al clickear, "Orden no encontrada".
+    Causa: getOrderById (orderController.js ~1600) hace:
+        const isParticipant =
+          order.buyer._id.toString() === req.user._id.toString() || ...
+    Con buyer=null, order.buyer._id LANZA TypeError -> cae al catch -> 404.
+  FIX NECESARIO (endpoint del seller):
+    a) En getOrderById: null-guard para buyer (order.buyer?._id) y permitir al
+       seller ver la orden cuando createdByAgent != null.
+    b) En el front (mis-ordenes y detalle): si order.buyer es null y hay
+       buyerSnapshot, mostrar buyerSnapshot.fullName (no "Usuario eliminado").
+    c) Revisar TODOS los handlers de orderController que hacen order.buyer._id
+       sin null-guard (markAsPaid, updateOrder, dispute, etc.) para ordenes de
+       agente. Mismo patron de riesgo.
+
+PENDIENTE — ADMIN: LIBERAR LOCKS HUERFANOS / VER ORDENES DE AGENTE
+  - AdminCollateralAudit.jsx existe pero (revisar) podria apuntar a un contrato
+    o red equivocada (posible hardcode a BSC). Debe auditar Base 0x2928.
+  - Las ordenes de agente (createdByAgent != null) quizas NO aparecen en el
+    panel admin (filtran por buyer). Incluirlas.
+  - Falta poder liberar un lock SIN orden (por orderId on-chain), que es
+    justamente el caso del lock huerfano.
+
+PENDIENTE — ENVIO (zipnova) en ordenes de agente:
+  - Sigue en 0 + shippingPendingQuote=true. Integrar quoteShipment() y que el
+    agente elija opcion antes de pagar. Resolver antes de produccion.
+
+PENDIENTE — LIMPIEZA / DOCUMENTACION DE CONTRATOS:
+  - Dejar UN solo juego de addresses v3 vigentes por entorno y retirar las
+    referencias a los viejos (0x4345/0x072e/0x072eC0...) de .env, scripts y docs.
+  - Los contratos viejos son inmutables on-chain: no se borran, solo se dejan
+    de referenciar.
+  - Documentar en AGENTS.md la regla: "COLLATERAL_CONTRACT_<RED> debe coincidir
+    entre local y server; un desalineamiento hace que el backend vea 0 colateral
+    aunque el deposito exista en el contrato correcto".
+
+ESTADO DEL FEATURE: el codigo queda LISTO pero APAGADO en produccion por flags:
+  AGENT_PURCHASES_ENABLED (crypto) y AGENT_TRANSFER_PURCHASES_ENABLED
+  (transferencia). Mantener apagados hasta cerrar el ciclo (seller + admin +
+  envio). Los cambios de esta sesion NO se deployaron: viven solo en local.
+==============================================================================

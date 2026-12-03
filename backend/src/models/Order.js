@@ -5,11 +5,32 @@ const { Schema } = mongoose;
 
 const orderSchema = new Schema(
   {
+        // Comprador. En órdenes HUMANAS es un User (_id). En órdenes creadas por
+    // AGENTES IA (Fase B) es null: la identidad del comprador es `createdByAgent`
+    // + `buyerSnapshot` (el agente compra en nombre de un dueño humano). Se exige
+    // exactamente uno de { buyer, createdByAgent } en el hook pre-validate.
     buyer: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true,
+      required: false,
     },
+    // agentId del agente que creó la orden (Fase B). Mutuamente excluyente con
+    // `buyer`. Permite identificar la orden como "de bot" en todo el flujo.
+    createdByAgent: {
+      type: String,
+      trim: true,
+      index: true,
+      sparse: true,
+    },
+    // Snapshot de los datos del comprador humano (nombre, DNI, email, teléfono,
+    // dirección) para órdenes de agente. En órdenes humanas queda undefined.
+    buyerSnapshot: {
+      type: Schema.Types.Mixed,
+      default: undefined,
+    },
+    // true si el envío quedó pendiente de cotización (modo zipnova): Fase B lo
+    // acepta con envío 0 hasta integrar quoteShipment. Ver agentOrderService.
+    shippingPendingQuote: { type: Boolean, default: false },
     seller: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -593,7 +614,22 @@ const orderSchema = new Schema(
       },
     ],
   },
-  { timestamps: true },
+    { timestamps: true },
 );
+
+// Exigir EXACTAMENTE uno de { buyer, createdByAgent }.
+//   · Orden humana  → buyer = User._id, sin createdByAgent.
+//   · Orden de bot  → buyer = null, createdByAgent = agentId.
+// Sin esta regla, una orden sin dueño quedaría huérfana (no se sabe a quién
+// reembolsar ni quién la pidió) y una con ambos sería ambigua.
+// ⚠️ Mongoose 9: los hooks `pre` son SÍNCRONOS (sin callback `next`). Para
+// abortar, se lanza una excepción que Mongoose envuelve como ValidationError.
+orderSchema.pre("validate", function () {
+  const hasBuyer = Boolean(this.buyer);
+  const hasAgent = Boolean(this.createdByAgent);
+  if (hasBuyer === hasAgent) {
+    throw new Error("Order requiere exactamente uno de { buyer, createdByAgent }.");
+  }
+});
 
 export default mongoose.model("Order", orderSchema);

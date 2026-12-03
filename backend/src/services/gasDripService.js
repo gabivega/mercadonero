@@ -391,4 +391,122 @@ export async function prepareFunding({
 // El monto/umbral por red se obtiene con `getGasDripParams(chainId)` desde
 // `../config/chains.js`. Si algún script externo necesitaba esos valores, debe
 // pasar a usar esa función.
+/**
+ * DRIP DE GAS PARA AGENTES IA (Fase B).
+ *
+ * Un agente NO es un User del marketplace, así que no podemos usar `dripGas`
+ * (que exige userId). Esta variante:
+ *   - Identifica al agente por `agentId` (string).
+ *   - Cuenta los drips por agentId en 24h (mismo tope que un usuario humano).
+ *   - Transfiere la moneda nativa desde la wallet admin a la wallet del agente.
+ *
+ * ⚠️ SE LLAMA DESPUÉS de crear la orden y antes de firmar el escrow, NUNCA al
+ * crear la orden: así un bot no puede "chuparnos" gas sin intención real de
+ * comprar (decisión de negocio). El rate limit de órdenes + este tope diario
+ * acotan el abuso.
+ *
+ * @param {object} opts
+ * @param {string} opts.agentId        - agentId estable del agente.
+ * @param {string} opts.walletAddress  - wallet del agente que va a firmar.
+ * @param {string} opts.reason         - p.ej. "agent_order".
+ * @param {string} [opts.refId]        - orderId que motivó el drip (auditoría).
+ * @param {number} [opts.chainId]
+ * @returns {Promise<{success:boolean, skipped?:boolean, drip?:object, error?:string}>}
+ */
+export async function dripGasForAgent({
+  agentId,
+  walletAddress,
+  reason = "agent_order",
+  refId,
+  chainId,
+}) {
+  if (!GAS_DRIP_ENABLED) {
+    return { success: true, skipped: true, reason: "GAS_DRIP_ENABLED=false" };
+  }
+  const { adminWallet, config } = getRuntime(chainId);
+  if (!adminWallet) {
+    return { success: false, error: "WALLET_PK no configurada en el backend." };
+  }
+  if (!agentId) return { success: false, error: "agentId requerido." };
+  if (!walletAddress || !ethers.isAddress(walletAddress)) {
+    return { success: false, error: "walletAddress inválida." };
+  }
+
+  // 1) ¿Ya tiene gas? → no hace falta drip.
+  const check = await needsGas(walletAddress, chainId);
+  if (!check.success) return { success: false, error: check.error };
+  if (!check.needsDrip) {
+    return {
+      success: true,
+      skipped: true,
+      reason: "El agente ya tiene gas nativo suficiente.",
+      balanceNative: check.balanceNative,
+    };
+  }
+
+  // 2) Anti-abuso: tope diario POR AGENTE (misma ventana que un usuario).
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const recent = await GasDrip.countDocuments({
+    agentId,
+    status: "completed",
+    createdAt: { $gte: since },
+  });
+  if (recent >= GAS_DRIP_MAX_PER_DAY) {
+    return {
+      success: false,
+      error: `Límite de ${GAS_DRIP_MAX_PER_DAY} drips por día alcanzado.`,
+      rateLimited: true,
+      recentCount: recent,
+    };
+  }
+
+  // 3) Monto por red (mainnet sin configurar → abortar, no usar default testnet).
+  let params;
+  try {
+    params = getGasDripParams(config.chainId);
+  } catch (error) {
+    console.error("[GasDrip/Agent] Config inválida:", error.message);
+    return { success: false, error: error.message, configError: true };
+  }
+  const dripAmount = params.amount;
+  const amountWei = ethers.parseEther(String(dripAmount));
+
+  // 4) Registrar intento (pending) para auditoría.
+  const row = await GasDrip.create({
+    agentId,
+    walletAddress: walletAddress.toLowerCase(),
+    amountBnb: Number(dripAmount),
+    amountWei: amountWei.toString(),
+    reason,
+    refId: refId || undefined,
+    balanceBeforeWei: String(await adminWallet.provider.getBalance(walletAddress).catch(() => "0")),
+    status: "pending",
+  });
+
+  // 5) Transferir gas nativo.
+  try {
+    const tx = await adminWallet.sendTransaction({
+      to: walletAddress,
+      value: amountWei,
+    });
+    const receipt = await tx.wait();
+    row.txHash = tx.hash;
+    row.status = "completed";
+    await row.save();
+    console.log(
+      `[GasDrip/Agent] ✓ ${dripAmount} gas → ${walletAddress} (agentId=${agentId}, tx=${tx.hash}, block=${receipt.blockNumber})`,
+    );
+    return {
+      success: true,
+      drip: { amount: dripAmount, txHash: tx.hash, nativeSymbol: check.nativeSymbol },
+    };
+  } catch (error) {
+    row.status = "failed";
+    row.error = error.reason || error.message || "Error enviando gas.";
+    await row.save().catch(() => {});
+    console.error("[GasDrip/Agent] Error enviando gas:", row.error);
+    return { success: false, error: row.error };
+  }
+}
+
 export { GAS_DRIP_ENABLED, GAS_DRIP_MAX_PER_DAY };

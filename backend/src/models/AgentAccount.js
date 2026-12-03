@@ -190,6 +190,10 @@ const agentAccountSchema = new Schema(
       // `attemptsLeft` es el que usa el controller nuevo. Mantenemos ambos.
       attempts: { type: Number, default: 0 }, // LEGACY
       attemptsLeft: { type: Number, default: 5 },
+      // `purpose` del OTP vigente (acciones de agente: "create_order" | "read_order").
+      // El OTP de REGISTRO lo deja vacio; los OTP por accion (agentOtpService) lo usan
+      // para que un codigo pedido para una accion NO sirva para otra.
+      purpose: { type: String, default: "" },
       // Último intento de validación (para detección de brute-force).
       lastAttemptAt: { type: Date },
       // Último envío del código (throttle de reenvío + auditoría).

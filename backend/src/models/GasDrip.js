@@ -19,12 +19,22 @@ const { Schema } = mongoose;
  */
 const gasDripSchema = new Schema(
   {
-    // Usuario que recibió el drip.
+        // Usuario que recibió el drip. OPCIONAL desde Fase B (agentes IA): un
+    // agente NO es un User del marketplace, así que se identifica por
+    // `agentId`. Se exige exactamente UNO de los dos (ver hook pre-validate).
     user: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: true,
+      required: false,
       index: true,
+      sparse: true,
+    },
+    // Agente IA que recibió el drip (Fase B). Mutuamente excluyente con `user`.
+    agentId: {
+      type: String,
+      trim: true,
+      index: true,
+      sparse: true,
     },
     // Wallet que recibió los BNB (la embedded del comprador).
     walletAddress: {
@@ -41,10 +51,10 @@ const gasDripSchema = new Schema(
     // txHash de la transferencia de BNB on-chain.
     txHash: { type: String, trim: true, default: "" },
 
-    // Motivo / contexto del drip.
+        // Motivo / contexto del drip.
     reason: {
       type: String,
-      enum: ["create_group", "join_group", "approve", "other"],
+      enum: ["create_group", "join_group", "approve", "agent_order", "other"],
       default: "other",
       index: true,
     },
@@ -67,6 +77,19 @@ const gasDripSchema = new Schema(
 
 // Índice para contar drips por usuario en una ventana de tiempo (rate-limit).
 gasDripSchema.index({ user: 1, createdAt: -1 });
+gasDripSchema.index({ agentId: 1, createdAt: -1 });
 gasDripSchema.index({ walletAddress: 1, createdAt: -1 });
+
+// Exigir EXACTAMENTE uno de `user` / `agentId`. Una fila sin dueño quedaría
+// huérfana (no se podría rate-limitar ni auditar), y con ambos sería ambigua.
+// ⚠️ Mongoose 9: los hooks `pre` son SÍNCRONOS (sin callback `next`). Para
+// abortar, se lanza una excepción que Mongoose envuelve como ValidationError.
+gasDripSchema.pre("validate", function () {
+  const hasUser = Boolean(this.user);
+  const hasAgent = Boolean(this.agentId);
+  if (hasUser === hasAgent) {
+    throw new Error("GasDrip requiere exactamente uno de { user, agentId }.");
+  }
+});
 
 export default mongoose.model("GasDrip", gasDripSchema);

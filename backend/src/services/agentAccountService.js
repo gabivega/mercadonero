@@ -441,6 +441,22 @@ function maskEmail(email) {
  * @returns {Promise<{ok:boolean, status?:number, apiKey?:string, wallet?:object, agentId?:string, error?:object}>}
  */
 export async function verifyAndCreateApiKey(body, ctx = {}) {
+  // ═══════════════════════════════════════════════════════════════════════════
+  // VERIFY (solo OTP de registro): activa al agente, SIN API key ni wallet.
+  //
+  // CAMBIO 2026-12 (flujo por OTP de acción):
+  //   Antes esta función generaba una API key y una wallet Crossmint para cada
+  //   agente. Ahora:
+  //     · NO genera API key  → la autenticación pasa a OTP por acción
+  //       (agentOtpService). Se mantiene el NOMBRE del export para no romper
+  //       el import del router, pero ya no crea key.
+  //     · NO genera wallet    → una wallet se crea SOLO si el agente la pide
+  //       explícitamente (endpoint futuro /api/agents/wallet). Un agente que
+  //       solo compra por transferencia NO necesita wallet on-chain.
+  //
+  //   El OTP de registro sigue probando, UNA VEZ, que el owner controla el
+  //   mail. Después de esto, cada acción pide su propio OTP.
+  // ═══════════════════════════════════════════════════════════════════════════
   const { agentId, code } = body || {};
 
   if (!agentId || typeof agentId !== "string") {
@@ -490,7 +506,7 @@ export async function verifyAndCreateApiKey(body, ctx = {}) {
       error: {
         code: "ALREADY_VERIFIED",
         message: "Este agente ya está verificado.",
-        hint: "La API key se mostró una sola vez. Si la perdiste, contactá soporte.",
+        hint: "Pedí un OTP de acción con POST /api/agents/otp/request.",
       },
     };
   }
@@ -508,13 +524,12 @@ export async function verifyAndCreateApiKey(body, ctx = {}) {
 
   // 3) Ventana de intentos / expiración.
   if (!agent.canAttemptVerify()) {
-    // ¿Por expiración o por intentos?
     const expired =
       !agent.verification?.expiresAt ||
       agent.verification.expiresAt <= new Date();
     return {
       ok: false,
-      status: 410, // Gone
+      status: 410,
       error: {
         code: expired ? "OTP_EXPIRED" : "OTP_ATTEMPTS_EXCEEDED",
         message: expired
@@ -559,83 +574,45 @@ export async function verifyAndCreateApiKey(body, ctx = {}) {
     };
   }
 
-  // 5) Código correcto → crear API key + wallet.
-  const apiKey = generateApiKey();
-  const apiKeyHash = hashWithPepper(apiKey);
-  const apiKeyPrefix = apiKeyPrefixOf(apiKey);
-
-  // ⚠️ Wallet se crea ACÁ (no en /register): si el OTP falla, no gastamos
-  //    cuota de Crossmint.
-  const walletResult = await createAgentWallet(agent.agentId);
-  if (!walletResult.success) {
-    // No marcamos el agente como activo. El usuario puede reintentar /verify.
-    agent.pushAudit("verify_wallet_failed", {
-      ip: ctx.ip,
-      ua: ctx.ua,
-      detail: String(walletResult.error || "").slice(0, 300),
-    });
-    await agent.save();
-    console.error(
-      `[Agent] OTP OK pero falló createAgentWallet para ${agent.agentId}:`,
-      walletResult.error,
-    );
-    return {
-      ok: false,
-      status: 502,
-      error: {
-        code: "WALLET_CREATION_FAILED",
-        message: "Verificamos el código pero no pudimos crear la wallet.",
-        hint: "Reintentá POST /api/agents/verify con el MISMO código (no se consumió).",
-      },
-    };
-  }
-
-  // 6) Persistir todo en un solo .save().
-  agent.apiKeyHash = apiKeyHash;
-  agent.apiKeyPrefix = apiKeyPrefix;
-  agent.apiKeyIssuedAt = new Date();
+  // 5) Código correcto → activar. SIN wallet, SIN API key.
   agent.status = "active";
   agent.verification = undefined; // Se borra: ya no hace falta.
-  agent.wallet = {
-    address: walletResult.wallet.address,
-    chain: walletResult.wallet.chain,
-    chainId: walletResult.wallet.chainId,
-    signerLocator: walletResult.wallet.signerLocator || "",
-    createdAt: walletResult.wallet.createdAt,
-  };
   agent.lastActivityAt = new Date();
   agent.pushAudit("verify_success", {
     ip: ctx.ip,
     ua: ctx.ua,
-    detail: `wallet=${walletResult.wallet.address}`,
+    detail: "activated (no wallet, no api key — auth por OTP de acción)",
   });
   await agent.save();
 
-  // 7) Mail de bienvenida (fire-and-forget: si falla, no rompemos la respuesta).
+  // 6) Mail de bienvenida (fire-and-forget). Explica el modelo OTP-por-acción.
   sendWelcomeEmail({
     ownerEmail: agent.ownerEmail,
     displayName: agent.displayName,
     agentId: agent.agentId,
-    apiKeyPrefix,
-    wallet: agent.wallet,
+    apiKeyPrefix: "", // ya no hay API key
+    wallet: agent.wallet || {},
     limits: agent.limits || {},
   }).catch((err) => {
     console.error("[Agent] Falló welcome email:", err?.message || err);
   });
 
-  // 8) Devolver la API key en claro UNA SOLA VEZ.
+  // 7) Respuesta: SIN apiKey. El agente ya puede pedir OTPs de acción.
   return {
     ok: true,
     status: 200,
     agentId: agent.agentId,
-    apiKey, // ⚠️ En claro. Es la ÚNICA VEZ.
-    apiKeyHint: "Guardala: no la vamos a volver a mostrar.",
+    authMode: "otp_per_action",
+    otpRequestEndpoint: "POST /api/agents/otp/request",
     wallet: {
-      address: agent.wallet.address,
-      chain: agent.wallet.chain,
-      chainId: agent.wallet.chainId,
+      address: agent.wallet?.address || "",
+      chain: agent.wallet?.chain || "",
+      chainId: agent.wallet?.chainId ?? null,
     },
     limits: agent.limits || {},
+    message:
+      "Agente verificado. No emitimos API key: cada acción se autoriza con un " +
+      "OTP enviado a tu ownerEmail (pedilo en POST /api/agents/otp/request).",
   };
 }
 

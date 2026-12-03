@@ -70,9 +70,13 @@ export const EVENT_CATALOG = {
   // Registro/verificación de un agente. Off por defecto: en fase de pruebas
   // se registran varios y no queremos ruido. El admin lo prende si quiere.
   agent_registered: { label: "Agente IA registrado", default: false, group: "Agentes IA" },
-  // Alerta de flood: muchos registros en poco tiempo. IMPORTANTE que arranque
+    // Alerta de flood: muchos registros en poco tiempo. IMPORTANTE que arranque
   // OFF y que el admin lo prenda en el panel: es la señal del circuit breaker.
   agent_flood: { label: "Posible flood de agentes (circuit breaker)", default: false, group: "Agentes IA" },
+  // Fase B: un agente creó una orden (todavía sin pagar). default true: es un
+  // evento de negocio que el admin quiere ver. La orden fondeada dispara
+  // `order_paid` (flujo humano común) cuando el escrow queda fondeado.
+  agent_order_created: { label: "Orden creada por un agente IA", default: true, group: "Agentes IA" },
 
 
   // ── Publicaciones ──

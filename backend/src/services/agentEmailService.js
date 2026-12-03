@@ -179,6 +179,87 @@ export async function sendVerificationCode({
  * @param {{address:string, chain:string}} opts.wallet
  * @param {object} [opts.limits]  { perTxUsd, perDayUsd, cumulativeUsd }
  */
+// ── 3) OTP POR ACCIÓN (nuevo: reemplaza la API key) ──────────────────────────
+// Se manda cada vez que el agente quiere hacer una acción sensible (crear una
+// orden, leer una orden). El owner (o su software) recibe el código y lo pasa.
+/**
+ * @param {object} opts
+ * @param {string} opts.ownerEmail
+ * @param {string} opts.displayName
+ * @param {string} opts.code
+ * @param {string} opts.purpose   "create_order" | "read_order"
+ * @param {number} opts.ttlMinutes
+ * @returns {Promise<{ok:boolean, error?:string}>}
+ */
+export async function sendAgentActionOtp({
+  ownerEmail,
+  displayName,
+  code,
+  purpose,
+  ttlMinutes = 5,
+}) {
+  if (!ownerEmail) return { ok: false, error: "ownerEmail requerido." };
+  if (!code) return { ok: false, error: "code requerido." };
+
+  // Copy según la acción, para que el humano sepa qué está autorizando.
+  const PURPOSE_LABELS = {
+    create_order: "crear una orden de compra",
+    read_order: "consultar una orden",
+  };
+  const actionLabel = PURPOSE_LABELS[purpose] || "realizar una acción";
+
+  try {
+    const resend = getResend();
+    const from = FROM_EMAIL || "no-reply@mercadonero.com";
+
+    const subject = `[Mercado Nero] Código para autorizar a tu agente`;
+
+    const html = `
+      ${card(`
+        <h2 style="margin: 0 0 8px 0;">Tu agente quiere ${esc(actionLabel)}</h2>
+        <p style="margin: 0 0 16px 0; font-size: 14px; color: #52525b;">
+          Recibimos una solicitud de <strong>${esc(displayName || "tu agente IA")}</strong>
+          para ${esc(actionLabel)} en Mercado Nero. Si fuiste vos (o tu agente
+          con acceso a este mail), pasá este código para autorizar la acción.
+        </p>
+
+        ${codeBlock(code)}
+
+        <p style="font-size: 13px; color: #52525b; margin: 0 0 8px 0;">
+          El código vence en <strong>${Number(ttlMinutes)} minutos</strong>
+          y sirve <strong>una sola vez</strong> para esta acción.
+        </p>
+
+        ${warnBox(
+          "No fuiste vos?",
+          "Ignorá este correo. Sin el código no se autoriza nada. " +
+            "No compartas este código con NADIE.",
+        )}
+
+        <p style="font-size: 12px; color: #a1a1aa; margin: 20px 0 0 0;">
+          Mercado Nero - Agentes IA - Este correo fue generado automaticamente.
+        </p>
+      `)}
+    `;
+
+    const result = await resend.emails.send({
+      from,
+      to: [ownerEmail],
+      subject,
+      html,
+    });
+
+    if (result?.error) {
+      console.error("[AgentEmail] Resend error (action OTP):", result.error);
+      return { ok: false, error: "No se pudo enviar el email." };
+    }
+    return { ok: true, id: result?.data?.id || "" };
+  } catch (error) {
+    console.error("[AgentEmail] Error enviando action OTP:", error?.message || error);
+    return { ok: false, error: "No se pudo enviar el email." };
+  }
+}
+
 export async function sendWelcomeEmail({
   ownerEmail,
   displayName,

@@ -123,11 +123,23 @@ export const runOrderCleanupOnce = async () => {
             "Cancelación automática por falta de pago tras 15 minutos.",
           );
 
-          // PUNTO 5: registramos la expiración en el accounting del comprador
+                    // PUNTO 5: registramos la expiración en el accounting del comprador
           // (contador de órdenes generadas pero nunca pagadas que expiraron).
-          await User.findByIdAndUpdate(order.buyer, {
-            $inc: { "accounting.expiredOrdersAsBuyer": 1 },
-          });
+          // ⚠️ Las órdenes creadas por AGENTES IA (Fase B) tienen buyer=null:
+          // su identidad es `createdByAgent`. Sin este guard, `findByIdAndUpdate
+          // (null)` actualizaría un documento arbitrario (o lanzaría), y el
+          // accounting del agentId no se incrementaría. Las contamos aparte.
+          if (order.buyer) {
+            await User.findByIdAndUpdate(order.buyer, {
+              $inc: { "accounting.expiredOrdersAsBuyer": 1 },
+            });
+          } else if (order.createdByAgent) {
+            // Sin contador dedicado en AgentAccount: lo registramos en el log
+            // para trazabilidad. Si el volumen crece, agregar el contador.
+            console.log(
+              `[Cron] Orden de agente ${order._id} expirada (agent ${order.createdByAgent}).`,
+            );
+          }
 
                     console.log(`[Cron] Orden ${order._id} expirada y colateral devuelto al vendedor con éxito.`);
 
