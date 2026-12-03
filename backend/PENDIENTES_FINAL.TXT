@@ -113,6 +113,14 @@ va en la sección 7 con el POR QUÉ, para no volver a abrir la discusión.
 [ ] Revisar límite de caracteres de reviews.
 [ ] En mobile los precios del checkout muestran "," en vez de ".".
 [ ] Reintegros: agregar mensaje de que se pueden usar a partir de US$5 acumulados.
+[ ] REFERIDOS — RETIRO: hoy el endpoint público está CERRADO (410 WITHDRAW_DISABLED,
+    commit 50ad08c) y el retiro se procesa MANUALMENTE. Falta el endpoint de admin
+    para liquidar con auditoría: POST /api/admin/referral/users/:id/withdraw con
+    { amountUsd, txHash }. Requisitos: claim atómico del saldo, asiento en
+    referral.transactions (tipo withdrawal + txHash + by), idempotencia por txHash
+    (409 si ya existe). Sin esto no hay cuadre entre la transferencia y el saldo.
+    El día que se implemente el pago on-chain real, se re-habilita el endpoint del
+    usuario y este queda como fallback del admin. Ver AUDITORIA-ESTADO.md §8 (B7).
 [ ] Referidos: si no estás logueado se muestra un "ejemplo" que se ve feo. Usar
     un product card real.
 [ ] Botón compartir enlace de referidos: funciona recién a la segunda vez.

@@ -4,11 +4,12 @@
 > Ahí está el detalle técnico de cada hallazgo; acá está qué se hizo y qué falta.
 >
 > **Última actualización:** 2 de diciembre de 2026 (re-verificación de A7/A10/A11/A13/A14/M13/M14
-> leyendo el código — ver §7. Cambios de Agent API: ver `AGENTS.md` §7c-bis)
+> leyendo el código — ver §7 — y cierre del endpoint de retiro de referidos, A10).
+> Cambios de Agent API: ver `AGENTS.md` §7c-bis.
 
-> **Último commit:** `d372d04` — *"fix(seguridad): cierra hallazgos de la auditoria
-> (A1, A2, A4, A5, A6, M10, M12)"* (deployado a producción; verificado con `401` en las rutas
-> que ahora piden sesión).
+> **Último commit:** `50ad08c` — *"fix(referidos): deshabilita el retiro (pierde el saldo sin
+> pagar) + tilde en el banner"* (deployado a producción).
+> Commit anterior de cierre de hallazgos: `d372d04` (A1, A2, A4, A5, A6, M10, M12).
 
 ---
 
@@ -261,7 +262,7 @@ C5, C6, C7, C8, A1, A2, A3, A4, A5, A6, C3 (backend), C4 (backend), M10, M12.
 
 | ID | Dice la tabla (§3) | Estado REAL (verificado en código) |
 |---|---|---|
-| **A10** retiro de referidos | ❌ abierto | ❌ **NO EXISTE el pago**. `withdrawMyReferral` (`referralController.js`) solo descuenta saldos off-chain con `withdrawReferral`; no hay ninguna tx on-chain. El comentario dice "el envío on-chain se resuelve aparte" y **ese código no existe**. Hoy un usuario que retira **pierde el saldo y no recibe nada**. Falla cerrada, pero es un bug funcional visible. |
+| **A10** retiro de referidos | ❌ abierto | ✅ **ENDPOINT CERRADO el 2026-12-02 (`50ad08c`)**: `withdrawMyReferral` ahora responde **410 `WITHDRAW_DISABLED`** y NO toca saldos; el botón del front está visible pero deshabilitado y sin acción. El pago on-chain **sigue sin implementarse** — el retiro se resuelve **MANUALMENTE** (el usuario no estaba perdiendo saldo porque no se usaba el retiro, pero era un riesgo latente: un cliente viejo o un script sí podía llamar al endpoint). **Falta (ver B7) el endpoint de admin** para descontar el saldo con auditoría al pagar a mano. |
 | **A11** doble gasto de recompensas | ❌ abierto | ✅ **Cerrado en el mecanismo**: `reserveRewardsForOrder` (`rewardsService.js`) usa `findOneAndUpdate` condicional atómico. ⚠️ **Queda un problema de CUADRE**: `orderController.js` cotiza `escrowAmountUsd` ANTES de reservar; si la reserva aplica menos (carrera), el comprador paga de menos y la reserva queda corta. Ver ítem B4 del plan. |
 | **A13** stock/estado/moderación al crear orden | ❌ abierto | ⚠️ **Parcial**: el flujo de AGENTES sí valida (`agentOrderService` / `agentBankTransferService` chequean `status:"active"` + `moderation:"approved"` + stock). El flujo HUMANO (`orderController.createOrder`) **no** valida `status`/`moderation`/stock. Riesgo real BAJO: cada orden es de UN vendedor (no hay sobreventa multi-comprador) y el alcance es el propio stock del vendedor. |
 | **A14** bloquear colateral ajeno a costo cero | ❌ abierto | ⚠️ **Real, pero NO a costo cero**: cada orden creada bloquea el saldo del VENDEDOR por 15 min (transferencia). 1.000 órdenes ≈ 1.000 × 15 min de colateral congelado. Es DoS económico y deja rastro (ordens en Mongo + tx on-chain). **Sí entra al pre-lanzamiento.** |
@@ -310,6 +311,20 @@ Todos backend, sin contratos. En este orden (de mayor a menor gravedad):
    con un mensaje claro en vez de firmar una tx que va a fallar.
 6. **B6 · A14** (si queda tiempo) — exigir que el comprador tenga un umbral mínimo de
    antigüedad/actividad o cap de órdenes abiertas por cuenta antes de congelar colateral ajeno.
+7. **B7 · A10 (claim manual reconciliable)** — endpoint de ADMIN para liquidar un retiro de
+   referidos a mano: `POST /api/admin/referral/users/:id/withdraw` con
+   `{ amountUsd, txHash, note? }`. Debe:
+   - descontar el saldo con **claim atómico** (`findOneAndUpdate` con condición
+     `referral.balance >= amountUsd`), nunca un `user.save()` después de leer;
+   - escribir auditoría en `referral.transactions` (tipo `withdrawal`, `amountUsd`, `txHash`,
+     `by: req.user._id`, `at`) y en `referral.withdrawn`;
+   - rechazar si el usuario no tiene wallet o si `amountUsd` supera el saldo;
+   - ser **idempotente por `txHash`** (un hash ya registrado → 409): evita acreditar dos veces
+     la misma transferencia.
+   Sin esto, el claim manual obliga a tocar Mongo a mano y **no hay cuadre posible** entre la
+   transferencia y el saldo del usuario. Fue la razón por la que se cerró el endpoint público.
+   ⚠️ Al implementar el pago real (tx firmada por el server), este endpoint pasa a ser el
+   fallback del admin.
 
 ### Sesión C — el salto a mainnet
 7. **A9 / multisig** — decisión de NEGOCIO, no técnica. Con quién, cuántas firmas, qué se
