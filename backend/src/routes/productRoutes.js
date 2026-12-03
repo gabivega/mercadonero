@@ -1,7 +1,6 @@
 import express from 'express';
 const router = express.Router();
 import { createProduct, getMyProducts, getMyProductById, deleteProduct, toggleProductStatus , getProducts, getProductById, updateProduct, getVisibleCategories, getProductsByIds} from '../controllers/productController.js';
-import { importFromMercadoLibre } from '../controllers/importController.js';
 import { bulkImport, getBulkImportQuota } from '../controllers/bulkImportController.js';
 import verifyAuth from '../middleware/verifyAuth.js';
 import attachUser from '../middleware/attachUser.js';
@@ -28,8 +27,6 @@ router.post('/bulk-import', verifyAuth, attachUser, requireSellerOnboarding, bul
 // que matchee primero, taparía la ruta. Acá los métodos difieren (GET vs POST)
 // así que no colisionan.
 router.get('/bulk-import/quota', verifyAuth, attachUser, getBulkImportQuota);
-router.post('/import-mercadolibre', verifyAuth, attachUser, importFromMercadoLibre);
-router.post('/import-meli', verifyAuth, attachUser, importFromMercadoLibre);
 router.put('/update/:id', verifyAuth, attachUser, updateProduct);
 router.patch('/toggle-status/:id', verifyAuth, attachUser, toggleProductStatus);
 router.delete('/delete/:id', verifyAuth, attachUser, deleteProduct);

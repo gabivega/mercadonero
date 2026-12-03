@@ -12,19 +12,15 @@ import {
   Import,
   FileSpreadsheet,
   FileDown,
-  Link as LinkIcon,
   Sparkles,
   ChevronDown,
   ChevronUp,
-  Plus,
-  X,
   Loader2,
   CheckCircle2,
   AlertTriangle,
   Trash2,
 } from 'lucide-react';
 
-const MAX_LINKS = 5;
 const MAX_IMAGES = 3;
 
 // Cupo de publicaciones por cuenta (el backend lo aplica desde
@@ -72,9 +68,6 @@ export const ImportSection = () => {
     await syncUser();
   };
 
-  const [links, setLinks] = useState(['']);
-  const [isImporting, setIsImporting] = useState(false);
-  const [showLinkForm, setShowLinkForm] = useState(false);
   const fileInputRef = useRef(null);
   const [fileName, setFileName] = useState('');
   const [parsedRows, setParsedRows] = useState([]);
@@ -113,26 +106,7 @@ export const ImportSection = () => {
 
 
 
-  const addLink = () => {
-    if (links.length < MAX_LINKS) {
-      setLinks([...links, '']);
-    }
-  };
-
-  const removeLink = (index) => {
-    if (links.length > 1) {
-      const filtered = links.filter((_, i) => i !== index);
-      setLinks(filtered);
-    }
-  };
-
-  const updateLink = (value, index) => {
-    const updated = [...links];
-    updated[index] = value;
-    setLinks(updated);
-  };
-
-    const validLinks = links.map((l) => l.trim()).filter(Boolean);
+      // (Se retiró la importación por link / Mercado Libre: el scraping de ML no se usa.)
 
     // â”€â”€ PLANTILLA DE EJEMPLO â”€â”€
     const downloadTemplate = () => {
@@ -604,25 +578,8 @@ export const ImportSection = () => {
       }
     };
 
-    const validCount = parsedRows.filter((r) => !r.hasErrors).length;
+        const validCount = parsedRows.filter((r) => !r.hasErrors).length;
     const errorCount = parsedRows.length - validCount;
-
-    // ⚠️ IMPORTACIÓN POR LINK (Mercado Libre) — se mantiene deshabilitada
-    const handleImport = async () => {
-    if (!isImporting) {
-      setIsImporting(true);
-      setTimeout(() => setIsImporting(false), 600);
-    }
-    return Swal.fire({
-      title: 'Importación temporalmente deshabilitada',
-      text: 'La sincronización con Mercado Libre está momentáneamente suspendida por cambios en sus políticas de acceso. Estamos trabajando para reactivarla con una solución estable. Disculpá las molestias.',
-      icon: 'info',
-      background: '#1A1A1A',
-      color: '#ffffff',
-      confirmButtonColor: '#2563eb',
-      customClass: { popup: 'rounded-3xl border border-gray-800' },
-    });
-  };
 
   return (
     <>
@@ -642,7 +599,7 @@ export const ImportSection = () => {
           </div>
           <div className="text-left">
             <span className="block font-black text-sm uppercase tracking-wider">Carga Masiva e Importación</span>
-            {!isOpen && <span className="text-[10px] opacity-60 uppercase font-bold">Excel / CSV, Mercado Libre, Amazon...</span>}
+            {!isOpen && <span className="text-[10px] opacity-60 uppercase font-bold">Excel / CSV</span>}
           </div>
         </div>
         {isOpen ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
@@ -668,19 +625,7 @@ export const ImportSection = () => {
                 </p>
               </div>
 
-              <div className="flex flex-wrap gap-3 w-full md:w-auto">
-                <button
-                  onClick={() => setShowLinkForm(!showLinkForm)}
-                  className={`md:w-[200px] flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-4 rounded-2xl font-bold text-xs transition-all dark:text-white ${
-                    showLinkForm
-                      ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20'
-                      : 'bg-gray-100 dark:bg-white/5 hover:bg-gray-200 dark:hover:bg-white/10'
-                  }`}
-                >
-                  <LinkIcon size={16} />
-                  IMPORTAR POR LINK
-                                </button>
-
+                            <div className="flex flex-wrap gap-3 w-full md:w-auto">
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   className="md:w-[220px] flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-4 bg-blue-600 text-white rounded-2xl font-bold text-xs shadow-lg shadow-blue-500/20 hover:bg-blue-700 transition-all uppercase tracking-tighter"
@@ -888,77 +833,7 @@ export const ImportSection = () => {
                   )}
                 </button>
               </div>
-              </div>
-            )}
-
-            {/* Formulario de Links (Mercado Libre) */}
-            {showLinkForm && (
-              <div className="border-t border-gray-100 dark:border-gray-800 pt-6 animate-in fade-in slide-in-from-top-4 duration-300">
-                <div className="flex items-center gap-2 mb-4">
-                  <div className="w-6 h-6 bg-yellow-400 rounded-md flex items-center justify-center">
-                    <span className="text-[10px] font-black text-yellow-950">ML</span>
-                  </div>
-                  <h4 className="font-black text-sm dark:text-white uppercase tracking-tight">
-                    Importar desde Mercado Libre
-                  </h4>
-                  <span className="ml-auto text-[10px] font-bold uppercase text-gray-400">
-                    {links.length}/{MAX_LINKS}
-                  </span>
-                </div>
-
-                <div className="space-y-3">
-                  {links.map((link, index) => (
-                    <div key={index} className="flex items-center gap-2">
-                      <input
-                        type="url"
-                        value={link}
-                        onChange={(e) => updateLink(e.target.value, index)}
-                        placeholder="https://articulo.mercadolibre.com.ar/MLA-XXXX-..."
-                        className="flex-1 px-4 py-3 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl text-sm dark:text-white focus:outline-none focus:border-blue-500"
-                      />
-                      <button
-                        onClick={() => removeLink(index)}
-                        disabled={links.length === 1}
-                        className="p-2 rounded-lg bg-gray-100 dark:bg-white/5 text-gray-400 hover:text-red-500 dark:text-gray-300 disabled:opacity-30"
-                        title="Quitar link"
-                      >
-                        <X size={16} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                {links.length < MAX_LINKS && (
-                  <button
-                    onClick={addLink}
-                    className="mt-3 flex items-center gap-2 text-blue-600 text-xs font-bold hover:text-blue-700 transition-colors"
-                  >
-                    <Plus size={16} /> Agregar otro link
-                  </button>
-                )}
-
-                <div className="mt-4 flex items-center justify-between">
-                  <p className="text-[10px] text-gray-400 dark:text-gray-500 flex items-center gap-1">
-                    <AlertTriangle size={12} />
-                    Traemos título, precio, fotos y descripción.
-                  </p>
-                  <button
-                    onClick={handleImport}
-                    disabled={isImporting || validLinks.length === 0}
-                    className="flex items-center gap-2 px-6 py-3 bg-blue-600 text-white rounded-xl font-bold text-xs shadow-lg shadow-blue-500/20 hover:bg-blue-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {isImporting ? (
-                      <>
-                        <Loader2 size={14} className="animate-spin" /> Importando...
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 size={14} /> IMPORTAR ({validLinks.length})
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
+      </div>
             )}
           </div>
                 </div>

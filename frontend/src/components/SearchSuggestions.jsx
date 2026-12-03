@@ -1,50 +1,42 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search } from 'lucide-react'
-import productosRaw from '../data/mercadolibre_productos.json'
+import { allCategories } from '../data/allCategories.js'
 
-// Transform raw ML data to product card format (same as Home.jsx)
-const transformProduct = (product) => {
-  let price = 0
-  if (product.price) {
-    price = parseInt(product.price, 10) || 0
+// ── SUGERENCIAS DE BÚSQUEDA ────────────────────────────────────────────────
+// Antes se armaban a partir de un dataset ESTÁTICO de Mercado Libre commiteado
+// en el repo (`data/mercadolibre_productos.json`). Ese dataset se eliminó (el
+// scraping de ML no se usa y sugería títulos que no existen en el catálogo).
+// Ahora sugerimos desde las categorías y subcategorías OFICIALES de la
+// plataforma (`allCategories`), que es contenido real y navegable.
+const suggestionWords = (() => {
+  const words = []
+  const push = (text) => {
+    String(text || '')
+      .toLowerCase()
+      .trim()
+      .split(/\s+/)
+      .forEach((w) => {
+        if (w.length > 2) words.push(w)
+      })
   }
-
-  const mainImage = product.image || 'https://via.placeholder.com/200x200?text=Sin+imagen'
-  const freeShipping = price > 30000
-
-  return {
-    id: product.id,
-    name: product.title,
-    price: price,
-    originalPrice: product.originalPrice ? parseInt(product.originalPrice, 10) : null,
-    image: mainImage,
-    discount: product.discount,
-    freeShipping,
-    rating: product.rating ? parseFloat(product.rating) : null,
-    reviews: Math.floor(Math.random() * 500) + 10,
-    condition: product.condition,
-  }
-}
-
-// Filter and transform products
-const transformedProducts = productosRaw
-  .filter(p => p.price !== null && parseInt(p.price, 10) > 0)
-  .map(transformProduct)
-
+  allCategories.forEach((cat) => {
+    push(cat.name)
+    push(cat.slug)
+    ;(cat.subcategories || []).forEach((sub) => {
+      push(sub.name)
+      push(sub.slug)
+    })
+  })
+  // Dedupe y orden alfabético.
+  return [...new Set(words)].sort()
+})()
 export default function SearchSuggestions({ onCloseMobileMenu = null }) {
   const [query, setQuery] = useState('')
   const [suggestions, setSuggestions] = useState([])
   const [isOpen, setIsOpen] = useState(false)
   const navigate = useNavigate()
   const searchRef = useRef(null)
-
-  // Extract unique words from product titles for suggestions
-  const allWords = transformedProducts.flatMap(product => 
-    product.name.toLowerCase().split(/\s+/)
-  ).filter((word, index, self) => 
-    word.length > 2 && self.indexOf(word) === index
-  ).sort()
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -63,9 +55,9 @@ export default function SearchSuggestions({ onCloseMobileMenu = null }) {
       return
     }
 
-    const filtered = allWords.filter(word => 
-      word.includes(query.toLowerCase())
-    ).slice(0, 8)
+    const filtered = suggestionWords
+      .filter((word) => word.includes(query.toLowerCase()))
+      .slice(0, 8)
 
     setSuggestions(filtered)
   }, [query])
@@ -139,3 +131,4 @@ export default function SearchSuggestions({ onCloseMobileMenu = null }) {
     </div>
   )
 }
+
