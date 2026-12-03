@@ -1,0 +1,48 @@
+# ─── Logs de desarrollo (NO versionar) ────────────────────────────────────
+# Los redirects de build/debug dejan archivos en la raíz del repo. No son
+# fuente y crecen sin control.
+*.log
+_backend.log
+_backend.err.log
+_build.log
+
+# ─── Dependencias y builds ────────────────────────────────────────────────
+node_modules/
+dist/
+coverage/
+
+# ─── Entorno (SECRETO) ────────────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+.env.bak.*
+.env.deploy-*
+
+# ─── Archivos temporales de Office/Excel ──────────────────────────────────
+~$*.xlsx
+~$*.xls
+*.tmp
+
+# Planillas sueltas en la RAÍZ (plantillas de importación, listas de precios).
+# Las plantillas reales se generan desde la app (ImportProductsSection).
+*.xlsx
+*.xls
+*.csv
+# Excepción: el dataset de códigos postales SÍ es fuente (lo importa
+# Utils/postalCodes.js para validar CPs en el checkout).
+!frontend/src/Utils/codigos-postales-argentina.xls
+
+# ─── Scripts descartables (prefijo "_") ───────────────────────────────────
+# Los scripts con prefijo "_" son operaciones manuales de un solo uso (p.ej.
+# limpiar los productos de un vendedor para reimportar). NO se versionan: si
+# un script tiene valor duradero, se renombra sin el "_" y se documenta.
+backend/scripts/_*.mjs
+
+# ─── Media/planillas de proveedores subidas para una importación puntual ──
+# Listas de precios de proveedores (MB) que se usan una vez y se descartan.
+frontend/LISTA DE PRECIOS*.xlsx
+frontend/*.xlsx
+
+.DS_Store
+.vscode/
+storage/
