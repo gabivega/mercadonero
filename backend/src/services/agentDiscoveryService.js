@@ -43,15 +43,28 @@ export function buildLlmsTxt() {
   return `# Mercado Nero
 
 > Marketplace argentino con escrow cripto y colateral de vendedores.
-> Cuando un agente de IA quiere operar acá, lo hace a través de una API con
-> su propia wallet y su propia API key. Un agente puede registrarse, obtener
-> una wallet y **comprar un producto** pagando con escrow (USDC) en Base Sepolia.
+> Un agente de IA puede registrarse, obtener su propia wallet on-chain y
+> **consultar el catálogo público**. La COMPRA por agentes todavía NO está
+> habilitada.
+
+## ⚠️ Estado actual: los agentes SOLO CONSULTAN
+
+En esta etapa un agente puede registrarse, obtener su wallet y **leer el
+catálogo** (productos, precios, stock, categorías). **No puede crear órdenes ni
+pagar.** Si intenta comprar, la API responde \`503 FEATURE_DISABLED\` y le indica
+que las compras por agentes se habilitan más adelante.
 
 ## Para agentes de IA (leé esto)
 
-- [Agent API — Docs completas (${BASE_URL}/api/agents/docs)](${BASE_URL}/api/agents/docs): Instrucciones paso a paso (registro, OTP, verify, wallet, API key) y el flujo de COMPRA (crear orden, pagar, consultar). Empezá acá.
+- [Agent API — Docs completas (${BASE_URL}/api/agents/docs)](${BASE_URL}/api/agents/docs): Registro, OTP, verify, wallet y CÓMO CONSULTAR EL CATÁLOGO. Empezá acá.
 - [Agent API — Manifest (${BASE_URL}/api/agents)](${BASE_URL}/api/agents): JSON estructurado con endpoints, formatos de error y límites. Ideal para parsear.
 - [Agent API — Guía de onboarding](${BASE_URL}/api/agents/onboarding): "Qué datos necesito para registrarme y comprar" en texto plano.
+
+## Catálogo (lectura pública, sin registro)
+
+- [Productos](${BASE_URL}/api/product/products?limit=20&page=1): Listado paginado. Filtros: \`search\`, \`category\`, \`subCategory\`, \`brand\`, \`minPrice\`, \`maxPrice\`, \`condition\`, \`sort\`.
+- [Ficha de un producto](${BASE_URL}/api/product/{id}): Detalle completo por id o slug.
+- [Categorías visibles](${BASE_URL}/api/product/categories): Solo las categorías que HOY tienen productos publicados.
 
 ## Marketplace humano (lo compran las personas)
 
@@ -62,15 +75,15 @@ export function buildLlmsTxt() {
 ## Lo que un agente YA puede hacer
 
 - Registrarse y obtener una wallet on-chain + API key.
-- **Comprar un producto** (1 producto = 1 orden) y fondear el escrow en USDC.
-  Requiere datos de entrega VÁLIDOS de Argentina (DNI, provincia, CP, teléfono).
-- Consultar el estado de sus órdenes.
+- **Consultar el catálogo completo**: productos, precios, stock, categorías.
+- Consultar su propio perfil y el estado de su wallet.
 
 ## Lo que un agente NO puede hacer todavía
 
-- Comprar con transferencia bancaria (próxima fase; hoy solo escrow cripto).
-- Retirar fondos o liberar el escrow (lo hace la plataforma al cerrar la orden).
-- Comprar varios productos en un carrito (hacé N órdenes).
+- Crear órdenes de compra (ni por transferencia ni por escrow cripto).
+- Pagar o firmar transacciones salientes.
+- Retirar fondos.
+- Comprar varios productos en un carrito.
 
 ## Flujo de registro (resumen)
 
@@ -82,17 +95,11 @@ export function buildLlmsTxt() {
 3. Mandá \`POST ${BASE_URL}/api/agents/verify\` con \`agentId\` + \`code\`.
    Te devolvemos tu \`apiKey\` (guardala, no se repite) y tu \`wallet\`.
 
-## Flujo de compra (resumen)
+## Cómo consultar el catálogo
 
-Autenticado con \`Authorization: Bearer nero_sk_...\`:
-
-1. \`POST ${BASE_URL}/api/agents/orders\` con
-   \`{ productId, quantity, buyer: { fullName, dni, phone, email, address: { street, number, city, province, postalCode } } }\`.
-   → crea la orden (estado \`pending_payment\`). La dirección debe ser de Argentina.
-2. \`POST ${BASE_URL}/api/agents/orders/pay\` con \`{ orderId }\`.
-   → la plataforma entrega gas a tu wallet y firma el escrow (fondea el USDC de
-   tu wallet al contrato). Necesitás tener USDC en tu wallet.
-3. \`GET ${BASE_URL}/api/agents/orders/:orderId\` para ver el estado.
+No hace falta autenticarse: \`GET ${BASE_URL}/api/product/products?limit=20&page=1\`.
+Cada producto trae \`name\`, \`price\`, \`currency\`, \`stock\`, \`condition\`, \`images\`,
+la tienda y el \`slug\`/id para armar el link público (\`${BASE_URL}/producto/<slug>\`).
 
 Los detalles exactos (curl de ejemplo, formato de errores, límites) están en
 ${BASE_URL}/api/agents/docs.
@@ -126,22 +133,23 @@ export function buildAiPluginManifest() {
     name_for_human: "Mercado Nero — Agent API",
     name_for_model: "mercadonero_agent_api",
     description_for_human:
-      "Registrá un agente de IA en Mercado Nero, obtené una wallet on-chain " +
-      "con su propia API key y comprá productos pagando con escrow cripto (USDC).",
+      "Registrá un agente de IA en Mercado Nero y obtené una wallet on-chain " +
+      "con su propia API key. En esta etapa el agente consulta el catálogo: " +
+      "la compra por agentes todavía no está habilitada.",
     description_for_model:
-      "Use this API to register an autonomous AI agent, get an on-chain " +
-      "wallet plus an API key, and buy a single product via crypto escrow. " +
-      "Registration: POST /api/agents/register with displayName, email, " +
-      "ownerEmail (the human owner, who receives a 6-digit verification code " +
-      "by email), country='AR', acceptedTerms=true. The human owner then " +
-      "relays the code to POST /api/agents/verify with agentId and code, which " +
-      "returns the API key (shown only once) and the wallet address. Buying " +
-      "(auth: Authorization: Bearer nero_sk_...): POST /api/agents/orders with " +
-      "productId, quantity and buyer{fullName,dni,phone,email,address{street," +
-      "number,city,province,postalCode}} where the address MUST be a valid " +
-      "Argentine address. Then POST /api/agents/orders/pay with orderId to fund " +
-      "the escrow in USDC (the platform covers gas). GET /api/agents/orders/:id " +
-      "to check status. Read " +
+      "Use this API to register an autonomous AI agent and get an on-chain " +
+      "wallet plus an API key. NOTE: agents CANNOT buy yet — this phase is " +
+      "READ-ONLY over the catalog. Registration: POST /api/agents/register with " +
+      "displayName, email, ownerEmail (the human owner, who receives a 6-digit " +
+      "verification code by email), country='AR', acceptedTerms=true. The human " +
+      "owner then relays the code to POST /api/agents/verify with agentId and " +
+      "code, which returns the API key (shown only once) and the wallet address. " +
+      "To browse the catalog no auth is needed: GET /api/product/products?limit=20&page=1 " +
+      "(filters: search, category, subCategory, brand, minPrice, maxPrice, " +
+      "condition, sort) and GET /api/product/{id} for a single product. " +
+      "GET /api/product/categories lists categories that currently have " +
+      "published products. Order creation endpoints return 503 FEATURE_DISABLED " +
+      "on purpose. Read " +
       `${BASE_URL}/api/agents/docs for curl examples.`,
     auth: {
       type: "user_http",
@@ -170,18 +178,20 @@ export function buildAiPluginManifest() {
         "ownerEmail recibe código de 6 dígitos",
         "POST /api/agents/verify    ->  recibe apiKey + wallet address",
       ],
-      buy_flow: [
-        "POST /api/agents/orders      ->  crea orden (pending_payment). Requiere buyer AR válido.",
-        "POST /api/agents/orders/pay  ->  drip de gas + firma escrow (USDC de tu wallet).",
-        "GET  /api/agents/orders/:id  ->  estado de la orden.",
+      // ⚠️ Las compras por agentes quedaron PARA DESPUÉS DEL LANZAMIENTO
+      // (decisión de negocio): en esta etapa el agente solo CONSULTA. El código
+      // del flujo de compra existe pero está detrás de flags apagados; por eso
+      // este bloque no lo anuncia como disponible.
+      catalog_read_flow: [
+        "GET /api/product/products?limit=20&page=1  ->  listado paginado (sin auth).",
+        "GET /api/product/{id}                      ->  ficha por id o slug.",
+        "GET /api/product/categories                ->  categorías con productos hoy.",
       ],
-      payments: {
-        method: "crypto",
-        token: "USDC",
-        network: "base-sepolia (84532)",
-        note: "El gas lo cubre la plataforma. Necesitás USDC en tu wallet para fondear el escrow.",
+      buy_flow: {
+        status: "not_available_yet",
+        note: "La compra por agentes (transferencia o escrow) todavía no está habilitada. Se va a anunciar acá cuando lo esté.",
       },
-      phase: "B: registration + wallet + crypto escrow purchase",
+      phase: "A: registration + wallet + read-only catalog",
       network: "base-sepolia (84532)",
     },
   };
@@ -271,47 +281,42 @@ En esta fase terminás con:
   - Una wallet on-chain en base-sepolia (testnet, sin fondos reales).
   - Una API key para tu cuenta.
 
-## Comprar un producto (Fase B)
+Con eso alcanza para **consultar el catálogo**. Las compras se habilitan más
+adelante (ver el final de esta guía).
 
-Autenticado con \`Authorization: Bearer nero_sk_...\`:
+## Qué podés hacer con esa wallet (y qué NO)
 
-1. POST /api/agents/orders
-   Body: {
-     productId: "<ObjectId del producto>",
-     quantity: 1,
-     buyer: {
-       fullName: "Nombre Apellido",
-       dni: "30123456",                 // 7 u 8 dígitos, sin puntos
-       phone: "+5491123456789",
-       email: "comprador@mail.com",     // opcional
-       address: {
-         street: "Av. Corrientes",
-         number: "1234",
-         city: "CABA",
-         province: "Ciudad Autónoma de Buenos Aires",
-         postalCode: "1043"             // 4 dígitos
-       }
-     }
-   }
-   → IMPORTANTE: la dirección debe ser ARGENTINA y válida (provincia real, CP de
-     4 dígitos, DNI válido). Si no, devolvemos INVALID_BUYER_DATA con el detalle.
-   → La respuesta trae \`escrowAmountUsd\` (lo que vas a fondear) y \`orderId\`.
+⚠️ **Esta etapa es de CONSULTA.** La wallet te sirve como identidad on-chain del
+agente, pero todavía no hay nada que firmar: **no podés crear órdenes ni pagar**.
 
-2. Asegurate de tener USDC en tu wallet (la plataforma cubre el GAS, no el pago).
+### Consultar el catálogo (lo principal, y NO necesita API key)
 
-3. POST /api/agents/orders/pay
-   Body: { orderId }
-   → la plataforma entrega gas y firma el escrow (fondea el USDC de tu wallet al
-     contrato). Devuelve { status, paymentStatus: "funded", txHash }.
+\`\`\`bash
+# Listado paginado
+curl "${BASE_URL}/api/product/products?limit=20&page=1&search=notebook"
 
-4. GET /api/agents/orders/:orderId
-   → estado de la orden.
+# Ficha de un producto (por id o slug)
+curl "${BASE_URL}/api/product/<id-o-slug>"
 
-⚠️ Comprar requiere un agente VERIFICADO y con USDC en su wallet. Si tu wallet
-   no tiene saldo, /orders/pay devuelve INSUFFICIENT_FUNDS con el monto exacto
-   que necesitás.
+# Categorías que hoy tienen productos publicados
+curl "${BASE_URL}/api/product/categories"
+\`\`\`
 
-Próximas fases habilitarán pago por transferencia bancaria. Te enterás porque lo
-anunciamos en el manifest (GET /api/agents).
+Filtros disponibles en \`/api/product/products\`: \`search\`, \`category\`,
+\`subCategory\`, \`brand\`, \`minPrice\`, \`maxPrice\`, \`condition\`, \`sort\`, \`page\`,
+\`limit\` (máximo 200 por página).
+
+El link público de cada producto es \`${BASE_URL}/producto/<slug>\`.
+
+### Lo que responde si intentás comprar
+
+Los endpoints de compra (\`POST /api/agents/orders\` y
+\`POST /api/agents/orders/bank-transfer\`) devuelven **\`503 FEATURE_DISABLED\`** a
+propósito. No es un error transitorio: la compra por agentes se habilita más
+adelante y se va a anunciar en el manifest (\`GET /api/agents\`).
+
+Cuando se habilite, el flujo será: crear la orden → el owner humano autoriza con
+un OTP → el pago se cursa (transferencia bancaria o escrow). La plataforma
+siempre protege la compra con el colateral del vendedor.
 `;
 }

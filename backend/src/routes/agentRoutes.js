@@ -183,8 +183,10 @@ router.get("/", rlManifest, (req, res) => {
   res.json({
     success: true,
     name: "Mercado Nero — Agent API",
-    version: "0.1.0-alpha",
-    phase: "A: registration + wallet only",
+        version: "0.2.0-alpha",
+    // La etapa es explícita para que un LLM no interprete el 503 de compras
+    // como un error transitorio y se ponga a reintentar.
+    phase: "A: registration + wallet + READ-ONLY catalog (buying not enabled)",
     spec: `${BASE_URL}/api/agents`,
     docs_url: `${BASE_URL}/api/agents/docs`,
     auth: {
@@ -201,18 +203,51 @@ router.get("/", rlManifest, (req, res) => {
       otp_max_attempts: 5,
       country_restrictions: ["AR"],
     },
-    capabilities: [
+        capabilities: [
       "register",
       "verify",
       "resend_otp",
       "get_profile",
       "ensure_gas",
+      // ⚠️ CONSULTA DE CATÁLOGO = la ÚNICA capacidad de negocio de esta etapa.
+      // Son lecturas PÚBLICAS de /api/product/*: no requieren API key ni OTP.
+      "browse_catalog",
       ...(AGENT_TRANSFER_PURCHASES_ENABLED ? ["create_bank_transfer_order", "get_order"] : []),
     ],
     not_yet: {
+      // El código del flujo de compra existe, pero queda APAGADO por decisión
+      // de negocio: se retoma POSTERIOR AL LANZAMIENTO (ver PENDIENTES_FINAL.TXT).
+      purchase: "crear órdenes de compra (transferencia o cripto): no disponible todavía",
       purchase_crypto: "pago con cripto/escrow: no disponible todavía",
       swap: "no disponible",
       withdrawal: "no disponible",
+    },
+    // ── CATÁLOGO: lo que un agente PUEDE hacer hoy ──
+    // Lecturas públicas: NO necesitan API key ni OTP. Es el núcleo de esta
+    // etapa, así que va explicado para que el agente no busque un endpoint de
+    // compra que no va a encontrar.
+    catalog: {
+      auth: "none",
+      note: "Público. No hace falta registrarse para consultar productos y precios.",
+      endpoints: {
+        list: `${BASE_URL}/api/product/products?limit=20&page=1`,
+        detail: `${BASE_URL}/api/product/{idOrSlug}`,
+        categories: `${BASE_URL}/api/product/categories`,
+      },
+      list_filters: [
+        "search",
+        "category",
+        "subCategory",
+        "brand",
+        "minPrice",
+        "maxPrice",
+        "condition",
+        "sort",
+        "page",
+        "limit",
+      ],
+      max_limit: 200,
+      product_url_pattern: `${BASE_URL}/producto/{slug}`,
     },
     // ── CÓMO SE COMPRA (explicado para un LLM) ──
     // El agente crea la orden y su OWNER HUMANO paga por transferencia
@@ -252,7 +287,12 @@ router.get("/", rlManifest, (req, res) => {
             },
           },
         }
-      : { method: "bank_transfer", status: "not_enabled_yet" },
+      : {
+          method: "bank_transfer",
+          status: "not_enabled_yet",
+          reason:
+            "La compra por agentes se habilita DESPUÉS del lanzamiento. Esta etapa es de consulta: leé el bloque `catalog`.",
+        },
     wallet: {
       provider: "Crossmint",
       chain: AGENT_CHAIN_NAME,
@@ -317,9 +357,15 @@ router.get("/", rlManifest, (req, res) => {
 // texto natural. Es la "version 2" del manifest: el manifest es estructurado,
 // docs es narrativo.
 router.get("/docs", rlDocs, (req, res) => {
-  res.type("text/markdown; charset=utf-8").send(`# Mercado Nero — Agent API (Fase A)
+    res.type("text/markdown; charset=utf-8").send(`# Mercado Nero — Agent API (Fase A)
 
-**Estado:** alpha. Registro, wallet y compra por **transferencia bancaria**.
+**Estado:** alpha. Registro, wallet y **consulta del catálogo**.
+
+> ⚠️ **Esta etapa es de SOLO LECTURA.** Un agente puede registrarse, tener su
+> wallet y consultar productos/precios. **No puede crear órdenes ni pagar.** Los
+> endpoints de compra responden \`503 FEATURE_DISABLED\` a propósito: las compras
+> por agentes se habilitan después del lanzamiento y se anunciarán en
+> \`GET /api/agents\`.
 
 **Registro geográfico:** solo agentes con \`country: "AR"\` en esta fase.
 
@@ -443,6 +489,30 @@ Códigos comunes:
 - 3 reenvíos de OTP por IP por hora.
 - Circuit breaker global: si >100 registros/hora en el sistema, se cierra.
 - 1 agente activo por email. Si querés un segundo, usá otro email.
+
+---
+
+## Consultar el catálogo (lo que SÍ podés hacer hoy)
+
+Son lecturas **públicas**: NO necesitan API key ni OTP. Podés consultarlas
+incluso antes de registrarte.
+
+\`\`\`bash
+# Listado paginado (+ filtros opcionales)
+curl "${BASE_URL}/api/product/products?limit=20&page=1&search=notebook"
+
+# Ficha de un producto (por id o slug)
+curl "${BASE_URL}/api/product/<id-o-slug>"
+
+# Categorías que HOY tienen productos publicados
+curl "${BASE_URL}/api/product/categories"
+\`\`\`
+
+Filtros de \`/api/product/products\`: \`search\`, \`category\`, \`subCategory\`,
+\`brand\`, \`minPrice\`, \`maxPrice\`, \`condition\`, \`sort\`, \`page\`, \`limit\` (máx. 200).
+
+Cada producto trae \`name\`, \`price\`, \`currency\`, \`stock\`, \`condition\`, \`images\`
+y la tienda. El link público es \`${BASE_URL}/producto/<slug>\`.
 
 ---
 

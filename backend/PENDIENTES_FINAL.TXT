@@ -545,3 +545,52 @@ ESTADO DEL FEATURE: el codigo queda LISTO pero APAGADO en produccion por flags:
   (transferencia). Mantener apagados hasta cerrar el ciclo (seller + admin +
   envio). Los cambios de esta sesion NO se deployaron: viven solo en local.
 ==============================================================================
+
+╔═══════════════════════════════════════════════════════════════════════════╗
+║  D9. DECISIÓN (2026-12): EL LANZAMIENTO SALE SIN COMPRAS DE AGENTES        ║
+╚═══════════════════════════════════════════════════════════════════════════╝
+
+[d] COMERCIO AGÉNTICO: en esta etapa los agentes IA SOLO PUEDEN CONSULTAR EL
+    CATÁLOGO E INFORMACIÓN DEL SITIO. NO crean órdenes. Se retoma POSTERIOR
+    AL LANZAMIENTO.
+
+    Alcance habilitado hoy (todo sin auth, endpoints públicos ya existentes):
+      GET /api/product/products?limit=&page=&search=&category=&...
+      GET /api/product/:idOrSlug
+      GET /api/product/categories
+    Alcance APAGADO: POST /api/agents/orders (crypto) y
+      POST /api/agents/orders/bank-transfer. Ambos devuelven 503
+      FEATURE_DISABLED por flag (AGENT_PURCHASES_ENABLED /
+      AGENT_TRANSFER_PURCHASES_ENABLED, ambos en false por default).
+
+    POR QUÉ NO SE PRENDE AHORA: el ciclo de la orden no está cerrado del lado
+    del VENDEDOR ni del ADMIN (ver "PENDIENTE CRITICO" arriba): el vendedor ve
+    "Usuario eliminado" y "Orden no encontrada" porque buyer=null, y el admin
+    no puede liberar un lock huérfano. Publicar una compra que el vendedor no
+    puede atender es peor que no publicarla.
+
+    ⚠️ COHERENCIA OBLIGATORIA (hecho en esta sesión): el discovery que leen los
+    LLM DEBE decir lo mismo que el flag. Se alinearon:
+      - backend/src/services/agentDiscoveryService.js  (llms.txt, ai-plugin.json,
+        guía de onboarding)
+      - backend/src/routes/agentRoutes.js              (manifest GET /api/agents
+        → bloque `catalog`, y /docs)
+    Esto NO es cosmético: si el manifest promete compras, el LLM intenta
+    comprar, recibe 503 y REINTENTA (o le reporta a su dueño que el sitio está
+    roto). El 503 sólo es una respuesta clara si el manifest es coherente.
+
+    PARA RETOMAR (checklist):
+      [ ] FIX PENDIENTE CRÍTICO: null-guard de order.buyer en getOrderById,
+          markAsPaid, updateOrder, disputas y en el front (buyerSnapshot).
+      [ ] ADMIN: ver órdenes createdByAgent en el panel y liberar locks
+          huérfanos por orderId on-chain (ver PENDIENTE — ADMIN).
+      [ ] ENVÍO: modo "zipnova" en órdenes de agente (hoy queda en 0 +
+          shippingPendingQuote=true).
+      [ ] Recién ahí: AGENT_TRANSFER_PURCHASES_ENABLED=true en el .env del
+          server + `pm2 restart nero-mvp --update-env` + prueba end-to-end.
+      [ ] Actualizar el discovery para volver a anunciar las compras.
+
+    PÁGINA PÚBLICA: /agentic-commerce (frontend) explica la propuesta de valor
+    a humanos (vendedor y comprador). Se mantiene HONESTA respecto al estado:
+    promete "consultar catálogo", no "comprar".
+==============================================================================
