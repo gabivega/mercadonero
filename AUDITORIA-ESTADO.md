@@ -3,7 +3,9 @@
 > **Documento de traspaso.** Leer esto ANTES de `AUDITORIA-SEGURIDAD-2026-11-27.md`.
 > Ahí está el detalle técnico de cada hallazgo; acá está qué se hizo y qué falta.
 >
-> **Última actualización:** 30 de noviembre de 2026
+> **Última actualización:** 2 de diciembre de 2026 (re-verificación de A7/A10/A11/A13/A14/M13/M14
+> leyendo el código — ver §7. Cambios de Agent API: ver `AGENTS.md` §7c-bis)
+
 > **Último commit:** `d372d04` — *"fix(seguridad): cierra hallazgos de la auditoria
 > (A1, A2, A4, A5, A6, M10, M12)"* (deployado a producción; verificado con `401` en las rutas
 > que ahora piden sesión).
@@ -210,6 +212,11 @@ Además se cerró, no listado en la auditoría: **fallback legacy de `CONTRACT_A
 C5, C6, C7, C8, A1, A2, A3, A4, A5, A6, C3 (backend), C4 (backend), M10, M12.
 
 ### Bloque 3 — Backend, verificación on-chain (2–3 días) — **SIGUIENTE**
+
+> ⚠️ **LEER §7 Y §8 PRIMERO.** Tras re-verificar el código, el orden de este bloque cambió:
+> **M13 y M14 entran acá** (mueven dinero al cerrar la orden) y **A10 ya no es "carrera de
+> saldo" sino "el retiro no paga"**. Los ítems de abajo siguen siendo válidos, pero el orden
+> de ejecución está en §8 (Sesión B).
 4. Consultar la cadena antes de cancelar/borrar una orden cripto (**A7**):
    hoy, si el depósito ya estaba minado pero la orden no figura `funded`, se cancela solo en
    la base y los fondos quedan atrapados (`cancelOrder` / `rollbackCryptoOrder`).
@@ -241,9 +248,89 @@ C5, C6, C7, C8, A1, A2, A3, A4, A5, A6, C3 (backend), C4 (backend), M10, M12.
 - **Historial de git:** `mtmsk.txt` sigue recuperable. Ver C1.
 - **Para mainnet:** la wallet `0xF15b...4A94` es de testnet. **Generar una nueva antes de
   producción** y definir el esquema de multisig (A9) ANTES de tocar fondos reales.
-- **Archivos sin versionar en el working tree** (no son de la auditoría; decisión pendiente):
-  `backend/scripts/_cleanMacrotecno.mjs`, el xlsx de precios de Macrotecno y
-  `plantilla-importacion-productos.xlsx`.
+- ~~**Archivos sin versionar en el working tree.**~~ **RESUELTO (2026-12-02, `661da5f`):** se
+  agregó un `.gitignore` en la raíz que ignora `_*.mjs`, los `*.xlsx/.xls/.csv` sueltos y los
+  logs de build. Working tree limpio.
+
+---
+
+## 7. RE-VERIFICACIÓN 2026-12-02 (leyendo el código, no de memoria)
+
+> Se revisó el código real de los hallazgos que mueven dinero antes de planificar el
+> pre-lanzamiento. **Varios estados del §3 estaban desactualizados.** Resumen:
+
+| ID | Dice la tabla (§3) | Estado REAL (verificado en código) |
+|---|---|---|
+| **A10** retiro de referidos | ❌ abierto | ❌ **NO EXISTE el pago**. `withdrawMyReferral` (`referralController.js`) solo descuenta saldos off-chain con `withdrawReferral`; no hay ninguna tx on-chain. El comentario dice "el envío on-chain se resuelve aparte" y **ese código no existe**. Hoy un usuario que retira **pierde el saldo y no recibe nada**. Falla cerrada, pero es un bug funcional visible. |
+| **A11** doble gasto de recompensas | ❌ abierto | ✅ **Cerrado en el mecanismo**: `reserveRewardsForOrder` (`rewardsService.js`) usa `findOneAndUpdate` condicional atómico. ⚠️ **Queda un problema de CUADRE**: `orderController.js` cotiza `escrowAmountUsd` ANTES de reservar; si la reserva aplica menos (carrera), el comprador paga de menos y la reserva queda corta. Ver ítem B4 del plan. |
+| **A13** stock/estado/moderación al crear orden | ❌ abierto | ⚠️ **Parcial**: el flujo de AGENTES sí valida (`agentOrderService` / `agentBankTransferService` chequean `status:"active"` + `moderation:"approved"` + stock). El flujo HUMANO (`orderController.createOrder`) **no** valida `status`/`moderation`/stock. Riesgo real BAJO: cada orden es de UN vendedor (no hay sobreventa multi-comprador) y el alcance es el propio stock del vendedor. |
+| **A14** bloquear colateral ajeno a costo cero | ❌ abierto | ⚠️ **Real, pero NO a costo cero**: cada orden creada bloquea el saldo del VENDEDOR por 15 min (transferencia). 1.000 órdenes ≈ 1.000 × 15 min de colateral congelado. Es DoS económico y deja rastro (ordens en Mongo + tx on-chain). **Sí entra al pre-lanzamiento.** |
+| **A7** cancelar/rollback cripto sin consultar la cadena | ❌ abierto | ⚠️ **Confirmado y es más grave de lo que sugiere el texto**: `rollbackCryptoOrder` hace `findByIdAndDelete` de la orden **sin consultar la cadena**. Si el fondeo se minó pero no llegó a confirmarse, el escrow queda huérfano on-chain y la orden desaparece de la DB: **nadie sabe que hay plata atrapada**. |
+| **A8** gas drip drenable | ❌ abierto | ⚠️ El texto del plan propone "mover el rate limit al backend", pero **el riesgo principal es otro**: no hay **tope GLOBAL** de la wallet admin (`WALLET_PK`). Si se agota el gas, se caen los fondos de los compradores que dependen del drip. Sumado a A7 → escrow fondeado sin poder liberarse. |
+| **M13** atomicidad de `adminCompleteOrder` | ❌ abierto | ❌ **Confirmado**. Es la operación que mueve TODO (escrow/colateral + cashback + referidos + stock + recompensas) y no tiene lock ni claim atómico de estado. Dos requests simultáneos = doble cashback / doble crédito. **Máxima prioridad del pre-lanzamiento.** |
+| **M14** RPC caído = "liberado" | ❌ abierto | ❌ **Confirmado**. En `adminCompleteOrder` (rama transferencia) si `getOrderLock` falla se asume `alreadyReleased` y **la orden se cierra en la DB sin liberar el colateral del vendedor**. Hay que fallar CERRADO. |
+
+**Re-ordenamiento de prioridades que esto implica:**
+
+- A10 pasa de "carrera de saldo" (teórica) a **"el retiro no paga"** (funcional, seguro).
+- M13 y M14 suben al **Bloque 3** junto a A7: los tres son "el admin cierra una orden y la
+  plata queda mal".
+- A13 baja: el riesgo real es mucho menor que lo que sugiere el texto original.
+
+---
+
+## 8. PLAN DE PRE-LANZAMIENTO (3 sesiones) — el orden importa
+
+> **Regla:** nada de esto requiere redeploy de contratos, salvo el Bloque 3C (mainnet).
+
+### Sesión A — cerrada el 2026-12-02 ✅
+- Espacio en disco liberado (C: con ~500 MB → 3,7 GB) y working tree commiteado.
+- Retiro del scraping/datasets de Mercado Libre (`f4fbd1a`).
+- Agent API Fase B commiteada (`5427c9c`) + decisión D9 (`a27b04e`): **los agentes solo
+  consultan catálogo**, las compras quedan post-lanzamiento.
+- Página `/agentic-commerce` publicada (`b9b00ee`).
+- `.gitignore` en la raíz (`661da5f`).
+
+### Sesión B — los 5 fixes de dinero (siguiente)
+Todos backend, sin contratos. En este orden (de mayor a menor gravedad):
+
+1. **B1 · M13** — `adminCompleteOrder` idempotente y atómico. Tool: claim atómico del estado
+   (`findOneAndUpdate({_id, status:"reception_confirmed"}, {$set:{status:"completing"}})`) antes
+   de mover nada. Si el claim no gana, 409. Así dos clicks no duplican cashback/referidos.
+2. **B2 · M14** — RPC caído ≠ liberado. En `adminCompleteOrder` y en `adminReleaseGuarantee`:
+   si `getOrderLock` devuelve `success:false`, **no cerrar la orden**; responder 502 con
+   `code: "CHAIN_UNREACHABLE"` para que el admin reintente.
+3. **B3 · A7** — `rollbackCryptoOrder` y `cancelCryptoOrder` deben consultar la cadena ANTES de
+   borrar/cancelar: si hay depósito on-chain (aunque no figure `funded`), **no borrar**; marcar
+   `payment.status = "detected_pending_confirmation"` y avisar al admin.
+4. **B4 · A11-cuadre** — reservar recompensas ANTES de fijar el monto en la orden, o recalcular
+   `escrowAmountUsd` con el valor realmente reservado (`quote.rewardsUsedUsd` efectivo).
+5. **B5 · A8** — tope GLOBAL de gas drip (`GAS_DRIP_MAX_PER_DAY_GLOBAL` en `gasDripService`) +
+   fail-closed: si la wallet admin está por debajo de un umbral, `/api/gas/ensure` responde 503
+   con un mensaje claro en vez de firmar una tx que va a fallar.
+6. **B6 · A14** (si queda tiempo) — exigir que el comprador tenga un umbral mínimo de
+   antigüedad/actividad o cap de órdenes abiertas por cuenta antes de congelar colateral ajeno.
+
+### Sesión C — el salto a mainnet
+7. **A9 / multisig** — decisión de NEGOCIO, no técnica. Con quién, cuántas firmas, qué se
+   opera desde el server.
+8. **Wallet nueva** — `0xF15b...4A94` es de testnet. Generar una nueva ANTES de tocar fondos reales.
+9. **`chains.js` no tiene mainnets** — no hay entrada para Base 8453 / BNB 56 / Polygon 137 en
+   `CHAINS` ni `ESCROW_CHAINS`. Lo bueno: la regla **D7** (mainnet nunca hereda defaults de
+   testnet, `getGasDripParams` LANZA) ya está implementada y va a fallar fuerte si falta config.
+10. **`npm audit fix`** en backend (A16) y frontend (A17, ojo con `xlsx` que no tiene parche).
+11. **C1/C1b** — si el repo se va a hacer público: `git filter-repo` para `mtmsk.txt` y rotar
+    las credenciales de Transak.
+
+### Verificación en el server antes de lanzar (no requiere código)
+```bash
+ssh nero "grep -E '^(REWARDS_CHECKOUT_ENABLED|AGENT_PURCHASES_ENABLED|AGENT_TRANSFER_PURCHASES_ENABLED|GAS_DRIP_ENABLED)' /var/www/nero-mvp/backend/.env"
+#   REWARDS_CHECKOUT_ENABLED  -> NO debe estar en true (C8)
+#   AGENT_*_PURCHASES_ENABLED -> deben estar ausentes o false (D9)
+#   GAS_DRIP_ENABLED          -> decidir si se prende en el launch
+ssh nero "grep -E '^(ESCROW|COLLATERAL)_CONTRACT_' /var/www/nero-mvp/backend/.env"
+#   Solo Base; BSC y Polygon deben estar VACÍAS
+```
 
 ---
 
