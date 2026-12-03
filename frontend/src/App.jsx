@@ -44,6 +44,10 @@ import Ayuda from "./pages/Ayuda";
 // Contacto + Botón de Arrepentimiento (Ley 24.240). Ver pages/Contacto.jsx.
 import Contacto from "./pages/Contacto";
 import Team from "./pages/Team";
+// Página pública del banner "Preparados para el comercio agéntico".
+// OJO: el banner del Home navega a /agentic-commerce; si esta ruta faltara,
+// el banner sería un callejón sin salida (cae en NotFound).
+import AgenticCommerce from "./pages/AgenticCommerce";
 import Mensajes from "./pages/dashboard/Mensajes";
 // import VirtualPet from "./components/VirtualPet/VirtualPet"; // Mascota "Nerito" deshabilitada temporalmente
 import ProveedorPanel from "./pages/dashboard/ProveedorPanel";
@@ -106,6 +110,7 @@ export default function App() {
             <Route path="/contacto" element={<Contacto />} />
             <Route path="/arrepentimiento" element={<Contacto />} />
             <Route path="/equipo" element={<Team />} />
+            <Route path="/agentic-commerce" element={<AgenticCommerce />} />
             <Route path="referidos" element={<Referrals />} />
             <Route element={<DashboardLayout />}>
               <Route path="perfil" element={<Profile />} />

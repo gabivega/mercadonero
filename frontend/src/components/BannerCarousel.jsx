@@ -16,6 +16,14 @@ const desktopBanners = [
     overlay: "bg-black/30"
   },
   {
+    image: '/assets/img/banner-desktop/agentic-commerce.webp',
+    title: "Preparados para el comercio agentico",
+    subtitle: "Primer marketplace del mundo donde los agentes pueden operar de forma autónoma",
+        button: "Conocer más",
+    url: "/agentic-commerce",
+    overlay: "bg-black/30"
+  },
+  {
     image: '/assets/img/banner-desktop/referidos2.webp',
     title: "Ganá en USD sin inversión",
     subtitle: "Compartí productos y ganá una comisión en USD por cada conversión. ",
