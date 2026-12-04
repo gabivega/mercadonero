@@ -43,6 +43,8 @@ import {
   adminUpdateReferralConfig,
   adminGetReferralRequests,
   adminReviewReferralRequest,
+  adminGetReferralWithdrawable,
+  adminRegisterReferralWithdrawal,
 } from '../controllers/referralController.js';
 import verifyAuth from '../middleware/verifyAuth.js';
 import attachUser from '../middleware/attachUser.js';
@@ -153,5 +155,13 @@ router.patch('/referral/config', verifyAuth, attachUser, isAdmin, adminUpdateRef
 router.get('/referral/requests', verifyAuth, attachUser, isAdmin, adminGetReferralRequests);
 // Aprobar o rechazar una solicitud. Body: { action: 'approve'|'reject', reason? }.
 router.patch('/referral/requests/:id', verifyAuth, attachUser, isAdmin, adminReviewReferralRequest);
+
+// ── RETIRO MANUAL DE REFERIDOS (B7 · A10) ──
+// El pago se hace a mano; este endpoint deja el saldo cuadrado + auditoría
+// (idempotente por txHash). Ver AUDITORIA-ESTADO §8.
+// Consulta cuánto puede retirar el usuario (para saber cuánto transferir).
+router.get('/referral/users/:id/withdrawable', verifyAuth, attachUser, isAdmin, adminGetReferralWithdrawable);
+// Registra el retiro ya pagado. Body: { amountUsd, txHash, note? }.
+router.post('/referral/users/:id/withdraw', verifyAuth, attachUser, isAdmin, adminRegisterReferralWithdrawal);
 
 export default router;

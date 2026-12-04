@@ -432,9 +432,15 @@ const userSchema = new Schema(
           orderId: { type: mongoose.Schema.Types.ObjectId, ref: "Order", default: null },
           // Título del producto que originó la recompensa (snapshot al acreditar).
           productTitle: { type: String, default: "" },
-          // Rol del usuario en el movimiento: referidor (compartió el enlace)
+                    // Rol del usuario en el movimiento: referidor (compartió el enlace)
           // o comprador (recibió su reintegro).
           role: { type: String, enum: ["referrer", "buyer", ""], default: "" },
+          // Comprobante/hash de la transferencia para retiros MANUALES hechos
+          // por el admin (B7 · A10). Es string (hash on-chain o referencia
+          // bancaria) y sirve de IDEMPOTENCIA: una misma transferencia no se
+          // puede registrar dos veces. `refId` es ObjectId, así que el hash NO
+          // cabe ahí; por eso el campo dedicado.
+          txHash: { type: String, default: undefined },
           status: {
             type: String,
             enum: ["pending", "completed", "failed"],

@@ -4,7 +4,9 @@ import Referral from "../models/Referral.js";
 import {
   getReferralConfig,
   withdrawReferral,
+  adminWithdrawReferral,
 } from "../services/referralService.js";
+import { computeReferrerWithdrawable } from "../services/rewardsService.js";
 
 // Helper: ¿el usuario completó sus datos básicos obligatorios?
 // (mismo criterio que usa el checkout y el onboarding).
@@ -420,8 +422,99 @@ export const adminReviewReferralRequest = async (req, res) => {
         reason: user.referralStatusReason,
       },
     });
-  } catch (error) {
+    } catch (error) {
     console.error("Error en adminReviewReferralRequest:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// ────────────────────────────────────────────────
+// ADMIN · RETIRO MANUAL DE REFERIDOS (B7 · A10)
+// ────────────────────────────────────────────────
+/**
+ * GET /api/admin/referral/users/:id/withdrawable
+ * Muestra cuánto puede retirar el usuario (como REFERIDOR) y su saldo, para
+ * que el admin sepa EXACTAMENTE cuánto transferirle antes de registrar la
+ * operación. Lee `computeReferrerWithdrawable` (mismo criterio que el retiro).
+ */
+export const adminGetReferralWithdrawable = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const user = await User.findById(id).select(
+      "username firstName lastName email walletAddress referral",
+    );
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Usuario no encontrado." });
+    }
+
+    const withdrawable = computeReferrerWithdrawable(user);
+    res.status(200).json({
+      success: true,
+      user: {
+        _id: user._id,
+        username: user.username,
+        fullName: [user.firstName, user.lastName].filter(Boolean).join(" ").trim(),
+        email: user.email,
+        walletAddress: user.walletAddress || "",
+      },
+      referral: {
+        balance: user.referral?.balance ?? 0,
+        earned: user.referral?.earned ?? 0,
+        spent: user.referral?.spent ?? 0,
+        withdrawn: user.referral?.withdrawn ?? 0,
+        // Tope real retirable (solo ganancia como referidor, menos lo ya retirado).
+        withdrawable,
+      },
+      transactions: (user.referral?.transactions || []).slice(-50).reverse(),
+    });
+  } catch (error) {
+    console.error("Error en adminGetReferralWithdrawable:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * POST /api/admin/referral/users/:id/withdraw
+ * Registra (tras pagar MANUALMENTE) un retiro de referidos del usuario. Deja
+ * el saldo cuadrado + auditoría. Es idempotente por `txHash`.
+ * Body: { amountUsd, txHash, note? }.
+ */
+export const adminRegisterReferralWithdrawal = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { amountUsd, txHash, note = "" } = req.body || {};
+
+    const result = await adminWithdrawReferral({
+      userId: id,
+      amountUsd,
+      txHash,
+      note,
+      adminId: req.user?._id,
+    });
+
+    if (!result.success) {
+      return res.status(result.statusCode || 400).json({
+        success: false,
+        code: result.code,
+        error: result.error,
+        message: result.error,
+        ...(result.withdrawable !== undefined && { withdrawable: result.withdrawable }),
+        ...(result.balance !== undefined && { balance: result.balance }),
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Retiro registrado y saldo descontado.",
+      applied: result.applied,
+      balance: result.balance,
+      withdrawn: result.withdrawn,
+      txHash: result.txHash,
+    });
+  } catch (error) {
+    console.error("Error en adminRegisterReferralWithdrawal:", error);
     res.status(500).json({ success: false, message: error.message });
   }
 };

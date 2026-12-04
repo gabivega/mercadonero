@@ -11,7 +11,8 @@ import {
   Search,
   Loader2,
   BadgeCheck,
-  CheckCircle2,
+    CheckCircle2,
+  Wallet,
 } from "lucide-react";
 import { InlineLoadingSpinner } from "./LoadingSpinner.jsx";
 
@@ -170,8 +171,109 @@ export default function AdminReferralRequests() {
     }
   };
 
-  const fmtDate = (d) =>
+    const fmtDate = (d) =>
     d ? new Date(d).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "—";
+
+  // ── Registrar retiro MANUAL de referidos (B7 · A10) ──
+  // El pago (transferencia) se hace afuera. Acá consultamos lo retirable y
+  // registramos el comprobante para descontar el saldo con auditoría.
+  const handleWithdraw = async (req) => {
+    if (!req._id) return;
+    // 1) Traer cuánto puede retirar.
+    let info;
+    try {
+      const { data } = await axios.get(
+        `${serverUrl}/api/admin/referral/users/${req._id}/withdrawable`,
+        { headers: await authHeaders() },
+      );
+      info = data;
+    } catch (err) {
+      return Swal.fire({
+        title: "Error",
+        text: err.response?.data?.message || err.message,
+        icon: "error",
+        background: "#1A1A1A",
+        color: "#fff",
+      });
+    }
+    const withdrawable = info?.referral?.withdrawable ?? 0;
+    if (withdrawable <= 0) {
+      return Swal.fire({
+        title: "Nada para retirar",
+        text: "Este usuario no tiene saldo retirable como referidor.",
+        icon: "info",
+        background: "#1A1A1A",
+        color: "#fff",
+      });
+    }
+
+    // 2) Pedir monto + comprobante.
+    const { value, isConfirmed } = await Swal.fire({
+      title: "Registrar retiro",
+      html: `
+        <p style="font-size:12px;opacity:.75;margin-bottom:6px">
+          Retirable: <b>US$ ${withdrawable.toFixed(2)}</b>
+        </p>
+        <p style="font-size:11px;opacity:.6;margin-bottom:10px">
+          Hacé la transferencia primero y pegá acá el comprobante. El saldo se descuenta al registrar.
+        </p>
+        <input id="swal-amount" class="swal2-input" type="number" step="0.01" min="0.01" max="${withdrawable}" placeholder="Monto US$" />
+        <input id="swal-tx" class="swal2-input" placeholder="Comprobante / txHash" />
+        <input id="swal-note" class="swal2-input" placeholder="Nota (opcional)" />
+      `,
+      focusConfirm: false,
+      showCancelButton: true,
+      confirmButtonText: "Registrar",
+      cancelButtonText: "Cancelar",
+      confirmButtonColor: "#F26722",
+      background: "#1A1A1A",
+      color: "#fff",
+      preConfirm: () => ({
+        amountUsd: parseFloat(document.getElementById("swal-amount").value),
+        txHash: document.getElementById("swal-tx").value.trim(),
+        note: document.getElementById("swal-note").value.trim(),
+      }),
+    });
+    if (!isConfirmed || !value) return;
+
+    if (!value.amountUsd || value.amountUsd <= 0) {
+      return Swal.fire({ title: "Monto inválido", text: "Ingresá un monto mayor a 0.", icon: "warning", background: "#1A1A1A", color: "#fff" });
+    }
+    if (!value.txHash) {
+      return Swal.fire({ title: "Falta el comprobante", text: "El comprobante/txHash es obligatorio.", icon: "warning", background: "#1A1A1A", color: "#fff" });
+    }
+
+    // 3) Registrar.
+    setBusyId(req._id);
+    try {
+      const { data } = await axios.post(
+        `${serverUrl}/api/admin/referral/users/${req._id}/withdraw`,
+        value,
+        { headers: await authHeaders() },
+      );
+      Swal.fire({
+        toast: true,
+        position: "top-end",
+        title: `Retiro registrado (US$ ${data.applied}). Saldo: US$ ${(data.balance ?? 0).toFixed(2)}`,
+        icon: "success",
+        showConfirmButton: false,
+        timer: 2400,
+        background: "#1A1A1A",
+        color: "#fff",
+      });
+      load();
+    } catch (err) {
+      Swal.fire({
+        title: "Error",
+        text: err.response?.data?.message || err.response?.data?.error || err.message,
+        icon: "error",
+        background: "#1A1A1A",
+        color: "#fff",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
     <div className="w-full space-y-4">
@@ -321,15 +423,32 @@ export default function AdminReferralRequests() {
                     </button>
                   </>
                 )}
-                {r.referralStatus === "approved" && (
-                  <button
-                    onClick={() => handleReject(r)}
-                    disabled={busyId === r._id}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/10 text-rose-600 font-bold text-[11px] hover:bg-rose-500/20 disabled:opacity-50"
-                    title="Revocar acceso como referidor"
-                  >
-                    <ShieldX size={13} /> Revocar
-                  </button>
+                                {r.referralStatus === "approved" && (
+                  <>
+                    {(r.balance ?? 0) > 0 && (
+                      <button
+                        onClick={() => handleWithdraw(r)}
+                        disabled={busyId === r._id}
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F26722]/10 text-[#F26722] font-bold text-[11px] hover:bg-[#F26722]/20 disabled:opacity-50"
+                        title="Registrar retiro manual (pago ya transferido)"
+                      >
+                        {busyId === r._id ? (
+                          <Loader2 size={13} className="animate-spin" />
+                        ) : (
+                          <Wallet size={13} />
+                        )}
+                        Pagar / Retirar
+                      </button>
+                    )}
+                    <button
+                      onClick={() => handleReject(r)}
+                      disabled={busyId === r._id}
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/10 text-rose-600 font-bold text-[11px] hover:bg-rose-500/20 disabled:opacity-50"
+                      title="Revocar acceso como referidor"
+                    >
+                      <ShieldX size={13} /> Revocar
+                    </button>
+                  </>
                 )}
                 {r.referralStatus === "rejected" && (
                   <button

@@ -388,3 +388,153 @@ export async function withdrawReferral(user, amountUsd, refId = null) {
 
   return { success: true, applied: rounded };
 }
+
+/**
+ * RETIRO MANUAL POR ADMIN (B7 · A10).
+ *
+ * Pagar el retiro de referidos se resuelve HOY de forma MANUAL: alguien hace la
+ * transferencia bancaria/cripto al usuario y luego necesita dejar el saldo en
+ * cero de forma RECONCILIABLE (que la cuenta cuadre con lo que salió). Sin este
+ * endpoint, el admin tenía que tocar Mongo a mano (sin auditoría ni idempotencia)
+ * → dos personas podían descontar el mismo pago dos veces, o no quedar registro.
+ *
+ * Reglas (ver AUDITORIA-ESTADO §8, B7):
+ *   - Descuenta con CLAIM ATÓMICO (`findOneAndUpdate` condicional: el saldo debe
+ *     alcanzar EN LA MISMA operación), nunca `user.save()` después de leer —eso
+ *     es una carrera (la misma lección de A10/A11).
+ *   - Respeta el tope REAL retirable (`computeReferrerWithdrawable`: solo la
+ *     ganancia como REFERIDOR, no la parte del comprador). El admin liquida lo
+ *     que efectivamente corresponde retirar.
+ *   - Es IDEMPOTENTE por `txHash`: si la misma transferencia se registra dos
+ *     veces → 409 y NO se descuenta dos veces.
+ *   - Deja auditoría en `referral.transactions` (tipo `withdrawn`, con `txHash`,
+ *     quién lo hizo y nota) y suma a `referral.withdrawn`.
+ *   - NO exige `config.enabled` / `allowWithdraw` / `minWithdrawalUsd`: el admin
+ *     es quien ya decidió pagar a mano (el retiro público está cerrado, esto es
+ *     el fallback de conciliación).
+ *
+ * @param {object} p
+ * @param {ObjectId|string} p.userId
+ * @param {number} p.amountUsd
+ * @param {string} p.txHash        - hash/referencia de la transferencia (idempotencia)
+ * @param {string} [p.note]
+ * @param {ObjectId|string} [p.adminId] - admin que registra la operación
+ * @returns {Promise<{success:boolean, statusCode?:number, code?:string, error?:string, applied?:number, balance?:number, withdrawable?:number}>}
+ */
+export async function adminWithdrawReferral({ userId, amountUsd, txHash, note = "", adminId }) {
+  // ── Validaciones de entrada ──
+  const cleanTxHash = String(txHash || "").trim();
+  if (!cleanTxHash) {
+    return { success: false, statusCode: 400, code: "TX_HASH_REQUIRED", error: "El txHash/comprobante es obligatorio." };
+  }
+  const amount = Math.round((Number(amountUsd) || 0) * 100) / 100;
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { success: false, statusCode: 400, code: "INVALID_AMOUNT", error: "Monto inválido." };
+  }
+
+  // ── Idempotencia: ¿ya se registró esta misma transferencia? ──
+  // Buscamos en las transacciones de CUALQUIER usuario una `withdrawn` con el
+  // mismo refId/txHash. Un hash ya usado NO se vuelve a aplicar.
+    const already = await User.findOne({
+    _id: userId,
+    "referral.transactions": {
+      $elemMatch: { type: "withdrawn", refType: "withdrawal", txHash: cleanTxHash },
+    },
+  }).select("_id");
+  if (already) {
+    return {
+      success: false,
+      statusCode: 409,
+      code: "TX_ALREADY_REGISTERED",
+      error: "Ese comprobante ya fue registrado. No se descuenta dos veces.",
+    };
+  }
+
+  // Tope real retirable (ganancia como referidor menos lo ya retirado).
+  const user = await User.findById(userId).select("referral");
+  if (!user) {
+    return { success: false, statusCode: 404, code: "USER_NOT_FOUND", error: "Usuario no encontrado." };
+  }
+  const withdrawable = computeReferrerWithdrawable(user);
+  if (amount > withdrawable) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: "AMOUNT_EXCEEDS_WITHDRAWABLE",
+      error: `El monto supera lo retirable como referidor (US$ ${withdrawable}).`,
+      withdrawable,
+    };
+  }
+
+  // ── CLAIM ATÓMICO ──
+  // Condición: el saldo total debe cubrir el monto EN ESTA operación y el
+  // comprobante NO debe estar ya registrado (doble barrera de idempotencia a
+  // nivel de la escritura, por si dos requests llegan a la vez).
+  const updated = await User.findOneAndUpdate(
+    {
+      _id: userId,
+      "referral.balance": { $gte: amount },
+            "referral.transactions": {
+        $not: { $elemMatch: { type: "withdrawn", refType: "withdrawal", txHash: cleanTxHash } },
+      },
+    },
+    {
+      $inc: {
+        "referral.balance": -amount,
+        "referral.withdrawn": amount,
+      },
+      $push: {
+        "referral.transactions": {
+          type: "withdrawn",
+          amount: -amount,
+          description: note?.trim()
+            ? `Retiro manual (admin): ${note.trim()}`
+            : "Retiro manual registrado por admin",
+          refType: "withdrawal",
+          // El txHash va en su campo string (refId es ObjectId) y es la clave
+          // de idempotencia.
+          txHash: cleanTxHash,
+          role: "referrer",
+          status: "completed",
+        },
+      },
+        },
+    { returnDocument: "after" },
+  );
+
+  if (!updated) {
+    // No matcheó: o el saldo no alcanzaba en la escritura (carrera) o el mismo
+    // comprobante se registró en paralelo. Revalidamos para devolver el motivo.
+    const recheck = await User.findById(userId).select("referral");
+        const dup = recheck?.referral?.transactions?.some(
+      (t) => t.type === "withdrawn" && t.refType === "withdrawal" && String(t.txHash) === cleanTxHash,
+    );
+    if (dup) {
+      return {
+        success: false,
+        statusCode: 409,
+        code: "TX_ALREADY_REGISTERED",
+        error: "Ese comprobante ya fue registrado. No se descuenta dos veces.",
+      };
+    }
+    return {
+      success: false,
+      statusCode: 409,
+      code: "INSUFFICIENT_BALANCE_RACE",
+      error: "El saldo cambió durante la operación. Reintentá con el saldo actualizado.",
+      balance: recheck?.referral?.balance ?? 0,
+    };
+  }
+
+  console.log(
+    `[Referral] Retiro manual (admin ${adminId || "?"}): US$ ${amount} a user ${userId}, tx ${cleanTxHash}.`,
+  );
+
+  return {
+    success: true,
+    applied: amount,
+    balance: updated.referral?.balance ?? 0,
+    withdrawn: updated.referral?.withdrawn ?? 0,
+    txHash: cleanTxHash,
+  };
+}
