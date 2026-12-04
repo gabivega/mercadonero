@@ -17,8 +17,18 @@
 //   3. Si le falta → verifica el rate-limit y le transfiere BNB desde la wallet
 //      admin (que es la que paga el gas "de la plataforma").
 //
-// ANTI-ABUSO:
-//   - Máximo N drips por usuario por día (GAS_DRIP_MAX_PER_DAY, global).
+// ANTI-ABUSO (de menor a mayor alcance):
+//   - Máximo N drips por usuario/agente por día (GAS_DRIP_MAX_PER_DAY).
+//   - PRESUPUESTO DIARIO GLOBAL (A8). La wallet admin es UNA sola y es la misma
+//     que firma liberaciones/reembolsos del escrow. Sin tope global, N cuentas
+//     (o agents) la vacían y se caen los fondeos que dependen del drip → escrow
+//     fondeado que no puede liberarse. Se reserva un MONTO por red
+//     (GAS_DRIP_DAILY_BUDGET_<RED>_NATIVE) con un claim ATÓMICO en GasDrip,
+//     nunca "contar y después entregar" (esa es una carrera: ver A10/A11).
+//   - FAIL-CLOSED: si la wallet admin está por debajo del colchón de seguridad
+//     (GAS_DRIP_ADMIN_MIN_BALANCE_<RED>_NATIVE), NO se firma ninguna tx: se
+//     devuelve un error claro ANTES de mandar algo que va a fallar por falta de
+//     fondos.
 //   - Solo se entrega si el balance nativo del user < el umbral DE SU RED
 //     (getGasDripParams: cada red tiene su economía, no hay un valor único).
 //   - Se registra cada drip en la colección GasDrip (auditoría).
@@ -26,7 +36,11 @@
 import { ethers } from "ethers";
 import dotenv from "dotenv";
 import GasDrip from "../models/GasDrip.js";
-import { getEscrowChainConfig, getGasDripParams } from "../config/chains.js";
+import {
+  getEscrowChainConfig,
+  getGasDripParams,
+  getChainConfig,
+} from "../config/chains.js";
 
 dotenv.config();
 
@@ -48,8 +62,25 @@ const PRIVATE_KEY = process.env.WALLET_PK;
 const GAS_DRIP_ENABLED =
   String(process.env.GAS_DRIP_ENABLED ?? "false") === "true";
 // Máximo de drips por usuario por día (ventana rodante de 24h).
-// Este límite SÍ es global: es anti-abuso por usuario, no económico por red.
+// Este límite es anti-abuso por usuario/agente, no económico por red.
 const GAS_DRIP_MAX_PER_DAY = Number(process.env.GAS_DRIP_MAX_PER_DAY || 5);
+
+// ── TOPE GLOBAL DE LA WALLET ADMIN (A8) ───────────────────────────────────
+// OJO: es un monto EN MONEDA NATIVA por red, NO "N drips". Un tope en cantidad
+// de drips no protege la billetera: el monto por red cambia (BSC/Base/Polygon),
+// así que "100 drips" puede ser polvo o puede ser caro. El presupuesto en
+// moneda es la cota real de lo que puede salir de la wallet admin en 24h.
+//
+// Se resuelve POR RED con `getAdminGuardParams` (lectura perezosa del .env):
+//   0 / sin definir → tope DESACTIVADO.
+// El default de testnet es amplio a propósito: no queremos que un desarrollo
+// normal choque con un límite chico y parezca un bug.
+const DEFAULT_DAILY_BUDGET_NATIVE = "1";
+// Colchón mínimo que debe QUEDARLE a la wallet admin DESPUÉS de un drip. Si el
+// saldo no cubre (drip + colchón) → fail-closed. ⚠️ No es un "umbral de aviso":
+// es el punto en que dejamos de firmar para no vaciar la wallet que TAMBIÉN
+// firma liberaciones/reembolsos del escrow. 0 → solo exige cubrir el drip.
+const DEFAULT_ADMIN_MIN_BALANCE_NATIVE = "0";
 
 // ── RUNTIME POR RED (provider + admin wallet cacheados) ──
 // Se usa la MISMA PRIVATE_KEY como admin en todas las redes (los deploys del
@@ -152,6 +183,230 @@ async function countRecentDrips(userId) {
   });
 }
 
+// ════════════════════════════════════════════════════════════════════════════
+// GUARDAS GLOBALES DE LA WALLET ADMIN (A8)
+// ────────────────────────────────────────────────────────────────────────────
+// Las dos funciones de abajo comparten la MISMA wallet admin con el escrow
+// (WALLET_PK). Por eso `dripGas` y `dripGasForAgent` DEBEN pasar por acá juntas:
+// si solo cubriésemos a los humanos, los agentes podrían vaciarla igual.
+// ════════════════════════════════════════════════════════════════════════════
+
+// Alias de red para nombrar las env, espejando GAS_DRIP_AMOUNT_<ALIAS> /
+// GAS_DRIP_MIN_<ALIAS> que ya usa chains.js. Así los nombres son predecibles:
+//   GAS_DRIP_DAILY_BUDGET_BASE_SEPOLIA_NATIVE
+//   GAS_DRIP_ADMIN_MIN_BALANCE_BASE_SEPOLIA_NATIVE
+const ALIAS_BY_CHAIN = {
+  84532: "BASE_SEPOLIA",
+  80002: "POLYGON_AMOY",
+  97: "BSC_TESTNET",
+  8453: "BASE",
+  137: "POLYGON",
+  56: "BSC",
+};
+
+/**
+ * Parámetros del tope global y del colchón de seguridad, POR RED.
+ *
+ * Se leen en runtime (no al importar) para que un cambio de .env + restart tome
+ * efecto sin tocar código. 0 / sin definir → tope desactivado / colchón 0.
+ *
+ * @param {object} chain config de red (getChainConfig)
+ * @returns {{dailyBudgetNative:number, adminMinBalanceNative:number, nativeSymbol:string}}
+ */
+function getAdminGuardParams(chain) {
+  const key = ALIAS_BY_CHAIN[Number(chain?.chainId)] || "";
+  const budgetRaw = key
+    ? process.env[`GAS_DRIP_DAILY_BUDGET_${key}_NATIVE`]
+    : undefined;
+  const minAdminRaw = key
+    ? process.env[`GAS_DRIP_ADMIN_MIN_BALANCE_${key}_NATIVE`]
+    : undefined;
+
+  const dailyBudgetNative =
+    budgetRaw !== undefined && budgetRaw !== ""
+      ? Number(budgetRaw)
+      : Number(DEFAULT_DAILY_BUDGET_NATIVE);
+  const adminMinBalanceNative =
+    minAdminRaw !== undefined && minAdminRaw !== ""
+      ? Number(minAdminRaw)
+      : Number(DEFAULT_ADMIN_MIN_BALANCE_NATIVE);
+
+  return {
+    dailyBudgetNative: Number.isFinite(dailyBudgetNative) ? dailyBudgetNative : 0,
+    adminMinBalanceNative: Number.isFinite(adminMinBalanceNative)
+      ? adminMinBalanceNative
+      : 0,
+    nativeSymbol: chain?.nativeCurrency || "native",
+  };
+}
+
+/**
+ * FAIL-CLOSED: ¿la wallet admin puede pagar este drip sin bajar del colchón?
+ *
+ * Lee el balance del ADMIN, no del usuario. Se llama ANTES de crear la fila de
+ * auditoría y ANTES de firmar: si no alcanza, no se manda ninguna tx. La
+ * alternativa (dejar que la tx falle) deja al usuario esperando un error
+ * críptico del RPC y, peor, puede dejar un escrow a medio fondear.
+ *
+ * @returns {Promise<{ok:boolean, balanceNative:number, neededNative:number, adminAddress:string|null, nativeSymbol:string, message?:string}>}
+ */
+async function checkAdminCanPay(chainId, dripAmountNative) {
+  const { provider, adminWallet } = getRuntime(chainId);
+  const guard = getAdminGuardParams(getChainConfig(chainId));
+  const neededNative =
+    Number(dripAmountNative || 0) + Number(guard.adminMinBalanceNative || 0);
+
+  if (!adminWallet) {
+    // Situación anómala: sin WALLET_PK no se puede ni evaluar. Fail-closed.
+    return {
+      ok: false,
+      balanceNative: 0,
+      neededNative,
+      adminAddress: null,
+      nativeSymbol: guard.nativeSymbol,
+      message: "La wallet de la plataforma no está configurada.",
+    };
+  }
+
+  let bal;
+  try {
+    bal = await provider.getBalance(adminWallet.address);
+  } catch (error) {
+    // RPC caído: NO asumimos que alcanza. Fail-closed (mismo criterio que M14:
+    // "no se pudo leer" NO es "no hay riesgo").
+    console.error("[GasDrip] No se pudo leer el balance del admin:", error.message);
+    return {
+      ok: false,
+      balanceNative: 0,
+      neededNative,
+      adminAddress: adminWallet.address,
+      nativeSymbol: guard.nativeSymbol,
+      message:
+        "No pudimos verificar el gas de la plataforma. Intentá de nuevo en un minuto.",
+    };
+  }
+
+  const balanceNative = Number(ethers.formatEther(bal));
+  if (bal < ethers.parseEther(String(neededNative))) {
+    return {
+      ok: false,
+      balanceNative,
+      neededNative,
+      adminAddress: adminWallet.address,
+      nativeSymbol: guard.nativeSymbol,
+      message:
+        "El gas de la plataforma está agotado. El equipo ya fue notificado; " +
+        "probá más tarde.",
+    };
+  }
+
+  return {
+    ok: true,
+    balanceNative,
+    neededNative,
+    adminAddress: adminWallet.address,
+    nativeSymbol: guard.nativeSymbol,
+  };
+}
+
+/**
+ * Suma los wei gastados en las últimas 24h para una red, contando `pending` y
+ * `completed` (NO `failed`: un deadlock/revert no consumió fondos).
+ *
+ * Se cuentan los `pending` porque un drip que todavía no confirmó YA puede
+ * mandar una tx; si no los contáramos habría una ventana entre crear y confirmar
+ * en la que dos requests podrían pasar el tope.
+ */
+async function sumSpent24h(chainId, since) {
+  const rows = await GasDrip.find({
+    chainId,
+    status: { $in: ["pending", "completed"] },
+    createdAt: { $gte: since },
+  })
+    .select("amountWei")
+    .lean();
+
+  let total = 0n;
+  for (const r of rows) {
+    try {
+      total += BigInt(r.amountWei || "0");
+    } catch (_) {
+      /* fila corrupta: se ignora */
+    }
+  }
+  return total;
+}
+
+/**
+ * RESERVA ATÓMICA del presupuesto diario global (por red).
+ *
+ * ⚠️ POR QUÉ NO "CONTAR Y DESPUÉS ENTREGAR": dos requests que llegan juntas
+ * leerían el mismo total y ambas pasarían el control → doble gasto (es LA misma
+ * lección de A10/A11). Acá "reservar" es crear la fila `pending` de GasDrip:
+ *       1) se crea la fila (ya suma al total de 24h),
+ *       2) se vuelve a sumar (confirmGlobalReservation),
+ *       3) si el total supera el presupuesto, se BORRA la fila y se rechaza.
+ * Como Mongo aplica las escrituras en orden, ante N requests concurrentes la
+ * última en confirmar detecta el exceso y se borra: nunca se entrega más del
+ * presupuesto (salvo, como máximo, el drip que estaba reservando al cortar).
+ *
+ * La fila se crea como `globalReservation` (sin dueño todavía): el modelo lo
+ * permite a propósito para que exista antes de saber a quién va el gas. Si el
+ * cupo se gana, el caller la COMPLETA con user|agentId (nunca crea otra).
+ *
+ * @returns {Promise<{ok:boolean, row?:object|null, spentWei?:bigint, budgetWei?:bigint, excess?:boolean}>}
+ */
+async function reserveGlobalBudget({ budgetWei, amountWei, chainId }) {
+  if (budgetWei <= 0n) {
+    // Tope desactivado para esta red (0 o sin definir). No reservamos nada.
+    return { ok: true, row: null, spentWei: 0n, budgetWei: 0n };
+  }
+
+    try {
+    const row = await GasDrip.create({
+      globalReservation: true,
+      chainId,
+      // La reserva se crea ANTES de saber a quién va el gas; `walletAddress` es
+      // required, así que va un placeholder y el caller lo reemplaza al
+      // completar la fila. Una reserva huérfana (bug) se detecta por
+      // `globalReservation:true` y se limpia con dropGlobalReservation().
+      walletAddress: "0x0000000000000000000000000000000000000000",
+      amountWei: amountWei.toString(),
+      amountBnb: Number(ethers.formatEther(amountWei)),
+      status: "pending",
+      reason: "other",
+    });
+    return { ok: true, row, budgetWei };
+  } catch (error) {
+    // Si el modelo no acepta una fila sin dueño, caemos a un conteo no atómico:
+    // preferimos SEGUIR con el tope (con una ventana chica) antes que romper el
+    // drip por completo.
+    console.warn("[GasDrip] Reserva atómica no disponible:", error.message);
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const spent = await sumSpent24h(chainId, since);
+    if (spent + amountWei > budgetWei) {
+      return { ok: false, excess: true, spentWei: spent, budgetWei };
+    }
+    return { ok: true, row: null, spentWei: spent, budgetWei };
+  }
+}
+
+/**
+ * Verifica (después de crear la fila de reserva) si el presupuesto se excedió.
+ * Si sí, borra la fila y devuelve `excess`. Si no, devuelve la fila lista para
+ * completarse con los datos reales del drip.
+ */
+async function confirmGlobalReservation({ row, budgetWei, chainId }) {
+  if (!row || budgetWei <= 0n) return { ok: true, spentWei: 0n };
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const spent = await sumSpent24h(chainId, since);
+  if (spent > budgetWei) {
+    await GasDrip.deleteOne({ _id: row._id }).catch(() => {});
+    return { ok: false, excess: true, spentWei: spent, budgetWei };
+  }
+  return { ok: true, spentWei: spent };
+}
+
 /**
  * ACCIÓN: ENTREGAR EL DRIP DE GAS.
  *
@@ -219,20 +474,97 @@ export async function dripGas({
     return { success: false, error: error.message, configError: true };
   }
   const dripAmount = params.amount;
-
-  // 4) Registrar el intento (pending) para auditoría.
   const amountWei = ethers.parseEther(String(dripAmount));
-  const dripRow = await GasDrip.create({
-    user: userId,
-    walletAddress: walletAddress.toLowerCase(),
-    amountBnb: Number(dripAmount),
-    amountWei: amountWei.toString(),
-    reason,
-    refId,
-    balanceBeforeWei:
-      check.balanceNative !== undefined ? String(check.balanceNative) : "0",
-    status: "pending",
+
+  // 3b) FAIL-CLOSED (A8): ¿la wallet admin cubre este drip sin bajar del
+  //     colchón? Si no → error claro ANTES de firmar.
+  const adminCheck = await checkAdminCanPay(config.chainId, dripAmount);
+  if (!adminCheck.ok) {
+    return {
+      success: false,
+      error: adminCheck.message,
+      adminInsufficient: true,
+      adminBalance: adminCheck.balanceNative,
+      adminNeeded: adminCheck.neededNative,
+    };
+  }
+
+  // 3c) TOPE GLOBAL (A8): reserva atómica del presupuesto diario por red. La
+  //     fila `pending` se crea ANTES de firmar; si excede el presupuesto, se
+  //     borra y se corta.
+  const guard = getAdminGuardParams(getChainConfig(config.chainId));
+  const budgetWei = ethers.parseEther(String(guard.dailyBudgetNative || 0));
+  const reserve = await reserveGlobalBudget({
+    budgetWei,
+    amountWei,
+    chainId: config.chainId,
   });
+  let confirm = { ok: true };
+  if (reserve.ok) {
+    confirm = await confirmGlobalReservation({
+      row: reserve.row,
+      budgetWei,
+      chainId: config.chainId,
+    });
+  }
+  if (!reserve.ok || !confirm.ok) {
+    return {
+      success: false,
+      error:
+        "Se alcanzó el límite diario de gas de la plataforma. Probá más tarde.",
+      globalLimited: true,
+      spentNative: Number(ethers.formatEther((confirm.spentWei ?? reserve.spentWei) || 0n)),
+      budgetNative: Number(guard.dailyBudgetNative || 0),
+    };
+  }
+
+  // 4) Registrar el intento. Si reservamos cupo global, COMPLETAMOS esa fila
+  //    (nunca creamos una segunda: el cupo ya está contado en ella). Si no hay
+  //    tope, creamos la fila normal (igual sirve de auditoría + rate-limit).
+  let dripRow;
+  try {
+    if (reserve.row) {
+      dripRow = await GasDrip.findByIdAndUpdate(
+        reserve.row._id,
+        {
+          $set: {
+            user: userId,
+            walletAddress: walletAddress.toLowerCase(),
+            amountBnb: Number(dripAmount),
+            amountWei: amountWei.toString(),
+            reason,
+            refId,
+            balanceBeforeWei:
+              check.balanceNative !== undefined ? String(check.balanceNative) : "0",
+            status: "pending",
+            globalReservation: false,
+          },
+        },
+        { new: true },
+      );
+    } else {
+      dripRow = await GasDrip.create({
+        user: userId,
+        walletAddress: walletAddress.toLowerCase(),
+        amountBnb: Number(dripAmount),
+        amountWei: amountWei.toString(),
+        reason,
+        refId,
+        chainId: config.chainId,
+        balanceBeforeWei:
+          check.balanceNative !== undefined ? String(check.balanceNative) : "0",
+        status: "pending",
+      });
+    }
+  } catch (error) {
+    // No pudimos completar la fila: liberamos el cupo reservado (si había) y
+    // abortamos sin firmar (fail-closed).
+    if (reserve.row) {
+      await GasDrip.deleteOne({ _id: reserve.row._id }).catch(() => {});
+    }
+    console.error("[GasDrip] No se pudo registrar el drip:", error.message);
+    return { success: false, error: "No pudimos registrar el gas. Intentá de nuevo." };
+  }
 
   try {
     console.log(
@@ -468,20 +800,93 @@ export async function dripGasForAgent({
     console.error("[GasDrip/Agent] Config inválida:", error.message);
     return { success: false, error: error.message, configError: true };
   }
-  const dripAmount = params.amount;
+    const dripAmount = params.amount;
   const amountWei = ethers.parseEther(String(dripAmount));
 
-  // 4) Registrar intento (pending) para auditoría.
-  const row = await GasDrip.create({
-    agentId,
-    walletAddress: walletAddress.toLowerCase(),
-    amountBnb: Number(dripAmount),
-    amountWei: amountWei.toString(),
-    reason,
-    refId: refId || undefined,
-    balanceBeforeWei: String(await adminWallet.provider.getBalance(walletAddress).catch(() => "0")),
-    status: "pending",
+  // 3b) FAIL-CLOSED (A8): misma wallet admin que los usuarios → mismas guardas.
+  const adminCheck = await checkAdminCanPay(config.chainId, dripAmount);
+  if (!adminCheck.ok) {
+    return {
+      success: false,
+      error: adminCheck.message,
+      adminInsufficient: true,
+      adminBalance: adminCheck.balanceNative,
+      adminNeeded: adminCheck.neededNative,
+    };
+  }
+
+  // 3c) TOPE GLOBAL (A8): compartido con dripGas (misma wallet admin).
+  const guard = getAdminGuardParams(getChainConfig(config.chainId));
+  const budgetWei = ethers.parseEther(String(guard.dailyBudgetNative || 0));
+  const reserve = await reserveGlobalBudget({
+    budgetWei,
+    amountWei,
+    chainId: config.chainId,
   });
+  let confirm = { ok: true };
+  if (reserve.ok) {
+    confirm = await confirmGlobalReservation({
+      row: reserve.row,
+      budgetWei,
+      chainId: config.chainId,
+    });
+  }
+  if (!reserve.ok || !confirm.ok) {
+    return {
+      success: false,
+      error:
+        "Se alcanzó el límite diario de gas de la plataforma. Probá más tarde.",
+      globalLimited: true,
+      spentNative: Number(ethers.formatEther((confirm.spentWei ?? reserve.spentWei) || 0n)),
+      budgetNative: Number(guard.dailyBudgetNative || 0),
+    };
+  }
+
+  // 4) Registrar intento. Si reservamos cupo global, COMPLETAMOS esa fila.
+  let row;
+  try {
+    if (reserve.row) {
+      row = await GasDrip.findByIdAndUpdate(
+        reserve.row._id,
+        {
+          $set: {
+            agentId,
+            walletAddress: walletAddress.toLowerCase(),
+            amountBnb: Number(dripAmount),
+            amountWei: amountWei.toString(),
+            reason,
+            refId: refId || undefined,
+            balanceBeforeWei: String(
+              await adminWallet.provider.getBalance(walletAddress).catch(() => "0"),
+            ),
+            status: "pending",
+            globalReservation: false,
+          },
+        },
+        { new: true },
+      );
+    } else {
+      row = await GasDrip.create({
+        agentId,
+        walletAddress: walletAddress.toLowerCase(),
+        amountBnb: Number(dripAmount),
+        amountWei: amountWei.toString(),
+        reason,
+        refId: refId || undefined,
+        chainId: config.chainId,
+        balanceBeforeWei: String(
+          await adminWallet.provider.getBalance(walletAddress).catch(() => "0"),
+        ),
+        status: "pending",
+      });
+    }
+  } catch (error) {
+    if (reserve.row) {
+      await GasDrip.deleteOne({ _id: reserve.row._id }).catch(() => {});
+    }
+    console.error("[GasDrip/Agent] No se pudo registrar el drip:", error.message);
+    return { success: false, error: "No pudimos registrar el gas. Intentá de nuevo." };
+  }
 
   // 5) Transferir gas nativo.
   try {

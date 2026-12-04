@@ -168,7 +168,7 @@ administración de fondos (multisig).
 | A5 | Posible toma de cuentas (email del body) | `authRoutes.js`, `attachUser.js` | ✅ **cerrado** (`d372d04`): la identidad sale **solo del JWT**; no se adoptan cuentas con otro `supabaseId` (409 en `sync-user`, 403 `IDENTITY_MISMATCH` en `attachUser`) |
 | A6 | `PATCH /api/order/:orderId` no rechaza terceros | `orderController.js` (`updateOrder`) | ✅ **cerrado** (`d372d04`): **403** si no es comprador/vendedor/admin (mensaje genérico) |
 | A7 | Cancelar orden cripto no consulta la cadena | `orderCryptoController.js` (`cancelOrder` / `rollbackCryptoOrder`) | ✅ **cerrado (B3, 2026-12-02)**: antes de cancelar o borrar se lee `getEscrow` on-chain. RPC caído → 502 `CHAIN_UNREACHABLE`; escrow fondeado → NO se borra/cancela como impago: se reconcilia a `paid`/`group_funded` y se registra `releaseRequest` para reembolso del admin (cancel-escrow). Solo sin depósito (o ya liberado) se borra/cancela. |
-| A8 | Billetera de gas drenable | `gasDripService.js`, `gasRoutes.js` | ❌ abierto |
+| A8 | Billetera de gas drenable | `gasDripService.js`, `gasRoutes.js` | ✅ **cerrado (B5, 2026-12-02)**: tope GLOBAL por red (`GAS_DRIP_DAILY_BUDGET_<RED>_NATIVE`) con **reserva atómica** en `GasDrip` (fila `pending`/`globalReservation` creada antes de firmar), compartido entre `dripGas` y `dripGasForAgent`; **fail-closed** (`GAS_DRIP_ADMIN_MIN_BALANCE_<RED>_NATIVE`) si la wallet admin no cubre drip+colchón (no se firma nada). Ver §7. |
 | A9 | Una sola clave controla todo (sin multisig) | varios | ⚠️ **parcial** (contratos con admin en 2 pasos) |
 | A10 | Retiro de referidos con condición de carrera | `referralService.js` | ❌ abierto |
 | A11 | Doble gasto de recompensas | `orderController.js` | ✅ **cerrado** (mecanismo B0 + cuadre B4) |
@@ -326,9 +326,31 @@ Todos backend, sin contratos. En este orden (de mayor a menor gravedad):
    El group buy queda fuera (no usa recompensas a propósito). **Alcance limitado:** con
    `REWARDS_CHECKOUT_ENABLED=false` (default) el camino no se ejecuta; queda correcto para cuando
    se habilite el gasto de recompensas.
-5. **B5 · A8** — tope GLOBAL de gas drip (`GAS_DRIP_MAX_PER_DAY_GLOBAL` en `gasDripService`) +
-   fail-closed: si la wallet admin está por debajo de un umbral, `/api/gas/ensure` responde 503
-   con un mensaje claro en vez de firmar una tx que va a fallar.
+5. **✅ B5 · A8 (CERRADO 2026-12-02)** — tope GLOBAL de gas drip + fail-closed.
+   `gasDripService.js` ahora aplica, POR RED, un **presupuesto diario en moneda
+   nativa** (`GAS_DRIP_DAILY_BUDGET_<RED>_NATIVE`, ej.
+   `GAS_DRIP_DAILY_BUDGET_BASE_SEPOLIA_NATIVE`; 0/sin definir → tope desactivado) y un
+   **colchón de seguridad de la wallet admin** (`GAS_DRIP_ADMIN_MIN_BALANCE_<RED>_NATIVE`).
+   Antes de firmar: (1) `checkAdminCanPay` lee el balance del admin y, si no cubre
+   `drip + colchón` (o si el RPC no responde), **fail-closed**: no se envía ninguna tx y se
+   devuelve un mensaje claro (503 `adminInsufficient`); (2) `reserveGlobalBudget` crea una
+   fila `pending`/`globalReservation` en `GasDrip`, vuelve a sumar los wei de las últimas 24h
+   y, si supera el presupuesto, **borra la fila y corta** — evita el "contar y después entregar"
+   (la misma carrera de A10/A11). Se aplica IGUAL a `dripGas` y `dripGasForAgent`: comparten la
+   MISMA wallet admin, así que proteger solo a uno dejaría el agujero abierto por el otro.
+   `GasDrip` suma `chainId` + `globalReservation` (el hook user-XOR-agentId permite la fila de
+   reserva sin dueño). `gasRoutes` mapea los nuevos errores a 503 y avisa al admin por Telegram
+   (`gas_drip_rate_limited`). **Probado contra la DB real**: fail-closed, tope global y concurrencia
+   (10 requests en paralelo → nunca más drips que el presupuesto; sin filas huérfanas).
+   ⚠️ **Alcance**: la reserva se confirma releyendo el total (no una transacción de Mongo): ante
+   un exceso muy ajustado puede entregarse como máximo UN drip de más antes de cortar. Es
+   suficiente como cota de gasto; no es contabilidad exacta.
+6. **A9-nonce (hallazgo nuevo 2026-12-02)** — `WALLET_PK` no gestiona nonces: dos
+   `sendTransaction` concurrentes (dos drips a la vez, o drip + liberación) chocan con
+   `nonce too low`/`already used` y una falla. No es un problema de seguridad (falla cerrado:
+   el drip queda `failed` y NO consume presupuesto), pero SÍ de disponibilidad. Arreglo:
+   serializar las txs del admin con una cola/mutex en memoria (o nonce manager de ethers).
+   Entra junto con A9 (multisig) de cara a mainnet.
 6. **B6 · A14** (si queda tiempo) — exigir que el comprador tenga un umbral mínimo de
    antigüedad/actividad o cap de órdenes abiertas por cuenta antes de congelar colateral ajeno.
 7. **B7 · A10 (claim manual reconciliable)** — endpoint de ADMIN para liquidar un retiro de

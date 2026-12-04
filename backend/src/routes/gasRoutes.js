@@ -23,6 +23,7 @@ import verifyAuth from "../middleware/verifyAuth.js";
 import attachUser from "../middleware/attachUser.js";
 import { dripGas, needsGas } from "../services/gasDripService.js";
 import { getChainConfig, SUPPORTED_CHAIN_IDS } from "../config/chains.js";
+import { notifyAdmin } from "../services/telegramService.js";
 
 const router = express.Router();
 
@@ -118,16 +119,47 @@ router.post("/ensure", verifyAuth, attachUser, async (req, res) => {
     });
 
     if (!drip.success) {
-      // Caso típico: el usuario superó el límite diario de drips (anti-abuso).
-      // También puede ser `configError`: la red es mainnet y no tiene montos de
-      // gas drip configurados (no es culpa del user).
-      return res.status(drip.rateLimited ? 429 : drip.configError ? 503 : 502).json({
+      // Casos posibles:
+      //  - rateLimited: el usuario/agente superó su límite diario (anti-abuso) → 429.
+      //  - configError: la red es mainnet y no tiene montos de gas drip → 503.
+      //  - adminInsufficient: FAIL-CLOSED (A8). La wallet admin (la misma que firma
+      //    el escrow) no cubre el drip + colchón. NO se firmó nada → 503 con
+      //    mensaje claro. Avisamos al admin por Telegram (best-effort) porque es
+      //    una situación que requiere acción humana (fondear la wallet).
+      //  - globalLimited: se alcanzó el tope GLOBAL del día (A8) → 503.
+      //  - otro → 502.
+      if (drip.adminInsufficient) {
+        notifyAdmin("gas_drip_rate_limited", {
+          header: "⛽ <b>Gas de plataforma agotado (fail-closed)</b>",
+          lines: [
+            `Wallet admin por debajo del colchón — no se firmó ningún drip.`,
+            `Red: ${check.nativeSymbol || chainId}`,
+            `Balance admin: ${drip.adminBalance} · se necesitaba ~${drip.adminNeeded}`,
+          ],
+        }).catch(() => {});
+      } else if (drip.globalLimited) {
+        notifyAdmin("gas_drip_rate_limited", {
+          header: "⛽ <b>Tope diario GLOBAL de gas alcanzado</b>",
+          lines: [
+            `Red ${check.nativeSymbol || chainId}: gastado ${drip.spentNative} de ${drip.budgetNative}`,
+          ],
+        }).catch(() => {});
+      }
+
+      const status = drip.rateLimited
+        ? 429
+        : drip.configError || drip.adminInsufficient || drip.globalLimited
+          ? 503
+          : 502;
+      return res.status(status).json({
         success: false,
         message:
           drip.error ||
           "No pudimos entregar el gas para esta operación. Intentá más tarde.",
         rateLimited: Boolean(drip.rateLimited),
         configError: Boolean(drip.configError),
+        adminInsufficient: Boolean(drip.adminInsufficient),
+        globalLimited: Boolean(drip.globalLimited),
         recentCount: drip.recentCount,
       });
     }

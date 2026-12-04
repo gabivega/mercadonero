@@ -36,7 +36,7 @@ const gasDripSchema = new Schema(
       index: true,
       sparse: true,
     },
-    // Wallet que recibió los BNB (la embedded del comprador).
+        // Wallet que recibió los BNB (la embedded del comprador).
     walletAddress: {
       type: String,
       lowercase: true,
@@ -44,6 +44,16 @@ const gasDripSchema = new Schema(
       required: true,
       index: true,
     },
+    // ── RED (A8, tope global por red) ─────────────────────────────────────
+    // El tope global es un PRESUPUESTO EN MONEDA NATIVA por red: no tiene
+    // sentido sumar wei de Base con wei de Polygon en un mismo contador. Se
+    // persiste el chainId para poder agregar por red en la ventana de 24h.
+    chainId: { type: Number, index: true },
+    // ── RESERVA GLOBAL (A8, anti-carrera) ─────────────────────────────────
+    // true mientras la fila es sólo la "reserva" del cupo diario global, antes
+    // de que el servicio sepa/clave user|agentId. Evita "contar y después
+    // entregar" (dos requests verían el mismo total y ambas pasarían).
+    globalReservation: { type: Boolean, default: false, index: true },
     // Monto de BNB entregado (en formato decimal legible, ej: 0.001).
     amountBnb: { type: Number, required: true },
     // Monto en wei como string (para precisión exacta).
@@ -80,11 +90,15 @@ gasDripSchema.index({ user: 1, createdAt: -1 });
 gasDripSchema.index({ agentId: 1, createdAt: -1 });
 gasDripSchema.index({ walletAddress: 1, createdAt: -1 });
 
-// Exigir EXACTAMENTE uno de `user` / `agentId`. Una fila sin dueño quedaría
-// huérfana (no se podría rate-limitar ni auditar), y con ambos sería ambigua.
+// Exigir EXACTAMENTE uno de `user` / `agentId` (una fila sin dueño quedaría
+// huérfana) — SALVO una RESERVA GLOBAL: en ese momento el servicio todavía no
+// sabe a quién se le entregará el gas, pero necesita crear la fila para que la
+// suma de 24h la cuente y el cupo diario sea atómico. La reserva se completa con
+// user|agentId (o se borra si pierde el cupo) en el mismo flujo del servicio.
 // ⚠️ Mongoose 9: los hooks `pre` son SÍNCRONOS (sin callback `next`). Para
 // abortar, se lanza una excepción que Mongoose envuelve como ValidationError.
 gasDripSchema.pre("validate", function () {
+  if (this.globalReservation === true) return; // reserva de cupo, sin dueño aún
   const hasUser = Boolean(this.user);
   const hasAgent = Boolean(this.agentId);
   if (hasUser === hasAgent) {
