@@ -21,7 +21,7 @@ limpio, `vite build` limpio y deployado al server (`69847bb → d372d04`).
 
 > ⚠️ **Algunos de estos hallazgos ya estaban cerrados en commits anteriores** (`a7a1619`,
 > `544e2ce`, `9ab7a8d`) pero este archivo **no los había reflejado**: seguía marcándolos como
-> abiertos. La tabla de abajo se corrigió **leyendo el código real**, no de memoria. Si algo no
+> abiertos. La tabla de abajo se corrigió **leye0.3202.30.30.ndo el código real**, no de memoria. Si algo no
 > coincide, **gana el código** — verificar antes de "reabrir" un hallazgo.
 
 ---
@@ -32,7 +32,7 @@ limpio, `vite build` limpio y deployado al server (`69847bb → d372d04`).
 |---|---|---|---|
 | Críticos (C1–C9 + C1b) | 10 | 7 (C2, C3, C4, C5, C6, C7, C8) | 3 (C1 parcial, C1b, C9) |
 | Altos (A1–A17) | 17 | 6 (A1, A2, A3, A4, A5, A6) | 11 (A9 parcial) |
-| Medios (M1–M27) | 27 | 5 (M1, M5, M10, M12 + hardening de dirección) | 22 |
+| Medios (M1–M27) | 27 | 8 (M1, M5, M10, M12, M13, M14 + hardening de dirección) | 19 |
 
 **Conclusión que sigue vigente:** el sistema **no está listo para mainnet**. Los contratos
 son seguros a nivel contrato (v3) y la superficie de backend más barata ya se cerró, pero
@@ -192,7 +192,7 @@ administración de fondos (multisig).
 | M10 | `sendEmail.js` no escapa HTML | ✅ **cerrado** (`d372d04`): helper `esc()` + `buildProductsUl()` en **todas** las interpolaciones de datos de usuario (productos, titular, alias, CBU, proveedor, tracking, dirección, motivo, mensaje de contacto, txHash, pickup) |
 | M11 | `X-Forwarded-For` controlable en el contacto | ❌ abierto |
 | M12 | Comprobante de pago como URL sin validar | ✅ **cerrado** (`d372d04`): sólo `https?://` y ≤2000 chars |
-| M13–M19 | Atomicidad de `adminCompleteOrder`, RPC caído = "liberado", floats, confirmaciones, wallet sin prueba de posesión, Zipnova fallback, sin `helmet`/CSP/rate limit | ❌ abiertos |
+| M13–M19 | Atomicidad de `adminCompleteOrder` (✅ M13 cerrado B1), RPC caído = "liberado" (✅ M14 cerrado B2), floats, confirmaciones, wallet sin prueba de posesión, Zipnova fallback, sin `helmet`/CSP/rate limit (M15–M19 ❌ abiertos) | ⚠️ parcial |
 | M20–M25 | Frontend: decimales por defecto, contrato/token sin lista fija, `/auth-test`, Cloudinary sin SRI, preset sin firma, texto del modal | ❌ abiertos |
 | M26–M27 | `node_modules` versionado; `AGENTS.md` publica IP/SSH root | ❌ abiertos |
 
@@ -268,8 +268,8 @@ C5, C6, C7, C8, A1, A2, A3, A4, A5, A6, C3 (backend), C4 (backend), M10, M12.
 | **A14** bloquear colateral ajeno a costo cero | ❌ abierto | ⚠️ **Real, pero NO a costo cero**: cada orden creada bloquea el saldo del VENDEDOR por 15 min (transferencia). 1.000 órdenes ≈ 1.000 × 15 min de colateral congelado. Es DoS económico y deja rastro (ordens en Mongo + tx on-chain). **Sí entra al pre-lanzamiento.** |
 | **A7** cancelar/rollback cripto sin consultar la cadena | ❌ abierto | ⚠️ **Confirmado y es más grave de lo que sugiere el texto**: `rollbackCryptoOrder` hace `findByIdAndDelete` de la orden **sin consultar la cadena**. Si el fondeo se minó pero no llegó a confirmarse, el escrow queda huérfano on-chain y la orden desaparece de la DB: **nadie sabe que hay plata atrapada**. |
 | **A8** gas drip drenable | ❌ abierto | ⚠️ El texto del plan propone "mover el rate limit al backend", pero **el riesgo principal es otro**: no hay **tope GLOBAL** de la wallet admin (`WALLET_PK`). Si se agota el gas, se caen los fondos de los compradores que dependen del drip. Sumado a A7 → escrow fondeado sin poder liberarse. |
-| **M13** atomicidad de `adminCompleteOrder` | ❌ abierto | ❌ **Confirmado**. Es la operación que mueve TODO (escrow/colateral + cashback + referidos + stock + recompensas) y no tiene lock ni claim atómico de estado. Dos requests simultáneos = doble cashback / doble crédito. **Máxima prioridad del pre-lanzamiento.** |
-| **M14** RPC caído = "liberado" | ❌ abierto | ❌ **Confirmado**. En `adminCompleteOrder` (rama transferencia) si `getOrderLock` falla se asume `alreadyReleased` y **la orden se cierra en la DB sin liberar el colateral del vendedor**. Hay que fallar CERRADO. |
+| **M13** atomicidad de `adminCompleteOrder` | ❌ abierto | ✅ **CERRADO (B1, 2026-12-02)**: claim atómico `reception_confirmed → completing` antes de mover nada; segunda request concurrente → 409 `COMPLETION_IN_PROGRESS`; rollback del claim si falla antes de tocar on-chain. Ver §8 Sesión B. |
+| **M14** RPC caído = "liberado" | ❌ abierto | ✅ **CERRADO (B2, 2026-12-02)**: en `adminCompleteOrder` (rama transferencia), `adminReleaseGuarantee`, `adminResolvePaymentDispute` y el helper de cancelación, `getOrderLock` con `success:false` ya NO se interpreta como "liberado". Ahora se **falla cerrado**: 502 `CHAIN_UNREACHABLE` y la orden/disputa NO se cierra ni libera. Solo `lockUsd === 0` (leído on-chain) cuenta como "ya liberado". |
 
 **Re-ordenamiento de prioridades que esto implica:**
 
@@ -292,15 +292,25 @@ C5, C6, C7, C8, A1, A2, A3, A4, A5, A6, C3 (backend), C4 (backend), M10, M12.
 - Página `/agentic-commerce` publicada (`b9b00ee`).
 - `.gitignore` en la raíz (`661da5f`).
 
-### Sesión B — los 5 fixes de dinero (siguiente)
+### Sesión B — los fixes de dinero (en curso)
 Todos backend, sin contratos. En este orden (de mayor a menor gravedad):
 
-1. **B1 · M13** — `adminCompleteOrder` idempotente y atómico. Tool: claim atómico del estado
-   (`findOneAndUpdate({_id, status:"reception_confirmed"}, {$set:{status:"completing"}})`) antes
-   de mover nada. Si el claim no gana, 409. Así dos clicks no duplican cashback/referidos.
-2. **B2 · M14** — RPC caído ≠ liberado. En `adminCompleteOrder` y en `adminReleaseGuarantee`:
-   si `getOrderLock` devuelve `success:false`, **no cerrar la orden**; responder 502 con
-   `code: "CHAIN_UNREACHABLE"` para que el admin reintente.
+1. **✅ B1 · M13 (CERRADO 2026-12-02)** — `adminCompleteOrder` idempotente y atómico.
+   Se agregó el estado transitorio `completing` al enum de `Order.status`/`statusHistory`.
+   Antes de mover cualquier fondo/recompensa se hace un **claim atómico** con
+   `findOneAndUpdate({_id, status:"reception_confirmed"}, {$set:{status:"completing"}}, {new:true})`:
+   ante dos requests concurrentes solo UNA gana y la otra recibe **409 `COMPLETION_IN_PROGRESS`**,
+   así no se duplica cashback/referidos/stock. Si el cierre falla ANTES de mover dinero on-chain
+   (settle/escrow sin fondear, vendedor sin wallet, montos inválidos), se **revierte el claim** a
+   `reception_confirmed` para poder reintentar. Si el fallo ocurre después de mover on-chain, el
+   estado `completing` queda para revisión manual (las acreditaciones ya son idempotentes por orden).
+   Todo el cuerpo del handler ahora opera sobre el doc fresco devuelto por el claim.
+2. **✅ B2 · M14 (CERRADO 2026-12-02)** — RPC caído ≠ liberado. En `adminCompleteOrder`
+   (rama transferencia), `adminReleaseGuarantee`, `adminResolvePaymentDispute` y el helper
+   `releaseCollateralOnCancelIdempotent`: si `getOrderLock` devuelve `success:false`, **no se
+   cierra ni libera nada**; se responde **502 `CHAIN_UNREACHABLE`** para reintentar. La orden
+   solo se considera "ya liberada" cuando se **leyó on-chain** y `lockUsd === 0`. Antes el
+   patrón `!lockState.success || …` cerraba la orden en la DB dejando el colateral congelado.
 3. **B3 · A7** — `rollbackCryptoOrder` y `cancelCryptoOrder` deben consultar la cadena ANTES de
    borrar/cancelar: si hay depósito on-chain (aunque no figure `funded`), **no borrar**; marcar
    `payment.status = "detected_pending_confirmation"` y avisar al admin.

@@ -462,11 +462,14 @@ const handleOpenModal = (order) => {
                 pending_payment: 'Pago Pendiente',
                 verifying_payment: 'Verificando',
                                 paid: 'Pagado',
-                shipped: 'En camino',
-                reception_confirmed: 'Recibido',
-                completed: 'Completado',
-                cancelled: 'Cancelado',
-                expired: 'Expirado',
+                                shipped: 'En camino',
+                                reception_confirmed: 'Recibido',
+                                // Estado transitorio del cierre atómico (M13). Si el admin
+                                // refresca justo mientras se está liberando, ve este label.
+                                completing: 'Cerrando...',
+                                completed: 'Completado',
+                                cancelled: 'Cancelado',
+                                expired: 'Expirado',
               };
               const buyerName =
                 order.buyer?.firstName || order.buyer?.username || order.buyer?.email || 'Comprador';

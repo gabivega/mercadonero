@@ -1690,14 +1690,24 @@ const releaseCollateralOnCancelIdempotent = async (order, sellerAddress) => {
   const chainId = order.collateralChainId || DEFAULT_CHAIN_ID;
   // Lectura del estado real del lock en el contrato.
   const lockState = await getOrderLock(order._id.toString(), chainId);
-  const alreadyReleased =
-    !lockState.success || (lockState.success && lockState.lockUsd === 0);
+  // ⛔ M14 (B2): si el RPC falla NO asumimos "ya liberado". Devolvemos error
+  // para que el caller NO cierre la orden sin liberar el colateral.
+  if (!lockState.success) {
+    console.error(
+      `[Cancel Idempotent] No se pudo leer el lock de la orden ${order._id} (RPC caído):`,
+      lockState.error,
+    );
+    return {
+      success: false,
+      chainUnreachable: true,
+      error: `No se pudo verificar el colateral on-chain: ${lockState.error || "RPC no disponible"}`,
+    };
+  }
+  const alreadyReleased = lockState.lockUsd === 0;
 
   if (alreadyReleased) {
     console.log(
-      `[Cancel Idempotent] Orden ${order._id} ya figura liberada on-chain (lock ${
-        lockState.success ? `= ${lockState.lockUsd}` : "ilegible: " + (lockState.error || "s/n")
-      } USDT). No se reenvía tx on-chain; solo se reconcilia la DB.`,
+      `[Cancel Idempotent] Orden ${order._id} ya figura liberada on-chain (lock = ${lockState.lockUsd} USDT). No se reenvía tx on-chain; solo se reconcilia la DB.`,
     );
     return { success: true, skipped: true, txHash: order.releaseTxHash || "" };
   }
@@ -3041,6 +3051,37 @@ const requestAdminRelease = async (req, res) => {
  * anterior) una sola vez, al completar.
  */
 const adminCompleteOrder = async (req, res) => {
+  // ── CLAIM ATÓMICO DEL CIERRE (M13: anti doble-click / doble acreditación) ──
+  // `claimed` = ganamos el candado y somos los únicos ejecutando el cierre.
+  // `finished` = el cierre persistió 'completed' (éxito). Mientras exista el
+  // claim y no hayamos terminado, si salimos por error ANTES de mover dinero
+  // on-chain, revertimos el claim a 'reception_confirmed' para poder reintentar.
+  let claimed = false;
+  let finished = false;
+  let claimedOrderId = null;
+
+  // Revierte el claim (completing → reception_confirmed) SOLO si seguimos
+  // dueños del candado y no terminamos. Se usa en las salidas de error que
+  // ocurren ANTES de mover fondos on-chain / acreditar dinero, para no dejar
+  // la orden trabada en 'completing'.
+  const releaseCompletionClaim = async () => {
+    if (!claimed || finished || !claimedOrderId) return;
+    try {
+      await Order.updateOne(
+        { _id: claimedOrderId, status: "completing" },
+        { $set: { status: "reception_confirmed" } },
+      );
+      console.warn(
+        `[AdminComplete] Claim de cierre revertido en la orden ${claimedOrderId} (no se movió dinero).`,
+      );
+    } catch (revertErr) {
+      console.error(
+        `[AdminComplete] No se pudo revertir el claim de la orden ${claimedOrderId}. Requiere intervención manual:`,
+        revertErr.message,
+      );
+    }
+  };
+
   try {
     const { orderId } = req.params;
     const { note, force } = req.body;
@@ -3052,6 +3093,16 @@ const adminCompleteOrder = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "La orden ya está completada.",
+      });
+    }
+    // Si otra request ya está cerrando esta orden (claim en curso), la
+    // rechazamos de entrada con 409: evita el doble procesamiento.
+    if (order.status === "completing") {
+      return res.status(409).json({
+        success: false,
+        code: "COMPLETION_IN_PROGRESS",
+        message:
+          "El cierre de esta orden ya está en proceso. Esperá unos segundos y refrescá; no hace falta volver a intentar.",
       });
     }
     if (order.status !== "reception_confirmed") {
@@ -3099,29 +3150,57 @@ const adminCompleteOrder = async (req, res) => {
       });
     }
 
-    const seller = await User.findById(order.seller);
-    const isCrypto = order.payment?.method === "crypto";
+    // ── CLAIM ATÓMICO ──
+    // Todas las validaciones de arriba se hicieron sobre el doc leído, pero la
+    // decisión de ejecutar el cierre la toma ESTE findOneAndUpdate condicional:
+    // solo gana quien encuentra la orden todavía en 'reception_confirmed' y la
+    // pasa a 'completing'. Ante dos requests concurrentes, exactamente una gana
+    // (la otra recibe null → 409) y así se evita la doble acreditación de
+    // cashback/referidos y el doble descuento de stock (M13).
+    const claimedDoc = await Order.findOneAndUpdate(
+      { _id: orderId, status: "reception_confirmed" },
+      { $set: { status: "completing" } },
+      { new: true },
+    );
+    if (!claimedDoc) {
+      // Otra request ganó el claim (o la orden cambió de estado en el medio).
+      return res.status(409).json({
+        success: false,
+        code: "COMPLETION_IN_PROGRESS",
+        message:
+          "No se pudo tomar el cierre de esta orden: puede haber otro cierre en curso o la orden cambió de estado. Refrescá y verificá.",
+      });
+    }
+    claimed = true;
+    claimedOrderId = orderId;
+    // A partir de acá trabajamos con el doc FRESCO devuelto por el claim (así
+    // reflejamos cualquier cambio que haya ocurrido entre la lectura y el claim).
+    const workingOrder = claimedDoc;
+
+    const seller = await User.findById(workingOrder.seller);
+    const isCrypto = workingOrder.payment?.method === "crypto";
 
     // ── Liberación on-chain según el método de pago ──
     let txHash = "";
     if (isCrypto) {
-      if (order.payment?.groupBuy === true) {
+      if (workingOrder.payment?.groupBuy === true) {
       // Compra grupal (escrow individual NeroEscrow, precio escalonado).
       // Cerramos la orden on-chain repartiendo lo fondeado: vendedor (neto),
       // fee y el REINTEGRO escalonado al comprador (locked - final*units).
-      if (order.payment?.status !== "funded") {
+      if (workingOrder.payment?.status !== "funded") {
         // Ya liberada/reembolsada (p.ej. grupo de 1 comprador) → solo DB.
-        txHash = order.payment?.releaseTxHash || "";
-        order.payment.status = "released";
-        order.payment.releasedAt = order.payment.releasedAt || now;
+        txHash = workingOrder.payment?.releaseTxHash || "";
+        workingOrder.payment.status = "released";
+        workingOrder.payment.releasedAt = workingOrder.payment.releasedAt || now;
       } else {
-        const amountEscrow = Number(order.payment?.amountUsdRetained || 0);
-        const refundAmount = Number(order.groupBuy?.refundUsd || 0);
-        const feeAmount = Number(order.financials?.platformFeeUsd || 0);
+        const amountEscrow = Number(workingOrder.payment?.amountUsdRetained || 0);
+        const refundAmount = Number(workingOrder.groupBuy?.refundUsd || 0);
+        const feeAmount = Number(workingOrder.financials?.platformFeeUsd || 0);
         const sellerAmount = Number(
           (amountEscrow - feeAmount - refundAmount).toFixed(2),
         );
         if (sellerAmount < 0 || refundAmount < 0 || feeAmount < 0) {
+          await releaseCompletionClaim();
           return res.status(400).json({
             success: false,
             message:
@@ -3130,11 +3209,12 @@ const adminCompleteOrder = async (req, res) => {
         }
         const { settleOrderEscrow } = await import("../services/escrowServices.js");
         const settleRes = await settleOrderEscrow(
-          order._id.toString(),
+          workingOrder._id.toString(),
           { sellerAmount, feeAmount, refundAmount },
-          order.payment?.chainId ?? ESCROW_DEFAULT_CHAIN_ID,
+          workingOrder.payment?.chainId ?? ESCROW_DEFAULT_CHAIN_ID,
         );
         if (!settleRes.success) {
+          await releaseCompletionClaim();
           return res.status(500).json({
             success: false,
             message: "No se pudo liquidar el escrow grupal on-chain.",
@@ -3142,18 +3222,19 @@ const adminCompleteOrder = async (req, res) => {
           });
         }
         txHash = settleRes.txHash || "";
-        order.payment.status = "released";
-        order.payment.releaseTxHash = txHash;
-        order.payment.feeUsd = feeAmount;
-        order.payment.sellerNetUsd = sellerAmount;
-        order.payment.releasedAt = now;
-        order.groupBuy.refunded = refundAmount > 0;
-        order.groupBuy.refundTxHash = txHash;
-        order.groupBuy.refundedAt = refundAmount > 0 ? now : order.groupBuy.refundedAt;
+        workingOrder.payment.status = "released";
+        workingOrder.payment.releaseTxHash = txHash;
+        workingOrder.payment.feeUsd = feeAmount;
+        workingOrder.payment.sellerNetUsd = sellerAmount;
+        workingOrder.payment.releasedAt = now;
+        workingOrder.groupBuy.refunded = refundAmount > 0;
+        workingOrder.groupBuy.refundTxHash = txHash;
+        workingOrder.groupBuy.refundedAt = refundAmount > 0 ? now : workingOrder.groupBuy.refundedAt;
       }
 
     } else {
-        if (order.payment?.status !== "funded") {
+        if (workingOrder.payment?.status !== "funded") {
+          await releaseCompletionClaim();
           return res.status(400).json({
             success: false,
             message:
@@ -3162,10 +3243,11 @@ const adminCompleteOrder = async (req, res) => {
         }
         const { releaseOrderEscrow } = await import("../services/escrowServices.js");
         const escrowResult = await releaseOrderEscrow(
-          order._id.toString(),
-          order.payment?.chainId ?? ESCROW_DEFAULT_CHAIN_ID,
+          workingOrder._id.toString(),
+          workingOrder.payment?.chainId ?? ESCROW_DEFAULT_CHAIN_ID,
         );
         if (!escrowResult.success) {
+          await releaseCompletionClaim();
           return res.status(500).json({
             success: false,
             message: "No se pudo liberar el escrow on-chain.",
@@ -3173,47 +3255,69 @@ const adminCompleteOrder = async (req, res) => {
           });
         }
         txHash = escrowResult.txHash;
-        order.payment.status = "released";
-        order.payment.releaseTxHash = txHash;
-        order.payment.feeUsd = order.financials.platformFeeUsd;
-        order.payment.sellerNetUsd = order.financials.sellerNetReleaseUsd;
-        order.payment.releasedAt = now;
+        workingOrder.payment.status = "released";
+        workingOrder.payment.releaseTxHash = txHash;
+        workingOrder.payment.feeUsd = workingOrder.financials.platformFeeUsd;
+        workingOrder.payment.sellerNetUsd = workingOrder.financials.sellerNetReleaseUsd;
+        workingOrder.payment.releasedAt = now;
       }
     } else {
       if (!seller || !seller.walletAddress) {
+        await releaseCompletionClaim();
         return res.status(400).json({
           success: false,
           message:
             "El vendedor no tiene wallet asociada para liberar el colateral.",
         });
       }
-      // Liberación idempotente: si on-chain el lock ya no existe, no reenviamos tx.
-      const chainId = order.collateralChainId || DEFAULT_CHAIN_ID;
-      const lockState = await getOrderLock(order._id.toString(), chainId);
-      const alreadyReleased =
-        !lockState.success || (lockState.success && lockState.lockUsd === 0);
+            // Liberación idempotente: si on-chain el lock ya no existe, no reenviamos tx.
+      const chainId = workingOrder.collateralChainId || DEFAULT_CHAIN_ID;
+      const lockState = await getOrderLock(workingOrder._id.toString(), chainId);
+      // ⛔ M14 (B2): FALLAR CERRADO. Antes esto era `!lockState.success || ...`,
+      // es decir, un RPC caído/ilegible se interpretaba como "colateral ya
+      // liberado" y la orden se cerraba en la DB SIN liberar el colateral del
+      // vendedor (la plata quedaba congelada y la orden "completada"). Sólo
+      // podemos afirmar que NO hay que reenviar tx si LEÍMOS on-chain y el lock
+      // es 0 de verdad. Si la lectura falló, abortamos el cierre y pedimos
+      // reintento: mejor no cerrar que cerrar sobre un estado desconocido.
+      if (!lockState.success) {
+        await releaseCompletionClaim();
+        return res.status(502).json({
+          success: false,
+          code: "CHAIN_UNREACHABLE",
+          message:
+            "No se pudo leer el estado del colateral on-chain (RPC no disponible). La orden NO se cerró para evitar liberar sin verificar. Reintentá en unos minutos.",
+          error: lockState.error,
+        });
+      }
+      const alreadyReleased = lockState.lockUsd === 0;
       if (alreadyReleased) {
-        txHash = order.releaseTxHash || "";
+        txHash = workingOrder.releaseTxHash || "";
       } else {
         // Fee TOTAL (base 3% + reward de referidos) en un solo saque on-chain.
         txHash = await executeBlockchainRelease(
-          order,
+          workingOrder,
           seller.walletAddress,
-          order.financials.platformFeeUsd,
+          workingOrder.financials.platformFeeUsd,
         );
       }
     }
 
     // ── Cierre en la DB ──
-    order.status = "completed";
-    order.completedAt = now;
-    order.releaseTxHash = txHash || order.releaseTxHash;
-    order.statusHistory.push({
+    // ⚠️ Desde acá el dinero YA se movió on-chain. Si algo falla más abajo NO
+    // revertimos el claim (releaseCompletionClaim): el estado debe reflejar que
+    // la liberación ocurrió. Solo reasignamos los campos sobre workingOrder,
+    // que el claim ya trajo fresca y en 'completing'.
+    const order2 = workingOrder; // alias para el resto del handler
+    order2.status = "completed";
+    order2.completedAt = now;
+    order2.releaseTxHash = txHash || order2.releaseTxHash;
+    order2.statusHistory.push({
       status: "completed",
       changedAt: now,
       comment: `Liberación manual por el admin tras el período de seguridad. ${note || ""}`.trim(),
     });
-    order.orderActions.push({
+    order2.orderActions.push({
       type: "admin_intervention",
       initiator: "admin",
       paidStatus: isCrypto ? "paid" : "paid",
@@ -3229,30 +3333,30 @@ const adminCompleteOrder = async (req, res) => {
 
     // CASHBACK (idempotente; no bloquea si falla).
     try {
-      const cashbackResult = await accrueCashbackForOrder(order);
+      const cashbackResult = await accrueCashbackForOrder(order2);
       if (cashbackResult.applied) {
         console.log(
-          `[Cashback] Orden ${order._id} generó US$ ${cashbackResult.earnedUsd} de cashback para el comprador.`,
+          `[Cashback] Orden ${order2._id} generó US$ ${cashbackResult.earnedUsd} de cashback para el comprador.`,
         );
       }
     } catch (cashbackErr) {
       console.error(
-        `[Cashback] Fallo no crítico al acreditar cashback en orden ${order._id}:`,
+        `[Cashback] Fallo no crítico al acreditar cashback en orden ${order2._id}:`,
         cashbackErr.message,
       );
     }
 
     // REFERRAL (idempotente; no bloquea si falla).
     try {
-      const referralResult = await accrueReferralForOrder(order);
+      const referralResult = await accrueReferralForOrder(order2);
       if (referralResult.applied) {
         console.log(
-          `[Referral] Orden ${order._id} acreditó el referral (reparto: ${JSON.stringify(referralResult.split)})`,
+          `[Referral] Orden ${order2._id} acreditó el referral (reparto: ${JSON.stringify(referralResult.split)})`,
         );
       }
     } catch (referralErr) {
       console.error(
-        `[Referral] Fallo no crítico al acreditar referral en orden ${order._id}:`,
+        `[Referral] Fallo no crítico al acreditar referral en orden ${order2._id}:`,
         referralErr.message,
       );
     }
@@ -3263,21 +3367,23 @@ const adminCompleteOrder = async (req, res) => {
     // Este es el ÚNICO punto donde se mueve el saldo de recompensas del
     // comprador (antes se hacía al crear la orden, lo que causaba pérdida de
     // saldo en órdenes fallidas y permitía doble uso).
-    await commitRewardsOnComplete(order);
+    await commitRewardsOnComplete(order2);
 
-    await order.save();
+    await order2.save();
+    // Cierre persistido: marcamos el candado como finalizado (no se revierte).
+    finished = true;
 
     // ── Métricas de venta/compras + stock (una sola vez) ──
-    await User.findByIdAndUpdate(order.seller, {
+    await User.findByIdAndUpdate(order2.seller, {
       $inc: { "accounting.completedSales": 1, "shop.totalSalesCount": 1 },
     });
-    await User.findByIdAndUpdate(order.buyer, {
+    await User.findByIdAndUpdate(order2.buyer, {
       $inc: { "accounting.completedPurchases": 1 },
     });
-    const isGroupBuyOrder = order.groupBuy?.poolId || order.isGroupBuy === true;
-    for (const item of order.itemsSnapshot) {
+    const isGroupBuyOrder = order2.groupBuy?.poolId || order2.isGroupBuy === true;
+    for (const item of order2.itemsSnapshot) {
       const qty = item.quantity || 1;
-      if (isGroupBuyOrder && order.groupBuy?.stockConsumed) {
+      if (isGroupBuyOrder && order2.groupBuy?.stockConsumed) {
         await Product.findByIdAndUpdate(item.productId, { $inc: { sold: qty } });
       } else {
         await Product.findByIdAndUpdate(item.productId, {
@@ -3287,28 +3393,28 @@ const adminCompleteOrder = async (req, res) => {
     }
 
     // ── Notificaciones de cierre ──
-    const shortId = order._id.toString().slice(-6).toUpperCase();
+    const shortId = order2._id.toString().slice(-6).toUpperCase();
     if (seller?.email) {
       sendOrderCompletedToVendor({
         vendorEmail: seller.email,
-        orderId: order._id,
-        amount: order.totalAmount,
+        orderId: order2._id,
+        amount: order2.totalAmount,
       }).catch(() => {});
     }
     createNotification({
-      recipient: order.seller,
+      recipient: order2.seller,
       type: "order_completed",
       title: "¡Venta completada y fondos liberados!",
       message: `El período de seguridad de la orden #${shortId} finalizó y se liberó tu garantía.`,
-      data: { orderId: order._id, totalAmount: order.totalAmount },
+      data: { orderId: order2._id, totalAmount: order2.totalAmount },
     }).catch(() => {});
 
-    const buyer = await User.findById(order.buyer);
+    const buyer = await User.findById(order2.buyer);
     if (buyer?.email) {
       sendOrderCompletedToBuyer({
         buyerEmail: buyer.email,
-        orderId: order._id,
-        amount: order.totalAmount,
+        orderId: order2._id,
+        amount: order2.totalAmount,
       }).catch(() => {});
     }
     if (buyer) {
@@ -3317,14 +3423,14 @@ const adminCompleteOrder = async (req, res) => {
         type: "order_completed",
         title: "¡Compra completada!",
         message: `La orden #${shortId} fue completada. La protección de comprador a finalizado. ¡Gracias por tu compra!`,
-        data: { orderId: order._id, totalAmount: order.totalAmount },
+        data: { orderId: order2._id, totalAmount: order2.totalAmount },
       }).catch(() => {});
       createNotification({
         recipient: buyer._id,
         type: "rating_reminder",
         title: "Calificá al vendedor",
         message: `¿Recomendás a este vendedor? Dejá tu calificación (👍/👎) en la orden #${shortId}.`,
-        data: { orderId: order._id, ratingType: "seller_rating" },
+        data: { orderId: order2._id, ratingType: "seller_rating" },
       }).catch(() => {});
     }
     if (seller) {
@@ -3333,18 +3439,23 @@ const adminCompleteOrder = async (req, res) => {
         type: "rating_reminder",
         title: "Calificá al comprador",
         message: `La venta #${shortId} se completó. Dejá tu calificación (👍/👎) sobre el comprador.`,
-        data: { orderId: order._id, ratingType: "buyer_rating" },
+        data: { orderId: order2._id, ratingType: "buyer_rating" },
       }).catch(() => {});
     }
 
     return res.status(200).json({
       success: true,
       message: "Orden completada y garantía liberada por el admin.",
-      order,
+      order: order2,
       releaseTxHash: txHash || null,
     });
   } catch (error) {
     console.error("Error al completar orden (admin):", error);
+    // Si el error ocurrió DESPUÉS del claim pero ANTES de persistir el cierre
+    // exitoso, revertimos el claim para no dejar la orden trabada en
+    // 'completing'. Si el dinero ya se movió on-chain, el estado 'completing'
+    // queda para revisión manual (mejor que re-ejecutar acreditaciones).
+    await releaseCompletionClaim();
     res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -3379,11 +3490,23 @@ const adminReleaseGuarantee = async (req, res) => {
     // Red donde se congeló el colateral de esta orden (persistida al lockear).
     const chainId = order.collateralChainId || DEFAULT_CHAIN_ID;
 
-    // Verificación on-chain del lock real. Si el lock ya no existe (liberado de
+        // Verificación on-chain del lock real. Si el lock ya no existe (liberado de
     // verdad), la liberación es idempotente y solo registramos la acción.
     const lockState = await getOrderLock(order._id.toString(), chainId);
-    const alreadyReleasedOnChain =
-      !lockState.success || (lockState.success && lockState.lockUsd === 0);
+    // ⛔ M14 (B2): FALLAR CERRADO. Si el RPC no responde, NO podemos asumir que
+    // el colateral ya está liberado (antes `!lockState.success` => "liberado" y
+    // la orden se cancelaba en la DB sin liberar on-chain). Rechazamos con 502 y
+    // pedimos reintento para no perder el lock real del vendedor.
+    if (!lockState.success) {
+      return res.status(502).json({
+        success: false,
+        code: "CHAIN_UNREACHABLE",
+        message:
+          "No se pudo leer el estado del colateral on-chain (RPC no disponible). No se liberó ni se cerró la orden. Reintentá en unos minutos.",
+        error: lockState.error,
+      });
+    }
+    const alreadyReleasedOnChain = lockState.lockUsd === 0;
 
     if (!approve) {
       if (!order.releaseRequest) order.releaseRequest = {};
@@ -4625,11 +4748,22 @@ const adminResolvePaymentDispute = async (req, res) => {
       });
     }
 
-    // Liberación idempotente on-chain (misma lógica que la liberación manual).
+        // Liberación idempotente on-chain (misma lógica que la liberación manual).
     const chainId = order.collateralChainId || DEFAULT_CHAIN_ID;
     const lockState = await getOrderLock(order._id.toString(), chainId);
-    const alreadyReleased =
-      !lockState.success || (lockState.success && lockState.lockUsd === 0);
+    // ⛔ M14 (B2): FALLAR CERRADO. Si el RPC no responde NO asumimos "ya
+    // liberado" (antes la orden y la disputa se cerraban sin liberar el
+    // colateral). Rechazamos con 502 y dejamos la disputa abierta para retry.
+    if (!lockState.success) {
+      return res.status(502).json({
+        success: false,
+        code: "CHAIN_UNREACHABLE",
+        message:
+          "No se pudo leer el estado del colateral on-chain (RPC no disponible). La disputa sigue abierta y la orden NO se canceló. Reintentá en unos minutos.",
+        error: lockState.error,
+      });
+    }
+    const alreadyReleased = lockState.lockUsd === 0;
     let releaseTxHash = order.releaseTxHash || "";
     if (!alreadyReleased) {
       const bc = await cancelVendorCollateral(order._id.toString(), seller.walletAddress, chainId);

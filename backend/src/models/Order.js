@@ -164,7 +164,7 @@ const orderSchema = new Schema(
         // y el vendedor NUNCA debió ver una venta. Sin este estado, el vendedor
         // veía como venta pagada algo que iba a desaparecer.
         "group_funded",
-        "paid",
+                "paid",
         "shipped",
         // El comprador confirmó la recepción. NO es el cierre definitivo:
         // queda en un período de "buffer" (ver releaseEligibleAt) durante el
@@ -172,6 +172,16 @@ const orderSchema = new Schema(
         // ya esté liberada. Recién el admin, tras el buffer, libera (on-chain)
         // y la orden pasa a "completed".
         "reception_confirmed",
+        // ── CIERRE EN CURSO (claim atómico, anti doble-click) ──
+        // Estado TRANSITORIO que toma la orden mientras adminCompleteOrder
+        // está liberando fondos + acreditando cashback/referidos/stock. Se usa
+        // como "candado" atómico (findOneAndUpdate condicional desde
+        // reception_confirmed): si dos requests llegan a la vez, solo UNA
+        // gana el claim y ejecuta el cierre; la otra recibe 409. Evita la
+        // doble acreditación (M13). Si el proceso de cierre falla antes de
+        // tocar la cadena, el claim se revierte a reception_confirmed para
+        // poder reintentar.
+        "completing",
         "completed",
         "cancelled",
         "expired",
@@ -187,9 +197,11 @@ const orderSchema = new Schema(
             "pending_payment",
             "verifying_payment",
             "group_funded",
-            "paid",
-            "shipped",
+                                "paid",
+        "shipped",
             "reception_confirmed",
+            // Estado transitorio del cierre atómico (ver enum de `status`).
+            "completing",
             "completed",
             "cancelled",
             "expired",
