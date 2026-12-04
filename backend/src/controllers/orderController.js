@@ -1226,10 +1226,82 @@ const createOrder = async (req, res) => {
     }
 
 
-    // 3. Definir expiración (Parametrizable)
+        // 3. Definir expiración (Parametrizable)
     const MINUTES_TO_EXPIRATION = 15; // Plazo para pagar/notificar el pago (anti-triangulación)
     const expiresAt = new Date();
     expiresAt.setMinutes(expiresAt.getMinutes() + MINUTES_TO_EXPIRATION);
+
+    // ════════════════════════════════════════════════════════════════════
+    // ⛔ A14 (B6): CAP DE ÓRDENES ABIERTAS POR COMPRADOR.
+    //
+    // El vector de A14 NO es crear órdenes con colateral suficiente (eso exige
+    // que el VENDEDOR tenga saldo). El vector barato es crear órdenes que caen
+    // en 'awaiting_collateral': sin saldo del vendedor, la orden igual RESERVA
+    // capacidad off-chain (`collateralHold.reserveUsd`) y, peor, ejerce presión
+    // sobre el saldo del vendedor. Un atacante con N cuentas puede saturar los
+    // holds de un vendedor y tumbarle ventas legítimas a costo casi cero.
+    //
+    // Contramedida (barata y sin migración): limitar cuántas órdenes ABIERTAS
+    // puede tener un mismo comprador contra un mismo vendedor, y en total.
+    // Cubre también las órdenes que SÍ congelan colateral (un solo comprador no
+    // puede abrir 100 órdenes seguidas para inmovilizar la garantía del
+    // vendedor). Es configurable por env para poder aflojarlo si molesta.
+    //
+    // No reemplaza la barrera definitiva (identidad/antigüedad de cuenta, que
+    // requiere decisión de negocio) pero corta el abuso trivial de una cuenta.
+    // ════════════════════════════════════════════════════════════════════
+    {
+      // Estados "abiertos": la orden todavía no terminó ni se rechazó. Mismo
+      // criterio que `getMyCollateralBreakdown` (lo que puede retener colateral)
+      // + los estados tempranos de pago. Excluimos completed/cancelled/expired.
+      const OPEN_STATUSES = [
+        "awaiting_collateral",
+        "pending_payment",
+        "verifying_payment",
+        "group_funded",
+        "paid",
+        "shipped",
+        "reception_confirmed",
+        "completing",
+      ];
+      const MAX_OPEN_ORDERS_TOTAL = Number(
+        process.env.MAX_OPEN_ORDERS_PER_BUYER ?? 6,
+      );
+      const MAX_OPEN_ORDERS_PER_SELLER = Number(
+        process.env.MAX_OPEN_ORDERS_PER_BUYER_PER_SELLER ?? 2,
+      );
+
+      const [openTotal, openWithSeller] = await Promise.all([
+        Order.countDocuments({ buyer: buyerId, status: { $in: OPEN_STATUSES } }),
+        Order.countDocuments({
+          buyer: buyerId,
+          seller: sellerId,
+          status: { $in: OPEN_STATUSES },
+        }),
+      ]);
+
+      if (
+        MAX_OPEN_ORDERS_TOTAL > 0 &&
+        openTotal >= MAX_OPEN_ORDERS_TOTAL
+      ) {
+        return res.status(429).json({
+          success: false,
+          code: "TOO_MANY_OPEN_ORDERS",
+          message: `Tenés ${openTotal} órdenes abiertas. Completá o cancelá algunas antes de iniciar una nueva compra.`,
+        });
+      }
+      if (
+        MAX_OPEN_ORDERS_PER_SELLER > 0 &&
+        openWithSeller >= MAX_OPEN_ORDERS_PER_SELLER
+      ) {
+        return res.status(429).json({
+          success: false,
+          code: "TOO_MANY_OPEN_ORDERS_WITH_SELLER",
+          message:
+            "Ya tenés varias órdenes abiertas con este vendedor. Esperá a que se resuelvan antes de iniciar otra con el mismo vendedor.",
+        });
+      }
+    }
 
         // ==========================================
     // 🛡️ NUEVA LÓGICA: SECCIÓN DE BLOCKCHAIN 🛡️
@@ -2321,10 +2393,56 @@ const updateOrder = async (req, res) => {
         order,
       });
     }
-    // 4. Cancelación (Solo si está pendiente)
+        // 4. Cancelación (Solo si está pendiente)
+    // ⛔ A14 (B6): esta rama cancelaba la orden SIN liberar el colateral on-chain.
+    // El comprador podía poner una orden en 'pending_payment' (lo que ya congeló
+    // la garantía del vendedor) y cancelarla por acá: la orden quedaba
+    // 'cancelled' pero el lock del vendedor seguía vivo hasta que el admin lo
+    // notara (o nunca). Repetido por un atacante, congela el colateral de
+    // cualquier vendedor a costo cero. Ahora, si hay garantía congelada, NO la
+    // liberamos acá (la liberación on-chain es política del admin, igual que en
+    // cancelOrder), pero SÍ dejamos una releaseRequest para que el admin la
+    // libere y registramos la acción. Lo que NO hacemos es cerrar en silencio.
     if (updates.status === "cancelled" && (isBuyer || isSeller)) {
       if (order.status === "pending_payment") {
         order.status = "cancelled";
+        order.cancelledAt = new Date();
+        order.cancelledBy = isBuyer ? "buyer" : "seller";
+        // Si la orden tiene garantía congelada, que el admin la libere.
+        // (Mismo camino que cancelOrder Caso A: garantía retenida + releaseRequest.)
+        const hasCollateral =
+          Boolean(order.collateralTxHash) ||
+          Boolean(order.collateralHold?.status === "fulfilled");
+        if (hasCollateral) {
+          order.releaseRequest = {
+            exists: true,
+            requestedBy: order.buyer,
+            reason:
+              "Orden cancelada con garantía congelada (cancelación directa). El admin debe liberar el colateral del vendedor.",
+            status: "pending",
+            createdAt: new Date(),
+          };
+        }
+                        order.statusHistory.push({
+          status: "cancelled",
+          changedAt: new Date(),
+          comment: hasCollateral
+            ? "Cancelada por " +
+              (isBuyer ? "el comprador" : "el vendedor") +
+              ". Garantía retenida: liberación pendiente del admin."
+            : "Cancelada por " + (isBuyer ? "el comprador" : "el vendedor") + ".",
+        });
+        // Dejamos traza explícita de la cancelación (auditoría A14).
+        order.orderActions.push({
+          type: "cancel_executed",
+          initiator: isBuyer ? "buyer" : "seller",
+          paidStatus: "not_paid",
+          status: "completed",
+          reason: hasCollateral
+            ? "Cancelación directa con garantía congelada. Liberación on-chain pendiente del admin."
+            : "Cancelación directa sin garantía congelada.",
+          createdBy: req.user?._id,
+        });
       }
     }
 

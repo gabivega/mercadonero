@@ -174,7 +174,7 @@ administración de fondos (multisig).
 | A11 | Doble gasto de recompensas | `orderController.js` | ✅ **cerrado** (mecanismo B0 + cuadre B4) |
 | A12 | Abuso de referidos | `referralService.js` | ❌ abierto |
 | A13 | Sin validar stock/estado/moderación al crear orden | `orderController.js` | ❌ abierto |
-| A14 | Bloqueo de colateral ajeno a costo cero | `orderController.js` | ❌ abierto |
+| A14 | Bloqueo de colateral ajeno a costo cero | `orderController.js` | ✅ **cerrado (B6, 2026-12-02)**: (1) la rama de cancelación de `updateOrder` ya NO cierra la orden dejando el lock on-chain vivo: si hay garantía congelada deja `releaseRequest` para el admin y audita `cancel_executed`; (2) `createOrder` impone un **cap de órdenes abiertas por comprador** (total `MAX_OPEN_ORDERS_PER_BUYER`=6 y por vendedor `MAX_OPEN_ORDERS_PER_BUYER_PER_SELLER`=2, 429 `TOO_MANY_OPEN_ORDERS*`). Índices `{buyer,status}` y `{buyer,seller,status}` en `Order`. Ver §8. |
 | A15 | Reseñas de órdenes nunca pagadas | `reviewController.js` | ❌ abierto |
 | A16 | Backend: 11 avisos npm, 2 críticos | `backend/package*.json` | ❌ abierto |
 | A17 | Frontend: 23 avisos npm (`xlsx` sin parche) | `frontend/package*.json` | ❌ abierto |
@@ -264,7 +264,7 @@ C5, C6, C7, C8, A1, A2, A3, A4, A5, A6, C3 (backend), C4 (backend), M10, M12.
 | **A10** retiro de referidos | ❌ abierto | ✅ **ENDPOINT CERRADO el 2026-12-02 (`50ad08c`)**: `withdrawMyReferral` ahora responde **410 `WITHDRAW_DISABLED`** y NO toca saldos; el botón del front está visible pero deshabilitado y sin acción. El pago on-chain **sigue sin implementarse** — el retiro se resuelve **MANUALMENTE** (el usuario no estaba perdiendo saldo porque no se usaba el retiro, pero era un riesgo latente: un cliente viejo o un script sí podía llamar al endpoint). **Falta (ver B7) el endpoint de admin** para descontar el saldo con auditoría al pagar a mano. |
 | **A11** doble gasto de recompensas | ❌ abierto | ✅ **CERRADO (mecanismo + cuadre)**: `reserveRewardsForOrder` (`rewardsService.js`) usa `findOneAndUpdate` condicional atómico (mecanismo), y B4 agregó el **recuadre**: si la reserva aplica menos de lo cotizado, `applyPendingRewards` recalcula `escrowAmountUsd`/`totalAmount`/`productsAmount`/`sellerCredit` con el valor realmente reservado (`computeRewardsAdjustedAmounts`). Cubre bank y crypto individuales. |
 | **A13** stock/estado/moderación al crear orden | ❌ abierto | ⚠️ **Parcial**: el flujo de AGENTES sí valida (`agentOrderService` / `agentBankTransferService` chequean `status:"active"` + `moderation:"approved"` + stock). El flujo HUMANO (`orderController.createOrder`) **no** valida `status`/`moderation`/stock. Riesgo real BAJO: cada orden es de UN vendedor (no hay sobreventa multi-comprador) y el alcance es el propio stock del vendedor. |
-| **A14** bloquear colateral ajeno a costo cero | ❌ abierto | ⚠️ **Real, pero NO a costo cero**: cada orden creada bloquea el saldo del VENDEDOR por 15 min (transferencia). 1.000 órdenes ≈ 1.000 × 15 min de colateral congelado. Es DoS económico y deja rastro (ordens en Mongo + tx on-chain). **Sí entra al pre-lanzamiento.** |
+| **A14** bloquear colateral ajeno a costo cero | ❌ abierto | ✅ **CERRADO (B6, 2026-12-02)**: la cancelación directa de `updateOrder` ya no deja el lock vivo (deja `releaseRequest` + audita), y `createOrder` limita las órdenes abiertas por comprador (total 6 / por vendedor 2, configurable por env). Es DoS económico; el cap corta el abuso trivial de una cuenta. Ver §8. |
 | **A7** cancelar/rollback cripto sin consultar la cadena | ❌ abierto | ✅ **CERRADO (B3, 2026-12-02)**: `rollbackCryptoOrder` y `cancelCryptoOrder` leen `getEscrow` on-chain ANTES de borrar/cancelar. RPC caído → 502 `CHAIN_UNREACHABLE`; escrow fondeado → NO se borra/cancela como impago, se reconcilia a `paid`/`group_funded` y se registra `releaseRequest` para reembolso. Cierra el escrow huérfano por `findByIdAndDelete` prematuro. |
 | **A8** gas drip drenable | ❌ abierto | ⚠️ El texto del plan propone "mover el rate limit al backend", pero **el riesgo principal es otro**: no hay **tope GLOBAL** de la wallet admin (`WALLET_PK`). Si se agota el gas, se caen los fondos de los compradores que dependen del drip. Sumado a A7 → escrow fondeado sin poder liberarse. |
 | **M13** atomicidad de `adminCompleteOrder` | ❌ abierto | ✅ **CERRADO (B1, 2026-12-02)**: claim atómico `reception_confirmed → completing` antes de mover nada; segunda request concurrente → 409 `COMPLETION_IN_PROGRESS`; rollback del claim si falla antes de tocar on-chain. Ver §8 Sesión B. |
@@ -351,8 +351,22 @@ Todos backend, sin contratos. En este orden (de mayor a menor gravedad):
    el drip queda `failed` y NO consume presupuesto), pero SÍ de disponibilidad. Arreglo:
    serializar las txs del admin con una cola/mutex en memoria (o nonce manager de ethers).
    Entra junto con A9 (multisig) de cara a mainnet.
-6. **B6 · A14** (si queda tiempo) — exigir que el comprador tenga un umbral mínimo de
-   antigüedad/actividad o cap de órdenes abiertas por cuenta antes de congelar colateral ajeno.
+6. **✅ B6 · A14 (CERRADO 2026-12-02)** — bloqueo de colateral ajeno a costo cero. Dos
+   mitades:
+   - **Cancelación sin liberar:** `updateOrder` (rama `updates.status === "cancelled"` con la
+     orden en `pending_payment`) marcaba `cancelled` y dejaba el lock del vendedor vivo hasta
+     que el admin lo notara (o nunca). Ahora, si hay garantía congelada (`collateralTxHash` o
+     `collateralHold.status === "fulfilled"`), deja una `releaseRequest` (pending) para que el
+     admin libere on-chain — igual que `cancelOrder` Caso A, porque la liberación sigue siendo
+     política del admin — y registra `cancel_executed` en `orderActions`. Se agregó `cancelledAt`
+     a la raíz del schema `Order` (antes se escribía pero Mongoose lo descartaba en silencio).
+   - **Cap de órdenes abiertas:** `createOrder` cuenta las órdenes ABIERTAS del comprador
+     (`awaiting_collateral, pending_payment, verifying_payment, group_funded, paid, shipped,
+     reception_confirmed, completing`) antes de crear una nueva y devuelve **429** si supera
+     `MAX_OPEN_ORDERS_PER_BUYER` (default 6) en total, o `MAX_OPEN_ORDERS_PER_BUYER_PER_SELLER`
+     (default 2) contra un mismo vendedor. `0` (o vacío) desactiva el límite. Corta el abuso
+     trivial de saturar holds/locks de un vendedor desde una cuenta. **No** reemplaza la
+     barrera definitiva (antigüedad/identidad de cuenta = decisión de negocio); ver B6-future.
 7. **B7 · A10 (claim manual reconciliable)** — endpoint de ADMIN para liquidar un retiro de
    referidos a mano: `POST /api/admin/referral/users/:id/withdraw` con
    `{ amountUsd, txHash, note? }`. Debe:
@@ -414,4 +428,4 @@ ssh nero "curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4000/api/use
 no está en `true`.
 
 **Orden recomendado:** arrancar por el **Bloque 3** — no requiere redeploy y son los que
-mueven dinero. A7/A10/A11 ya cerrados; quedan A8, A13, A14.
+mueven dinero. A7/A8/A10/A11/A14 ya cerrados; quedan A13 y A9 (multisig).

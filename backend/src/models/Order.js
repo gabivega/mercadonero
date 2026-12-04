@@ -446,6 +446,11 @@ const orderSchema = new Schema(
     // Usamos default: null (no "") para que el enum NO falle al crear una orden
     // que todavía no fue cancelada (Mongoose solo valida el enum si no es null).
     cancelledBy: { type: String, enum: ["buyer", "seller", "admin", "system"], default: null },
+    // Momento en que la orden se canceló. Varios handlers
+    // (cancelOrder, adminCancelOrder, adminReleaseGuarantee, etc.) lo escriben
+    // asumiendo que existe; sin el campo, Mongoose lo DESCARTABA en silencio y
+    // la fecha de cancelación se perdía. Lo declaramos en la raíz.
+    cancelledAt: { type: Date, default: null },
 
     // ────────────────────────────────────────────────
     // RETIRO EN SUCURSAL (deliveryMethod === "pickup")
@@ -643,5 +648,18 @@ orderSchema.pre("validate", function () {
     throw new Error("Order requiere exactamente uno de { buyer, createdByAgent }.");
   }
 });
+
+// ─────────────────────────────────────────────────────────────
+// ÍNDICES OPERATIVOS
+// ─────────────────────────────────────────────────────────────
+// A14 (B6): `createOrder` cuenta órdenes ABIERTAS por comprador (total y por
+// vendedor) antes de crear una nueva. Sin índice, esas consultas escanean toda
+// la colección en cada checkout. `{ buyer, status }` cubre el conteo total y
+// `{ buyer, seller, status }` el conteo por vendedor.
+orderSchema.index({ buyer: 1, status: 1 });
+orderSchema.index({ buyer: 1, seller: 1, status: 1 });
+// Holds de colateral: `getVendorReservedHoldUsd` / `validateVendorHoldCapacity`
+// buscan por vendedor + estado + estado del hold en cada creación de orden.
+orderSchema.index({ seller: 1, status: 1, "collateralHold.status": 1 });
 
 export default mongoose.model("Order", orderSchema);
