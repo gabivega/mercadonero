@@ -1,5 +1,38 @@
 # Estado de la auditoría de seguridad — seguimiento
 
+## ⏭️ ARRANQUE DE LA PRÓXIMA SESIÓN (leer esto primero)
+
+**Último estado:** A9-nonce y B7/A10 cerrados y **deployados** (`67b8104`).
+El sistema **NO está listo para mainnet** (falta multisig A9, wallet de mainnet y
+configs de mainnet en `chains.js`). Etapa actual: **pruebas manuales en testnet**.
+
+**Lo que pidió el usuario (próxima sesión):** un **checklist de pruebas manuales con
+2–3 cuentas de usuario** para ir probando la app clickeando. Ya está creado:
+### 📄 `CHECKLIST-PRUEBAS-MANUALES.md` (raíz del repo).
+
+**Plan concreto para la próxima sesión:**
+1. **Entregar / repasar** `CHECKLIST-PRUEBAS-MANUALES.md` con el usuario y que empiece
+   a probar con las cuentas A (vendedor), B (comprador) y C (admin).
+2. **Acompañar las pruebas:** el usuario reporta fallos con pantalla + pasos; nosotros
+   diagnosticamos en el código/server (`pm2 logs nero-mvp`, Mongo, txHash en el explorer
+   de Base Sepolia).
+3. **Recopilar bugs** en la tabla "Problemas encontrados" del checklist.
+4. **Después** de las pruebas (si todo OK): recién ahí plantear la Sesión C (mainnet):
+   wallet nueva + mainnets en `chains.js` + decisión A9/multisig (el usuario NO quiere
+   multisig completo; explorar la **opción intermedia**: admin con `pendingAdmin`,
+   hot wallet con lo justo para gas, cold wallet para fondos, pausable/timelock).
+
+**⚠️ Multisig (A9): el usuario NO quiere implementarlo completo por ahora.** Sugerir la
+opción intermedia simple cuando se plantee mainnet; no insistir con multisig full.
+
+**Nota de este entorno:** `AGENTS.md` tiene caracteres corruptos (mojibake) por
+encoding; no editarlo con las herramientas de edición (no matchea). Usar
+`AUDITORIA-ESTADO.md` como documento de trabajo. Para editar texto con acentos/emojis
+en estos `.md`, usar `.NET` (`[System.IO.File]::WriteAllLines` con UTF8 sin BOM), no
+`Out-File`.
+
+---
+
 > **Documento de traspaso.** Leer esto ANTES de `AUDITORIA-SEGURIDAD-2026-11-27.md`.
 > Ahí está el detalle técnico de cada hallazgo; acá está qué se hizo y qué falta.
 >
