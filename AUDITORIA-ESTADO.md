@@ -31,7 +31,7 @@ limpio, `vite build` limpio y deployado al server (`69847bb → d372d04`).
 | Categoría | Total | Cerrados | Abiertos |
 |---|---|---|---|
 | Críticos (C1–C9 + C1b) | 10 | 7 (C2, C3, C4, C5, C6, C7, C8) | 3 (C1 parcial, C1b, C9) |
-| Altos (A1–A17) | 17 | 6 (A1, A2, A3, A4, A5, A6) | 11 (A9 parcial) |
+| Altos (A1–A17) | 17 | 7 (A1, A2, A3, A4, A5, A6, A7) | 10 (A9 parcial) |
 | Medios (M1–M27) | 27 | 8 (M1, M5, M10, M12, M13, M14 + hardening de dirección) | 19 |
 
 **Conclusión que sigue vigente:** el sistema **no está listo para mainnet**. Los contratos
@@ -167,7 +167,7 @@ administración de fondos (multisig).
 | A4 | Datos bancarios de vendedores públicos | `userRoutes.js` | ✅ **cerrado** (`d372d04`): `verifyAuth, attachUser` + exige **orden en curso** con ese vendedor (dueño y admin pasan). 403 genérico |
 | A5 | Posible toma de cuentas (email del body) | `authRoutes.js`, `attachUser.js` | ✅ **cerrado** (`d372d04`): la identidad sale **solo del JWT**; no se adoptan cuentas con otro `supabaseId` (409 en `sync-user`, 403 `IDENTITY_MISMATCH` en `attachUser`) |
 | A6 | `PATCH /api/order/:orderId` no rechaza terceros | `orderController.js` (`updateOrder`) | ✅ **cerrado** (`d372d04`): **403** si no es comprador/vendedor/admin (mensaje genérico) |
-| A7 | Cancelar orden cripto no consulta la cadena | `orderCryptoController.js` (`cancelOrder` / `rollbackCryptoOrder`) | ❌ abierto |
+| A7 | Cancelar orden cripto no consulta la cadena | `orderCryptoController.js` (`cancelOrder` / `rollbackCryptoOrder`) | ✅ **cerrado (B3, 2026-12-02)**: antes de cancelar o borrar se lee `getEscrow` on-chain. RPC caído → 502 `CHAIN_UNREACHABLE`; escrow fondeado → NO se borra/cancela como impago: se reconcilia a `paid`/`group_funded` y se registra `releaseRequest` para reembolso del admin (cancel-escrow). Solo sin depósito (o ya liberado) se borra/cancela. |
 | A8 | Billetera de gas drenable | `gasDripService.js`, `gasRoutes.js` | ❌ abierto |
 | A9 | Una sola clave controla todo (sin multisig) | varios | ⚠️ **parcial** (contratos con admin en 2 pasos) |
 | A10 | Retiro de referidos con condición de carrera | `referralService.js` | ❌ abierto |
@@ -218,9 +218,8 @@ C5, C6, C7, C8, A1, A2, A3, A4, A5, A6, C3 (backend), C4 (backend), M10, M12.
 > **M13 y M14 entran acá** (mueven dinero al cerrar la orden) y **A10 ya no es "carrera de
 > saldo" sino "el retiro no paga"**. Los ítems de abajo siguen siendo válidos, pero el orden
 > de ejecución está en §8 (Sesión B).
-4. Consultar la cadena antes de cancelar/borrar una orden cripto (**A7**):
-   hoy, si el depósito ya estaba minado pero la orden no figura `funded`, se cancela solo en
-   la base y los fondos quedan atrapados (`cancelOrder` / `rollbackCryptoOrder`).
+4. ~~Consultar la cadena antes de cancelar/borrar una orden cripto (**A7**).~~ ✅ **HECHO (B3,
+   2026-12-02)**: ver §8 ítem 3.
 5. Límites del gas drip: billetera separada, tope global, reserva atómica (**A8**); mover el
    rate limit por `opType` al backend (hoy vive en `localStorage`).
 6. Condiciones de carrera en referidos/recompensas (**A10, A11**) — `findOneAndUpdate` con
@@ -266,7 +265,7 @@ C5, C6, C7, C8, A1, A2, A3, A4, A5, A6, C3 (backend), C4 (backend), M10, M12.
 | **A11** doble gasto de recompensas | ❌ abierto | ✅ **Cerrado en el mecanismo**: `reserveRewardsForOrder` (`rewardsService.js`) usa `findOneAndUpdate` condicional atómico. ⚠️ **Queda un problema de CUADRE**: `orderController.js` cotiza `escrowAmountUsd` ANTES de reservar; si la reserva aplica menos (carrera), el comprador paga de menos y la reserva queda corta. Ver ítem B4 del plan. |
 | **A13** stock/estado/moderación al crear orden | ❌ abierto | ⚠️ **Parcial**: el flujo de AGENTES sí valida (`agentOrderService` / `agentBankTransferService` chequean `status:"active"` + `moderation:"approved"` + stock). El flujo HUMANO (`orderController.createOrder`) **no** valida `status`/`moderation`/stock. Riesgo real BAJO: cada orden es de UN vendedor (no hay sobreventa multi-comprador) y el alcance es el propio stock del vendedor. |
 | **A14** bloquear colateral ajeno a costo cero | ❌ abierto | ⚠️ **Real, pero NO a costo cero**: cada orden creada bloquea el saldo del VENDEDOR por 15 min (transferencia). 1.000 órdenes ≈ 1.000 × 15 min de colateral congelado. Es DoS económico y deja rastro (ordens en Mongo + tx on-chain). **Sí entra al pre-lanzamiento.** |
-| **A7** cancelar/rollback cripto sin consultar la cadena | ❌ abierto | ⚠️ **Confirmado y es más grave de lo que sugiere el texto**: `rollbackCryptoOrder` hace `findByIdAndDelete` de la orden **sin consultar la cadena**. Si el fondeo se minó pero no llegó a confirmarse, el escrow queda huérfano on-chain y la orden desaparece de la DB: **nadie sabe que hay plata atrapada**. |
+| **A7** cancelar/rollback cripto sin consultar la cadena | ❌ abierto | ✅ **CERRADO (B3, 2026-12-02)**: `rollbackCryptoOrder` y `cancelCryptoOrder` leen `getEscrow` on-chain ANTES de borrar/cancelar. RPC caído → 502 `CHAIN_UNREACHABLE`; escrow fondeado → NO se borra/cancela como impago, se reconcilia a `paid`/`group_funded` y se registra `releaseRequest` para reembolso. Cierra el escrow huérfano por `findByIdAndDelete` prematuro. |
 | **A8** gas drip drenable | ❌ abierto | ⚠️ El texto del plan propone "mover el rate limit al backend", pero **el riesgo principal es otro**: no hay **tope GLOBAL** de la wallet admin (`WALLET_PK`). Si se agota el gas, se caen los fondos de los compradores que dependen del drip. Sumado a A7 → escrow fondeado sin poder liberarse. |
 | **M13** atomicidad de `adminCompleteOrder` | ❌ abierto | ✅ **CERRADO (B1, 2026-12-02)**: claim atómico `reception_confirmed → completing` antes de mover nada; segunda request concurrente → 409 `COMPLETION_IN_PROGRESS`; rollback del claim si falla antes de tocar on-chain. Ver §8 Sesión B. |
 | **M14** RPC caído = "liberado" | ❌ abierto | ✅ **CERRADO (B2, 2026-12-02)**: en `adminCompleteOrder` (rama transferencia), `adminReleaseGuarantee`, `adminResolvePaymentDispute` y el helper de cancelación, `getOrderLock` con `success:false` ya NO se interpreta como "liberado". Ahora se **falla cerrado**: 502 `CHAIN_UNREACHABLE` y la orden/disputa NO se cierra ni libera. Solo `lockUsd === 0` (leído on-chain) cuenta como "ya liberado". |
@@ -311,9 +310,11 @@ Todos backend, sin contratos. En este orden (de mayor a menor gravedad):
    cierra ni libera nada**; se responde **502 `CHAIN_UNREACHABLE`** para reintentar. La orden
    solo se considera "ya liberada" cuando se **leyó on-chain** y `lockUsd === 0`. Antes el
    patrón `!lockState.success || …` cerraba la orden en la DB dejando el colateral congelado.
-3. **B3 · A7** — `rollbackCryptoOrder` y `cancelCryptoOrder` deben consultar la cadena ANTES de
-   borrar/cancelar: si hay depósito on-chain (aunque no figure `funded`), **no borrar**; marcar
-   `payment.status = "detected_pending_confirmation"` y avisar al admin.
+3. **✅ B3 · A7 (CERRADO 2026-12-02)** — `rollbackCryptoOrder` y `cancelCryptoOrder` consultan
+   la cadena (`getEscrow`) ANTES de borrar/cancelar. RPC caído → **502 `CHAIN_UNREACHABLE`**.
+   Escrow fondeado → **NO se borra/cancela como impago**: se reconcilia a `paid`/`group_funded`
+   y se registra `releaseRequest` para que el admin reembolse (cancel-escrow). Sin depósito
+   on-chain (o ya liberado) → se procede. Cierra el escrow huérfano por cancelación prematura.
 4. **B4 · A11-cuadre** — reservar recompensas ANTES de fijar el monto en la orden, o recalcular
    `escrowAmountUsd` con el valor realmente reservado (`quote.rewardsUsedUsd` efectivo).
 5. **B5 · A8** — tope GLOBAL de gas drip (`GAS_DRIP_MAX_PER_DAY_GLOBAL` en `gasDripService`) +

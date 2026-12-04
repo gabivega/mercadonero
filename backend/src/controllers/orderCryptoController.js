@@ -525,11 +525,77 @@ export const cancelCryptoOrder = async (req, res) => {
       return res.status(200).json({ success: true, message: "Solicitud de cancelación registrada. El admin procesará el reembolso del escrow (los fondos quedan retenidos hasta entonces).", order });
     }
 
+            // ⛔ A7 (B3): CONSULTAR LA CADENA ANTES DE CANCELAR.
+    // La DB dice "funding/unpaid", pero el depósito pudo haber quedado minado
+    // on-chain sin que confirmEscrowFunding corriera. Si cancelamos asumiendo
+    // "no pagó", los USDT quedan retenidos en el contrato sin flujo de reembolso
+    // (el admin solo reembolsa órdenes `payment.status === "funded"`).
+    const escrowChainId = order.payment?.chainId ?? ESCROW_DEFAULT_CHAIN_ID;
+    const { getEscrow } = await import("../services/escrowServices.js");
+    const escrowRead = await getEscrow(order._id.toString(), escrowChainId);
+
+    // RPC caído / ilegible → FALLAR CERRADO (no cancelar sobre estado desconocido).
+    if (!escrowRead.success) {
+      return res.status(502).json({
+        success: false,
+        code: "CHAIN_UNREACHABLE",
+        message:
+          "No pudimos verificar el escrow on-chain (RPC no disponible). La orden NO se canceló para no perder posibles fondos. Reintentá en unos minutos.",
+        error: escrowRead.error,
+      });
+    }
+
+    const hasEscrowFunds = escrowRead.deposited === true && !escrowRead.released;
+
+    if (hasEscrowFunds) {
+      // Hay dinero real en el escrow aunque la DB diga "no fondeado": NO se
+      // cancela como si no hubiera pago. Reconciliamos la DB con la cadena y
+      // derivamos al flujo de reembolso del admin (cancel-escrow), igual que el
+      // caso "funded".
+      if (order.releaseRequest?.exists && order.releaseRequest.status === "pending") {
+        return res.status(400).json({ success: false, message: "Ya existe una solicitud de cancelación/reembolso en curso. Esperá la resolución del admin." });
+      }
+      order.payment.status = "funded";
+      order.payment.fundedAt = order.payment.fundedAt || new Date();
+      order.payment.escrowTokenAddress = escrowRead.token || order.payment.escrowTokenAddress || "";
+      order.payment.amountUsdRetained =
+        order.payment.amountUsdRetained ??
+        (order.financials?.rewardsUsedUsd > 0
+          ? order.financials?.escrowAmountUsd
+          : (order.financials?.totalUsd || 0) + (order.financials?.shippingCostUsd || 0));
+      const fundedStatus = order.isGroupBuy ? "group_funded" : "paid";
+      order.status = fundedStatus;
+      order.releaseRequest = {
+        exists: true,
+        requestedBy: isBuyer ? order.buyer : order.seller,
+        reason: `El ${isBuyer ? "comprador" : "vendedor"} solicitó cancelar. Se detectó un escrow fondeado on-chain: el admin debe devolver los USDT al comprador (cancel-escrow).`,
+        status: "pending",
+        createdAt: new Date(),
+      };
+      order.statusHistory.push({ status: fundedStatus, changedAt: new Date(), comment: `Al cancelar se detectó un escrow fondeado on-chain (la DB decía "${order.payment?.status || "no fondeado"}"). Se reconcilió a pagado y se registró solicitud de reembolso al admin.` });
+      order.orderActions.push({ type: "cancel_request", initiator: isBuyer ? "buyer" : "seller", paidStatus: "paid", status: "pending", reason: "Cancelación con escrow fondeado detectado on-chain. Reembolso on-chain pendiente del admin.", createdBy: isBuyer ? order.buyer : order.seller });
+      await order.save();
+
+      const adminUserFunded = await findAdminUser(User);
+      if (adminUserFunded) {
+        createNotification({
+          recipient: adminUserFunded._id,
+          type: "order_admin_release_request",
+          title: "Cancelación de escrow pendiente (detectado on-chain)",
+          message: `Se detectó escrow fondeado on-chain en la orden #${order._id.toString().slice(-6).toUpperCase()} al intentar cancelarla. Procesá el reembolso (cancel-escrow).`,
+          data: { orderId: order._id },
+        }).catch(() => {});
+      }
+
+      console.warn(`[CancelCrypto] Orden ${order._id}: escrow fondeado detectado on-chain. NO se cancela como no-pagada; reembolso al admin.`);
+      return res.status(200).json({ success: true, message: "Se detectó un pago fondeado en el escrow on-chain. La orden quedó marcada como pagada y se registró la solicitud de reembolso al admin (los fondos vuelven a tu billetera).", order });
+    }
+
     order.cancelledBy = isBuyer ? "buyer" : "seller";
     order.status = "cancelled";
     order.cancelledAt = new Date();
     if (order.payment) order.payment.status = "cancelled_refunded";
-    order.statusHistory.push({ status: "cancelled", changedAt: new Date(), comment: `${isBuyer ? "El comprador" : "El vendedor"} canceló la orden antes de fondear el escrow.` });
+    order.statusHistory.push({ status: "cancelled", changedAt: new Date(), comment: `${isBuyer ? "El comprador" : "El vendedor"} canceló la orden antes de fondear el escrow (verificado on-chain: sin depósito).` });
     order.orderActions.push({ type: "cancel_executed", initiator: isBuyer ? "buyer" : "seller", paidStatus: "not_paid", status: "completed", reason: "Cancelación de orden crypto antes de fondear el escrow.", createdBy: order.buyer });
     await order.save();
 
@@ -667,6 +733,65 @@ export const rollbackCryptoOrder = async (req, res) => {
       return res.status(400).json({ success: false, message: `No se puede eliminar la orden en estado "${order.status}".` });
     }
 
+    // ⛔ A7 (B3): CONSULTAR LA CADENA ANTES DE BORRAR.
+    // La DB dice "funding/unpaid", pero el depósito pudo haber quedado minado
+    // on-chain sin que confirmEscrowFunding corriera (el comprador no confirmó,
+    // cerró el modal, o el backend no lo registró). Si borramos la orden en ese
+    // estado, los USDT quedan ATRAPADOS en el contrato sin ninguna orden que los
+    // referencie (escrow huérfano) y el panel de admin no puede reembolsarlos
+    // porque exige `payment.status === "funded"`.
+    const escrowChainId = order.payment?.chainId ?? ESCROW_DEFAULT_CHAIN_ID;
+    const { getEscrow } = await import("../services/escrowServices.js");
+    const escrowRead = await getEscrow(order._id.toString(), escrowChainId);
+
+    // RPC caído / ilegible → FALLAR CERRADO (no borrar sobre estado desconocido).
+    if (!escrowRead.success) {
+      return res.status(502).json({
+        success: false,
+        code: "CHAIN_UNREACHABLE",
+        message:
+          "No pudimos verificar el escrow on-chain (RPC no disponible). No se eliminó la orden para no perder posibles fondos. Reintentá en unos minutos.",
+        error: escrowRead.error,
+      });
+    }
+
+    // ¿Hay fondos retenidos on-chain? (depositado y no liberado)
+    const hasEscrowFunds = escrowRead.deposited === true && !escrowRead.released;
+
+    if (hasEscrowFunds) {
+      // Hay dinero real en el escrow: NO se puede borrar la orden. Reconciliamos
+      // la DB con la cadena (marcamos funded) para que el flujo de reembolso del
+      // admin (cancel-escrow) quede disponible y los fondos vuelvan al comprador.
+      order.payment.status = "funded";
+      order.payment.fundedAt = order.payment.fundedAt || new Date();
+      order.payment.escrowTokenAddress = escrowRead.token || order.payment.escrowTokenAddress || "";
+      order.payment.amountUsdRetained =
+        order.payment.amountUsdRetained ??
+        (order.financials?.rewardsUsedUsd > 0
+          ? order.financials?.escrowAmountUsd
+          : (order.financials?.totalUsd || 0) + (order.financials?.shippingCostUsd || 0));
+      const fundedStatus = order.isGroupBuy ? "group_funded" : "paid";
+      order.status = fundedStatus;
+      order.statusHistory.push({
+        status: fundedStatus,
+        changedAt: new Date(),
+        comment:
+          "Al intentar eliminar la orden se detectó un escrow fondeado on-chain. Se reconcilió a pagada: los fondos quedan retenidos y el reembolso debe procesarse desde el admin (cancel-escrow).",
+      });
+      await order.save();
+      console.warn(
+        `[RollbackCrypto] Orden ${order._id}: se detectó escrow fondeado on-chain. NO se borra; reconciliada a '${fundedStatus}' para reembolso del admin.`,
+      );
+      return res.status(409).json({
+        success: false,
+        code: "ESCROW_FUNDED_CANNOT_DELETE",
+        message:
+          "Esta orden tiene fondos depositados en el escrow on-chain, así que no se puede eliminar. La marcamos como pagada: contactá a soporte para gestionar el reembolso a tu billetera.",
+        order,
+      });
+    }
+
+    // Sin fondos on-chain → borrado seguro (la orden provisional no tiene dinero real).
     await Order.findByIdAndDelete(orderId);
 
     return res.status(200).json({ success: true, message: "Orden provisional eliminada correctamente.", orderId });
