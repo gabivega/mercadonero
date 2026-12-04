@@ -33,6 +33,13 @@ import {
   getEscrowChainConfig,
   ESCROW_DEFAULT_CHAIN_ID,
 } from "../config/chains.js";
+// A9-nonce: serialización + gestión de nonce de la wallet admin (compartida).
+import {
+  runExclusive,
+  attachNonceManager,
+  isNonceError,
+  resetNonceFromChain,
+} from "./adminNonceManager.js";
 
 dotenv.config();
 
@@ -64,8 +71,8 @@ function getRuntime(chainId = ESCROW_DEFAULT_CHAIN_ID) {
     throw new Error("WALLET_PK no configurada en el backend (wallet admin del escrow).");
   }
 
-  const provider = new ethers.JsonRpcProvider(config.chain.rpc);
-  const adminWallet = new ethers.Wallet(PRIVATE_KEY, provider);
+    const provider = new ethers.JsonRpcProvider(config.chain.rpc);
+  const adminWallet = attachNonceManager(new ethers.Wallet(PRIVATE_KEY, provider));
   const contract = new ethers.Contract(
     config.contractAddress,
     contractABI,
@@ -251,6 +258,8 @@ export async function verifyOrderClosed(orderId, chainId = ESCROW_DEFAULT_CHAIN_
  */
 export async function releaseOrderEscrow(orderId, chainId = ESCROW_DEFAULT_CHAIN_ID) {
   try {
+    // A9-nonce: serialize la firma con el resto de txs del admin.
+    return await runExclusive(async () => {
     const { contract } = getRuntime(chainId);
     console.log(`[Escrow] Solicitando liberación de la Orden: ${orderId} (chain ${chainId})...`);
 
@@ -291,8 +300,13 @@ export async function releaseOrderEscrow(orderId, chainId = ESCROW_DEFAULT_CHAIN
     }
 
     return { success: true, txHash: tx.hash, verifiedReleased: true };
+    });
   } catch (error) {
     console.error("[Escrow Error] Fallo al liberar escrow:", error.reason || error.message);
+    // A9-nonce: si fue un problema de nonce, re-sembramos para el próximo intento.
+    if (isNonceError(error)) {
+      try { const { provider, adminWallet } = getRuntime(chainId); await resetNonceFromChain(provider, adminWallet.address); } catch (_) {}
+    }
     return { success: false, error: error.reason || error.message };
   }
 }
@@ -302,6 +316,8 @@ export async function releaseOrderEscrow(orderId, chainId = ESCROW_DEFAULT_CHAIN
  */
 export async function cancelOrderEscrow(orderId, chainId = ESCROW_DEFAULT_CHAIN_ID) {
   try {
+    // A9-nonce: serialize la firma con el resto de txs del admin.
+    return await runExclusive(async () => {
     const { contract, provider } = getRuntime(chainId);
     console.log(`[Escrow] Solicitando cancelación/reembolso de la Orden: ${orderId} (chain ${chainId})...`);
 
@@ -361,9 +377,13 @@ export async function cancelOrderEscrow(orderId, chainId = ESCROW_DEFAULT_CHAIN_
       };
     }
 
-    return { success: true, txHash: tx.hash, verifiedCancelled: true };
+        return { success: true, txHash: tx.hash, verifiedCancelled: true };
+    });
   } catch (error) {
     console.error("[Escrow Error] Fallo al cancelar escrow:", error.reason || error.message);
+    if (isNonceError(error)) {
+      try { const { provider, adminWallet } = getRuntime(chainId); await resetNonceFromChain(provider, adminWallet.address); } catch (_) {}
+    }
     return { success: false, error: error.reason || error.message };
   }
 }
@@ -382,9 +402,11 @@ export async function cancelOrderEscrow(orderId, chainId = ESCROW_DEFAULT_CHAIN_
 export async function settleOrderEscrow(
   orderId,
   { sellerAmount, feeAmount, refundAmount },
-  chainId = ESCROW_DEFAULT_CHAIN_ID,
+    chainId = ESCROW_DEFAULT_CHAIN_ID,
 ) {
   try {
+    // A9-nonce: serialize la firma con el resto de txs del admin.
+    return await runExclusive(async () => {
     const { contract } = getRuntime(chainId);
     console.log(
       "[Escrow] Solicitando SETTLE de la Orden: " + orderId + " (chain " + chainId + ") " +
@@ -440,9 +462,13 @@ export async function settleOrderEscrow(
       };
     }
 
-    return { success: true, txHash: tx.hash, verifiedSettled: true };
+        return { success: true, txHash: tx.hash, verifiedSettled: true };
+    });
   } catch (error) {
     console.error("[Escrow Error] Fallo al hacer settle del escrow:", error.reason || error.message);
+    if (isNonceError(error)) {
+      try { const { provider, adminWallet } = getRuntime(chainId); await resetNonceFromChain(provider, adminWallet.address); } catch (_) {}
+    }
     return { success: false, error: error.reason || error.message };
   }
 }
@@ -452,6 +478,8 @@ export async function settleOrderEscrow(
  */
 export async function setEscrowFeeBps(newFeeBps, chainId = ESCROW_DEFAULT_CHAIN_ID) {
   try {
+    // A9-nonce: serialize la firma con el resto de txs del admin.
+    return await runExclusive(async () => {
     const { contract } = getRuntime(chainId);
     console.log(`[Escrow] Solicitando actualización de fee a ${newFeeBps} bps (chain ${chainId})...`);
 
@@ -475,9 +503,13 @@ export async function setEscrowFeeBps(newFeeBps, chainId = ESCROW_DEFAULT_CHAIN_
       };
     }
 
-    return { success: true, txHash: tx.hash, feeBps: Number(newFeeBps) };
+        return { success: true, txHash: tx.hash, feeBps: Number(newFeeBps) };
+    });
   } catch (error) {
     console.error("[Escrow Error] Fallo al actualizar fee:", error.reason || error.message);
+    if (isNonceError(error)) {
+      try { const { provider, adminWallet } = getRuntime(chainId); await resetNonceFromChain(provider, adminWallet.address); } catch (_) {}
+    }
     return { success: false, error: error.reason || error.message };
   }
 }
@@ -517,9 +549,11 @@ export async function setEscrowFeeWallet(
   chainId = ESCROW_DEFAULT_CHAIN_ID,
 ) {
   try {
-    if (!ethers.isAddress(newFeeWallet)) {
+        if (!ethers.isAddress(newFeeWallet)) {
       return { success: false, error: "Dirección de wallet inválida." };
     }
+    // A9-nonce: serialize la firma con el resto de txs del admin.
+    return await runExclusive(async () => {
     const { contract } = getRuntime(chainId);
     console.log(`[Escrow] Solicitando actualizar feeWallet a ${newFeeWallet} (chain ${chainId})...`);
 
@@ -547,12 +581,16 @@ export async function setEscrowFeeWallet(
       };
     }
 
-    return { success: true, txHash: tx.hash, feeWallet: normalizedActual };
+        return { success: true, txHash: tx.hash, feeWallet: normalizedActual };
+    });
   } catch (error) {
     console.error(
       "[Escrow Error] Fallo al actualizar feeWallet:",
       error.reason || error.message,
     );
+    if (isNonceError(error)) {
+      try { const { provider, adminWallet } = getRuntime(chainId); await resetNonceFromChain(provider, adminWallet.address); } catch (_) {}
+    }
     return { success: false, error: error.reason || error.message };
   }
 }

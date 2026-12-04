@@ -41,6 +41,13 @@ import {
   getGasDripParams,
   getChainConfig,
 } from "../config/chains.js";
+// A9-nonce: serialización + gestión de nonce de la wallet admin (compartida).
+import {
+  runExclusive,
+  attachNonceManager,
+  isNonceError,
+  resetNonceFromChain,
+} from "./adminNonceManager.js";
 
 dotenv.config();
 
@@ -93,9 +100,9 @@ function getRuntime(chainId) {
   if (runtimeCache.has(key)) return runtimeCache.get(key);
 
   const rpc = config.chain?.rpc || BSC_PROVIDER_URL;
-  const provider = new ethers.JsonRpcProvider(rpc);
+    const provider = new ethers.JsonRpcProvider(rpc);
   const adminWallet = PRIVATE_KEY
-    ? new ethers.Wallet(PRIVATE_KEY, provider)
+    ? attachNonceManager(new ethers.Wallet(PRIVATE_KEY, provider))
     : null;
 
   const runtime = { provider, adminWallet, config };
@@ -566,14 +573,17 @@ export async function dripGas({
     return { success: false, error: "No pudimos registrar el gas. Intentá de nuevo." };
   }
 
-  try {
+    try {
     console.log(
       `[GasDrip] Enviando ${dripAmount} ${config.nativeSymbol} a ${walletAddress} (${reason}, chain ${config.chainId}, src ${params.source})...`,
     );
-    const tx = await adminWallet.sendTransaction({
-      to: walletAddress,
-      value: amountWei,
-    });
+    // A9-nonce: serializamos la tx con el resto de txs del admin (misma wallet).
+    const tx = await runExclusive(() =>
+      adminWallet.sendTransaction({
+        to: walletAddress,
+        value: amountWei,
+      }),
+    );
     console.log(`[GasDrip] Tx enviada: ${tx.hash}`);
     const receipt = await tx.wait();
 
@@ -605,11 +615,18 @@ export async function dripGas({
       nativeSymbol: config.nativeSymbol,
       blockNumber: receipt.blockNumber,
     };
-  } catch (error) {
+    } catch (error) {
     dripRow.status = "failed";
     dripRow.error = error.reason || error.message;
     await dripRow.save();
     console.error("[GasDrip] Error enviando drip:", error.reason || error.message);
+    // A9-nonce: si fue un choque de nonce, re-sembramos para el próximo intento.
+    if (isNonceError(error)) {
+      try {
+        const { provider, adminWallet: aw } = getRuntime(chainId);
+        await resetNonceFromChain(provider, aw.address);
+      } catch (_) {}
+    }
     return { success: false, error: error.reason || error.message };
   }
 }
@@ -888,12 +905,15 @@ export async function dripGasForAgent({
     return { success: false, error: "No pudimos registrar el gas. Intentá de nuevo." };
   }
 
-  // 5) Transferir gas nativo.
+    // 5) Transferir gas nativo.
   try {
-    const tx = await adminWallet.sendTransaction({
-      to: walletAddress,
-      value: amountWei,
-    });
+    // A9-nonce: serializamos la tx con el resto de txs del admin (misma wallet).
+    const tx = await runExclusive(() =>
+      adminWallet.sendTransaction({
+        to: walletAddress,
+        value: amountWei,
+      }),
+    );
     const receipt = await tx.wait();
     row.txHash = tx.hash;
     row.status = "completed";
@@ -910,6 +930,12 @@ export async function dripGasForAgent({
     row.error = error.reason || error.message || "Error enviando gas.";
     await row.save().catch(() => {});
     console.error("[GasDrip/Agent] Error enviando gas:", row.error);
+    if (isNonceError(error)) {
+      try {
+        const { provider, adminWallet: aw } = getRuntime(chainId);
+        await resetNonceFromChain(provider, aw.address);
+      } catch (_) {}
+    }
     return { success: false, error: row.error };
   }
 }

@@ -24,6 +24,13 @@ import {
   DEFAULT_CHAIN_ID,
   CHAINS,
 } from "../config/chains.js";
+// A9-nonce: serialización + gestión de nonce de la wallet admin (compartida).
+import {
+  runExclusive,
+  attachNonceManager,
+  isNonceError,
+  resetNonceFromChain,
+} from "./adminNonceManager.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -59,10 +66,12 @@ function getAdminWallet(chainId) {
   if (!PRIVATE_KEY) {
     throw new Error("Falta WALLET_PK (o PRIVATE_KEY) en el .env");
   }
-  if (!signerCache.has(chain.chainId)) {
+    if (!signerCache.has(chain.chainId)) {
     signerCache.set(
       chain.chainId,
-      new ethers.Wallet(PRIVATE_KEY, getProvider(chain.chainId)),
+      attachNonceManager(
+        new ethers.Wallet(PRIVATE_KEY, getProvider(chain.chainId)),
+      ),
     );
   }
   return signerCache.get(chain.chainId);
@@ -346,9 +355,11 @@ export async function lockVendorCollateral(
   orderId,
   vendorAddress,
   amountInTokens,
-  chainId = DEFAULT_CHAIN_ID,
+    chainId = DEFAULT_CHAIN_ID,
 ) {
   try {
+    // A9-nonce: serialize la firma con el resto de txs del admin.
+    return await runExclusive(async () => {
     const chain = getChainConfig(chainId);
     console.log(
       `[Blockchain] Bloqueo de ${amountInTokens} ${chain.collateralToken.symbol} ` +
@@ -365,11 +376,15 @@ export async function lockVendorCollateral(
     console.log(`[Blockchain] Bloqueo confirmado en bloque: ${receipt.blockNumber}`);
 
     return { success: true, txHash: tx.hash, chainId: chain.chainId };
+    });
   } catch (error) {
     console.error(
       `[Blockchain Error] Fallo al bloquear colateral (chain ${chainId}):`,
       error.reason || error.message,
     );
+    if (isNonceError(error)) {
+      try { await resetNonceFromChain(getProvider(chainId), getAdminWallet(chainId).address); } catch (_) {}
+    }
     return { success: false, error: error.reason || error.message };
   }
 }
@@ -390,9 +405,11 @@ export async function releaseVendorCollateral(
   orderId,
   vendorAddress,
   feeAmountUsd,
-  chainId = DEFAULT_CHAIN_ID,
+    chainId = DEFAULT_CHAIN_ID,
 ) {
   try {
+    // A9-nonce: serialize la firma con el resto de txs del admin.
+    return await runExclusive(async () => {
     const chain = getChainConfig(chainId);
     console.log(
       `[Blockchain] Liberación de la Orden: ${orderId} (chain ${chain.chainId})...`,
@@ -432,12 +449,16 @@ export async function releaseVendorCollateral(
       };
     }
 
-    return { success: true, txHash: tx.hash, chainId: chain.chainId, verifiedReleased: true };
+        return { success: true, txHash: tx.hash, chainId: chain.chainId, verifiedReleased: true };
+    });
   } catch (error) {
     console.error(
       `[Blockchain Error] Fallo al liberar colateral (chain ${chainId}):`,
       error.reason || error.message,
     );
+    if (isNonceError(error)) {
+      try { await resetNonceFromChain(getProvider(chainId), getAdminWallet(chainId).address); } catch (_) {}
+    }
     return { success: false, error: error.reason || error.message };
   }
 }
@@ -449,6 +470,8 @@ export async function releaseVendorCollateral(
  */
 export async function triggerOrderDispute(orderId, chainId = DEFAULT_CHAIN_ID) {
   try {
+    // A9-nonce: serialize la firma con el resto de txs del admin.
+    return await runExclusive(async () => {
     const chain = getChainConfig(chainId);
     console.log(
       `[Blockchain] Apertura de disputa para Orden: ${orderId} (chain ${chain.chainId})...`,
@@ -459,11 +482,15 @@ export async function triggerOrderDispute(orderId, chainId = DEFAULT_CHAIN_ID) {
     const receipt = await tx.wait();
     console.log(`[Blockchain] Disputa registrada en bloque: ${receipt.blockNumber}`);
     return { success: true, txHash: tx.hash, chainId: chain.chainId };
+    });
   } catch (error) {
     console.error(
       `[Blockchain Error] Fallo al abrir disputa (chain ${chainId}):`,
       error.reason || error.message,
     );
+    if (isNonceError(error)) {
+      try { await resetNonceFromChain(getProvider(chainId), getAdminWallet(chainId).address); } catch (_) {}
+    }
     return { success: false, error: error.reason || error.message };
   }
 }
@@ -477,6 +504,8 @@ export async function cancelVendorCollateral(
   chainId = DEFAULT_CHAIN_ID,
 ) {
   try {
+    // A9-nonce: serialize la firma con el resto de txs del admin.
+    return await runExclusive(async () => {
     const chain = getChainConfig(chainId);
     console.log(
       `[Blockchain] Desanclaje de colateral (0% fee) para Orden: ${orderId} (chain ${chain.chainId})...`,
@@ -511,12 +540,16 @@ export async function cancelVendorCollateral(
       };
     }
 
-    return { success: true, txHash: tx.hash, chainId: chain.chainId, verifiedReleased: true };
+        return { success: true, txHash: tx.hash, chainId: chain.chainId, verifiedReleased: true };
+    });
   } catch (error) {
     console.error(
       `[Blockchain Error] Fallo al cancelar colateral de orden expirada (chain ${chainId}):`,
       error.reason || error.message,
     );
+    if (isNonceError(error)) {
+      try { await resetNonceFromChain(getProvider(chainId), getAdminWallet(chainId).address); } catch (_) {}
+    }
     return { success: false, error: error.reason || error.message };
   }
 }
