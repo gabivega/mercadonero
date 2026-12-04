@@ -171,7 +171,7 @@ administración de fondos (multisig).
 | A8 | Billetera de gas drenable | `gasDripService.js`, `gasRoutes.js` | ❌ abierto |
 | A9 | Una sola clave controla todo (sin multisig) | varios | ⚠️ **parcial** (contratos con admin en 2 pasos) |
 | A10 | Retiro de referidos con condición de carrera | `referralService.js` | ❌ abierto |
-| A11 | Doble gasto de recompensas | `orderController.js` | ❌ abierto |
+| A11 | Doble gasto de recompensas | `orderController.js` | ✅ **cerrado** (mecanismo B0 + cuadre B4) |
 | A12 | Abuso de referidos | `referralService.js` | ❌ abierto |
 | A13 | Sin validar stock/estado/moderación al crear orden | `orderController.js` | ❌ abierto |
 | A14 | Bloqueo de colateral ajeno a costo cero | `orderController.js` | ❌ abierto |
@@ -223,7 +223,7 @@ C5, C6, C7, C8, A1, A2, A3, A4, A5, A6, C3 (backend), C4 (backend), M10, M12.
 5. Límites del gas drip: billetera separada, tope global, reserva atómica (**A8**); mover el
    rate limit por `opType` al backend (hoy vive en `localStorage`).
 6. Condiciones de carrera en referidos/recompensas (**A10, A11**) — `findOneAndUpdate` con
-   condición de saldo.
+   condición de saldo. ✅ **A11 cerrado (mecanismo + cuadre B4)**; A10 resuelto por B7 (retiro manual).
 7. Endurecer la creación de órdenes: stock/estado/moderación (**A13**) y colateral (**A14**).
 8. `npm audit fix` en backend (**A16**).
 
@@ -262,7 +262,7 @@ C5, C6, C7, C8, A1, A2, A3, A4, A5, A6, C3 (backend), C4 (backend), M10, M12.
 | ID | Dice la tabla (§3) | Estado REAL (verificado en código) |
 |---|---|---|
 | **A10** retiro de referidos | ❌ abierto | ✅ **ENDPOINT CERRADO el 2026-12-02 (`50ad08c`)**: `withdrawMyReferral` ahora responde **410 `WITHDRAW_DISABLED`** y NO toca saldos; el botón del front está visible pero deshabilitado y sin acción. El pago on-chain **sigue sin implementarse** — el retiro se resuelve **MANUALMENTE** (el usuario no estaba perdiendo saldo porque no se usaba el retiro, pero era un riesgo latente: un cliente viejo o un script sí podía llamar al endpoint). **Falta (ver B7) el endpoint de admin** para descontar el saldo con auditoría al pagar a mano. |
-| **A11** doble gasto de recompensas | ❌ abierto | ✅ **Cerrado en el mecanismo**: `reserveRewardsForOrder` (`rewardsService.js`) usa `findOneAndUpdate` condicional atómico. ⚠️ **Queda un problema de CUADRE**: `orderController.js` cotiza `escrowAmountUsd` ANTES de reservar; si la reserva aplica menos (carrera), el comprador paga de menos y la reserva queda corta. Ver ítem B4 del plan. |
+| **A11** doble gasto de recompensas | ❌ abierto | ✅ **CERRADO (mecanismo + cuadre)**: `reserveRewardsForOrder` (`rewardsService.js`) usa `findOneAndUpdate` condicional atómico (mecanismo), y B4 agregó el **recuadre**: si la reserva aplica menos de lo cotizado, `applyPendingRewards` recalcula `escrowAmountUsd`/`totalAmount`/`productsAmount`/`sellerCredit` con el valor realmente reservado (`computeRewardsAdjustedAmounts`). Cubre bank y crypto individuales. |
 | **A13** stock/estado/moderación al crear orden | ❌ abierto | ⚠️ **Parcial**: el flujo de AGENTES sí valida (`agentOrderService` / `agentBankTransferService` chequean `status:"active"` + `moderation:"approved"` + stock). El flujo HUMANO (`orderController.createOrder`) **no** valida `status`/`moderation`/stock. Riesgo real BAJO: cada orden es de UN vendedor (no hay sobreventa multi-comprador) y el alcance es el propio stock del vendedor. |
 | **A14** bloquear colateral ajeno a costo cero | ❌ abierto | ⚠️ **Real, pero NO a costo cero**: cada orden creada bloquea el saldo del VENDEDOR por 15 min (transferencia). 1.000 órdenes ≈ 1.000 × 15 min de colateral congelado. Es DoS económico y deja rastro (ordens en Mongo + tx on-chain). **Sí entra al pre-lanzamiento.** |
 | **A7** cancelar/rollback cripto sin consultar la cadena | ❌ abierto | ✅ **CERRADO (B3, 2026-12-02)**: `rollbackCryptoOrder` y `cancelCryptoOrder` leen `getEscrow` on-chain ANTES de borrar/cancelar. RPC caído → 502 `CHAIN_UNREACHABLE`; escrow fondeado → NO se borra/cancela como impago, se reconcilia a `paid`/`group_funded` y se registra `releaseRequest` para reembolso. Cierra el escrow huérfano por `findByIdAndDelete` prematuro. |
@@ -315,8 +315,17 @@ Todos backend, sin contratos. En este orden (de mayor a menor gravedad):
    Escrow fondeado → **NO se borra/cancela como impago**: se reconcilia a `paid`/`group_funded`
    y se registra `releaseRequest` para que el admin reembolse (cancel-escrow). Sin depósito
    on-chain (o ya liberado) → se procede. Cierra el escrow huérfano por cancelación prematura.
-4. **B4 · A11-cuadre** — reservar recompensas ANTES de fijar el monto en la orden, o recalcular
-   `escrowAmountUsd` con el valor realmente reservado (`quote.rewardsUsedUsd` efectivo).
+4. **✅ B4 · A11-cuadre (CERRADO)** — `applyPendingRewards` ya no se limita a guardar
+   `rewardsReservedUsd`: si la reserva aplica MENOS de lo cotizado (carrera), **recalcula y
+   persiste** los montos de la orden con el valor realmente reservado (`res.applied`). Se
+   agregó `computeRewardsAdjustedAmounts(order, applied)` en `orderController.js`, que recalcula
+   `financials.escrowAmountUsd`/`rewardsUsedUsd`/`sellerCreditUsd`, `totalAmount`,
+   `productsAmount` y (en crypto) `payment.amountUsdRetained`/`sellerNetUsd` con las mismas
+   fórmulas que usan los handlers al construir la orden. Cubre los flujos **bank y crypto
+   individuales** de `createOrder` y `orderCryptoController` (ambos llaman a `applyPendingRewards`).
+   El group buy queda fuera (no usa recompensas a propósito). **Alcance limitado:** con
+   `REWARDS_CHECKOUT_ENABLED=false` (default) el camino no se ejecuta; queda correcto para cuando
+   se habilite el gasto de recompensas.
 5. **B5 · A8** — tope GLOBAL de gas drip (`GAS_DRIP_MAX_PER_DAY_GLOBAL` en `gasDripService`) +
    fail-closed: si la wallet admin está por debajo de un umbral, `/api/gas/ensure` responde 503
    con un mensaje claro en vez de firmar una tx que va a fallar.
@@ -383,4 +392,4 @@ ssh nero "curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4000/api/use
 no está en `true`.
 
 **Orden recomendado:** arrancar por el **Bloque 3** — no requiere redeploy y son los que
-mueven dinero, que hoy están todos abiertos (A7, A8, A10, A11, A13, A14).
+mueven dinero. A7/A10/A11 ya cerrados; quedan A8, A13, A14.

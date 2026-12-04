@@ -237,6 +237,53 @@ const resolveOrderPaymentToken = (token, escrowChain) => {
  * @param {Object} order           documento de orden YA guardado (con _id)
  * @param {Object|null} pendingRewards  { buyerId, sellerId, rewardsUsedUsd, breakdown }
  */
+const computeRewardsAdjustedAmounts = (order, applied) => {
+  // Recalcula, sobre los montos YA COTIZADOS de la orden, el impacto de que la
+  // reserva de recompensas haya aplicado MENOS de lo cotizado (carrera: otra
+  // orden consumió saldo entre el quote y la reserva). Sin esto, el comprador
+  // quedaba pagando un monto descontado con un saldo que en realidad no se
+  // reservó → descuadre (plata "regalada" / SellerCredit sin respaldo).
+  const f = order.financials || {};
+  const productsUsd = Number(f.totalUsd) || 0;
+  const shippingUsd = Number(f.shippingCostUsd) || 0;
+  const feeUsd = Number(f.platformFeeUsd) || 0;
+  const usdRate = Number(f.usdRate) || 0;
+  const shippingArs = Number(order.shippingAmount) || 0;
+  const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+  // Monto que el comprador pone en efectivo/escrow con el saldo REALMENTE
+  // reservado (productos - recompensas + envío íntegro).
+  const escrowAmountUsd = round2(productsUsd - applied + shippingUsd);
+  // Crédito al vendedor = lo que no cobra del escrow (respalda el descuento).
+  const sellerCreditUsd = round2(
+    Math.max(0, productsUsd - feeUsd + shippingUsd - Math.max(0, escrowAmountUsd - feeUsd)),
+  );
+
+  // Mismas fórmulas que usan los handlers al construir la orden:
+  //  - totalAmount: con recompensas se persiste el efectivo (escrowAmountUsd).
+  //  - productsAmount: escrowAmountUsd menos el envío convertido a USD.
+  const totalAmount = escrowAmountUsd;
+  const productsAmount = Math.max(
+    0,
+    round2(escrowAmountUsd - (usdRate > 0 ? shippingArs / usdRate : 0)),
+  );
+
+  const isCrypto = order.payment?.method === "crypto";
+  const fields = {
+    "financials.rewardsUsedUsd": applied,
+    "financials.rewardsReservedUsd": applied,
+    "financials.escrowAmountUsd": escrowAmountUsd,
+    "financials.sellerCreditUsd": sellerCreditUsd,
+    totalAmount,
+    productsAmount,
+  };
+  if (isCrypto) {
+    fields["payment.amountUsdRetained"] = escrowAmountUsd;
+    fields["payment.sellerNetUsd"] = round2(escrowAmountUsd - feeUsd);
+  }
+  return { fields, escrowAmountUsd, sellerCreditUsd };
+};
+
 const applyPendingRewards = async (order, pendingRewards) => {
   if (!pendingRewards || !order?._id) return;
   if (Number(pendingRewards.rewardsUsedUsd) <= 0) return;
@@ -278,24 +325,67 @@ const applyPendingRewards = async (order, pendingRewards) => {
       );
     }
 
-    // Persistimos la reserva efectiva en la orden (para liberar/consumir luego).
-    // Si la reserva aplicó menos de lo pedido (saldo insuficiente por carrera),
-    // ajustamos también el monto efectivo a pagar para que el cuadre sea real.
+        // Persistimos la reserva efectiva en la orden (para liberar/consumir luego).
+    // ⚠️ A11-cuadre (B4): si la reserva aplicó MENOS de lo cotizado (carrera:
+    // otra orden consumió saldo entre el quote y la reserva), NO alcanza con
+    // guardar `rewardsReservedUsd`: hay que RECALCULAR los montos de la orden
+    // para que el comprador pague exactamente el descuento que quedó respaldado
+    // por saldo reservado. Si no, pagaba de menos y el descuento quedaba sin
+    // respaldo (plata "regalada" / SellerCredit descuadrado).
     if (res.success) {
-      await Order.updateOne(
-        { _id: order._id },
-        {
-          $set: {
-            "financials.rewardsReservedUsd": res.applied,
-            "financials.rewardsReservedBreakdown": res.breakdown,
+      const requested = Number(pendingRewards.rewardsUsedUsd) || 0;
+      const applied = Number(res.applied) || 0;
+      const shortfall = requested - applied;
+
+      // Solo recalculamos cuando la reserva aplicó menos de lo pedido y la orden
+      // realmente tenía montos cotizados con el descuento completo.
+      if (applied > 0 && shortfall > 1e-9) {
+        const adjusted = computeRewardsAdjustedAmounts(order, applied);
+        await Order.updateOne(
+          { _id: order._id },
+          {
+            $set: {
+              ...adjusted.fields,
+              "financials.rewardsReservedBreakdown": res.breakdown,
+              "financials.rewardsBreakdown": res.breakdown,
+            },
           },
-        },
-      );
-      order.financials = order.financials || {};
-      order.financials.rewardsReservedUsd = res.applied;
-      order.financials.rewardsReservedBreakdown = res.breakdown;
+        );
+        // Reflejamos los montos recalculados en el doc en memoria.
+        order.financials = order.financials || {};
+        order.financials.rewardsUsedUsd = applied;
+        order.financials.rewardsReservedUsd = applied;
+        order.financials.rewardsReservedBreakdown = res.breakdown;
+        order.financials.rewardsBreakdown = res.breakdown;
+        order.financials.escrowAmountUsd = adjusted.escrowAmountUsd;
+        order.financials.sellerCreditUsd = adjusted.sellerCreditUsd;
+        order.totalAmount = adjusted.fields.totalAmount;
+        order.productsAmount = adjusted.fields.productsAmount;
+        if (order.payment?.method === "crypto") {
+          order.payment.amountUsdRetained = adjusted.fields["payment.amountUsdRetained"];
+          order.payment.sellerNetUsd = adjusted.fields["payment.sellerNetUsd"];
+        }
+        console.warn(
+          `[Rewards] A11-cuadre: reserva aplicó US$ ${applied} de US$ ${requested} ` +
+            `en orden ${order._id} (faltó US$ ${shortfall}). Recalculados montos: ` +
+            `escrow US$ ${adjusted.escrowAmountUsd}, sellerCredit US$ ${adjusted.sellerCreditUsd}.`,
+        );
+      } else {
+        await Order.updateOne(
+          { _id: order._id },
+          {
+            $set: {
+              "financials.rewardsReservedUsd": applied,
+              "financials.rewardsReservedBreakdown": res.breakdown,
+            },
+          },
+        );
+        order.financials = order.financials || {};
+        order.financials.rewardsReservedUsd = applied;
+        order.financials.rewardsReservedBreakdown = res.breakdown;
+      }
       console.log(
-        `[Rewards] Reservado US$ ${res.applied} en orden ${order._id} ` +
+        `[Rewards] Reservado US$ ${applied} en orden ${order._id} ` +
           `(cashback ${res.breakdown.cashbackUsd} + ref ${res.breakdown.referralUsd}). ` +
           `Se consumirá recién al completar; si no, se libera.`,
       );
