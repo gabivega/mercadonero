@@ -332,6 +332,18 @@ NO hay gas sponsorship premium (Crossmint lo exige en plan pago, sin pricing pú
   nativo < `GAS_DRIP_MIN_NATIVE`. Es **multi-chain** (resuelve provider+admin por
   `chainId` vía `getEscrowChainConfig`). Anti-abuso propio: `GAS_DRIP_MAX_PER_DAY`
   (default 5) + auditoría en el modelo `GasDrip`.
+
+- **TOPE GLOBAL + FAIL-CLOSED (A8, cerrado 2026-12):** ademas del tope por usuario, hay un
+  **presupuesto diario en moneda nativa POR RED** (`GAS_DRIP_DAILY_BUDGET_<RED>_NATIVE`, ej.
+  `GAS_DRIP_DAILY_BUDGET_BASE_SEPOLIA_NATIVE`) con **reserva atomica** en `GasDrip`
+  (`globalReservation`), y un **colchon minimo de la wallet admin** (GAS_DRIP_ADMIN_MIN_BALANCE_<RED>_NATIVE).
+  Si el admin no cubre drip+colchon, NO se firma nada y `/api/gas/ensure` responde **503 adminInsufficient**.
+  La reserva global se crea ANTES de firmar (nunca contar y despues entregar). Se aplica IGUAL a
+  `dripGas` y `dripGasForAgent` (misma wallet). 0/sin definir -> tope desactivado.
+
+- **Nonce de la wallet admin:** `WALLET_PK` NO serializa txs. Dos drips concurrentes (o drip +
+  liberacion) chocan con `nonce too low`; el que pierde queda `failed` (no consume presupuesto,
+  es fail-safe) pero es DISPONIBILIDAD. Arreglar con una cola de firmas antes de mainnet.
 - **Endpoint puente:** `POST /api/gas/ensure` (`backend/src/routes/gasRoutes.js`, montado
   en `/api/gas`). Body `{ chain: "polygon-amoy"|"base-sepolia"|"bsc-testnet", opType }`.
   **Idempotente** (si ya tiene gas → `skipped`). 429 si superó el límite diario.
