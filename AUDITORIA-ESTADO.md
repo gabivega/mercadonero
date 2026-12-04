@@ -3,12 +3,10 @@
 > **Documento de traspaso.** Leer esto ANTES de `AUDITORIA-SEGURIDAD-2026-11-27.md`.
 > Ahí está el detalle técnico de cada hallazgo; acá está qué se hizo y qué falta.
 >
-> **Última actualización:** 2 de diciembre de 2026 (re-verificación de A7/A10/A11/A13/A14/M13/M14
-> leyendo el código — ver §7 — y cierre del endpoint de retiro de referidos, A10).
+> **Última actualización:** 2 de diciembre de 2026 (A9-nonce —serialización de nonces de la wallet admin— y B7/A10 —endpoint admin de retiro de referidos— cerrados. Ver §8).
+> **Último commit:** `8de9600` — A9-nonce (serialización de nonces de la wallet admin) y B7/A10 (endpoint admin de retiro de referidos), ambos deployados.
 > Cambios de Agent API: ver `AGENTS.md` §7c-bis.
 
-> **Último commit:** `50ad08c` — *"fix(referidos): deshabilita el retiro (pierde el saldo sin
-> pagar) + tilde en el banner"* (deployado a producción).
 > Commit anterior de cierre de hallazgos: `d372d04` (A1, A2, A4, A5, A6, M10, M12).
 
 ---
@@ -170,7 +168,7 @@ administración de fondos (multisig).
 | A7 | Cancelar orden cripto no consulta la cadena | `orderCryptoController.js` (`cancelOrder` / `rollbackCryptoOrder`) | ✅ **cerrado (B3, 2026-12-02)**: antes de cancelar o borrar se lee `getEscrow` on-chain. RPC caído → 502 `CHAIN_UNREACHABLE`; escrow fondeado → NO se borra/cancela como impago: se reconcilia a `paid`/`group_funded` y se registra `releaseRequest` para reembolso del admin (cancel-escrow). Solo sin depósito (o ya liberado) se borra/cancela. |
 | A8 | Billetera de gas drenable | `gasDripService.js`, `gasRoutes.js` | ✅ **cerrado (B5, 2026-12-02)**: tope GLOBAL por red (`GAS_DRIP_DAILY_BUDGET_<RED>_NATIVE`) con **reserva atómica** en `GasDrip` (fila `pending`/`globalReservation` creada antes de firmar), compartido entre `dripGas` y `dripGasForAgent`; **fail-closed** (`GAS_DRIP_ADMIN_MIN_BALANCE_<RED>_NATIVE`) si la wallet admin no cubre drip+colchón (no se firma nada). Ver §7. |
 | A9 | Una sola clave controla todo (sin multisig) | varios | ⚠️ **parcial** (contratos con admin en 2 pasos) |
-| A10 | Retiro de referidos con condición de carrera | `referralService.js` | ❌ abierto |
+| A10 | Retiro de referidos con condición de carrera | `referralService.js` | ✅ **cerrado (B7, 2026-12-02)**: endpoint público apagado (410) + **endpoint admin** `POST /api/admin/referral/users/:id/withdraw` con claim atómico + auditoría + **idempotencia por `txHash`** (409 si ya registrado) + `GET .../withdrawable`. Botón "Pagar/Retirar" en el panel admin. Probado contra DB real. Ver §8. |
 | A11 | Doble gasto de recompensas | `orderController.js` | ✅ **cerrado** (mecanismo B0 + cuadre B4) |
 | A12 | Abuso de referidos | `referralService.js` | ❌ abierto |
 | A13 | Sin validar stock/estado/moderación al crear orden | `orderController.js` | ❌ abierto |
@@ -261,7 +259,7 @@ C5, C6, C7, C8, A1, A2, A3, A4, A5, A6, C3 (backend), C4 (backend), M10, M12.
 
 | ID | Dice la tabla (§3) | Estado REAL (verificado en código) |
 |---|---|---|
-| **A10** retiro de referidos | ❌ abierto | ✅ **ENDPOINT CERRADO el 2026-12-02 (`50ad08c`)**: `withdrawMyReferral` ahora responde **410 `WITHDRAW_DISABLED`** y NO toca saldos; el botón del front está visible pero deshabilitado y sin acción. El pago on-chain **sigue sin implementarse** — el retiro se resuelve **MANUALMENTE** (el usuario no estaba perdiendo saldo porque no se usaba el retiro, pero era un riesgo latente: un cliente viejo o un script sí podía llamar al endpoint). **Falta (ver B7) el endpoint de admin** para descontar el saldo con auditoría al pagar a mano. |
+| **A10** retiro de referidos | ❌ abierto (texto de §3) | ✅ **CERRADO (B7, 2026-12-02)**: el endpoint público responde 410 `WITHDRAW_DISABLED`, y el pago manual ahora se concilia con el **endpoint admin** (`POST .../withdraw`): claim atómico del saldo + auditoría + **idempotencia por `txHash`**. Front: botón "Pagar/Retirar". Probado contra la DB real. |
 | **A11** doble gasto de recompensas | ❌ abierto | ✅ **CERRADO (mecanismo + cuadre)**: `reserveRewardsForOrder` (`rewardsService.js`) usa `findOneAndUpdate` condicional atómico (mecanismo), y B4 agregó el **recuadre**: si la reserva aplica menos de lo cotizado, `applyPendingRewards` recalcula `escrowAmountUsd`/`totalAmount`/`productsAmount`/`sellerCredit` con el valor realmente reservado (`computeRewardsAdjustedAmounts`). Cubre bank y crypto individuales. |
 | **A13** stock/estado/moderación al crear orden | ❌ abierto | ⚠️ **Parcial**: el flujo de AGENTES sí valida (`agentOrderService` / `agentBankTransferService` chequean `status:"active"` + `moderation:"approved"` + stock). El flujo HUMANO (`orderController.createOrder`) **no** valida `status`/`moderation`/stock. Riesgo real BAJO: cada orden es de UN vendedor (no hay sobreventa multi-comprador) y el alcance es el propio stock del vendedor. |
 | **A14** bloquear colateral ajeno a costo cero | ❌ abierto | ✅ **CERRADO (B6, 2026-12-02)**: la cancelación directa de `updateOrder` ya no deja el lock vivo (deja `releaseRequest` + audita), y `createOrder` limita las órdenes abiertas por comprador (total 6 / por vendedor 2, configurable por env). Es DoS económico; el cap corta el abuso trivial de una cuenta. Ver §8. |
@@ -345,12 +343,17 @@ Todos backend, sin contratos. En este orden (de mayor a menor gravedad):
    ⚠️ **Alcance**: la reserva se confirma releyendo el total (no una transacción de Mongo): ante
    un exceso muy ajustado puede entregarse como máximo UN drip de más antes de cortar. Es
    suficiente como cota de gasto; no es contabilidad exacta.
-6. **A9-nonce (hallazgo nuevo 2026-12-02)** — `WALLET_PK` no gestiona nonces: dos
-   `sendTransaction` concurrentes (dos drips a la vez, o drip + liberación) chocan con
-   `nonce too low`/`already used` y una falla. No es un problema de seguridad (falla cerrado:
-   el drip queda `failed` y NO consume presupuesto), pero SÍ de disponibilidad. Arreglo:
-   serializar las txs del admin con una cola/mutex en memoria (o nonce manager de ethers).
-   Entra junto con A9 (multisig) de cara a mainnet.
+6. **✅ A9-nonce (CERRADO 2026-12-02)** — `WALLET_PK` no gestionaba nonces: dos `sendTransaction` concurrentes (dos
+   drips a la vez, o drip + liberación de escrow) chocaban con `nonce too low`/`already used` y una fallaba
+   (falla cerrado —el drip quedaba `failed` sin consumir presupuesto— pero rompía la disponibilidad).
+   **Arreglo:** nuevo `backend/src/services/adminNonceManager.js` con (1) un **mutex** (`runExclusive`) que
+   serializa la firma+envío de todas las txs del admin, y (2) un **contador de nonce propio** que reemplaza
+   `wallet.getNonce` (ethers v6 pide el nonce vía `getNonce("pending")` en `populateTransaction`). Se aplica a
+   los **3 módulos** que usan la wallet admin: `escrowServices`, `blockchainServices` y `gasDripService`. La
+   firma+envío va DENTRO del mutex; el `tx.wait()` queda FUERA (no se serializa la espera de minado). Ante un
+   error de nonce se re-siembra el contador desde la cadena. **Probado** con provider simulado. ⚠️ La cola es
+   en memoria / por proceso: con PM2 `fork` (1 instancia, como hoy) alcanza; si se pasa a `cluster`/varias
+   instancias hay que usar un lock distribuido.
 6. **✅ B6 · A14 (CERRADO 2026-12-02)** — bloqueo de colateral ajeno a costo cero. Dos
    mitades:
    - **Cancelación sin liberar:** `updateOrder` (rama `updates.status === "cancelled"` con la
@@ -367,20 +370,7 @@ Todos backend, sin contratos. En este orden (de mayor a menor gravedad):
      (default 2) contra un mismo vendedor. `0` (o vacío) desactiva el límite. Corta el abuso
      trivial de saturar holds/locks de un vendedor desde una cuenta. **No** reemplaza la
      barrera definitiva (antigüedad/identidad de cuenta = decisión de negocio); ver B6-future.
-7. **B7 · A10 (claim manual reconciliable)** — endpoint de ADMIN para liquidar un retiro de
-   referidos a mano: `POST /api/admin/referral/users/:id/withdraw` con
-   `{ amountUsd, txHash, note? }`. Debe:
-   - descontar el saldo con **claim atómico** (`findOneAndUpdate` con condición
-     `referral.balance >= amountUsd`), nunca un `user.save()` después de leer;
-   - escribir auditoría en `referral.transactions` (tipo `withdrawal`, `amountUsd`, `txHash`,
-     `by: req.user._id`, `at`) y en `referral.withdrawn`;
-   - rechazar si el usuario no tiene wallet o si `amountUsd` supera el saldo;
-   - ser **idempotente por `txHash`** (un hash ya registrado → 409): evita acreditar dos veces
-     la misma transferencia.
-   Sin esto, el claim manual obliga a tocar Mongo a mano y **no hay cuadre posible** entre la
-   transferencia y el saldo del usuario. Fue la razón por la que se cerró el endpoint público.
-   ⚠️ Al implementar el pago real (tx firmada por el server), este endpoint pasa a ser el
-   fallback del admin.
+7. **✅ B7 · A10 (CERRADO 2026-12-02)** — endpoint de ADMIN para liquidar un retiro de referidos a mano. `POST /api/admin/referral/users/:id/withdraw` con `{ amountUsd, txHash, note? }`: descuenta con **claim atómico** (`findOneAndUpdate` con condición de saldo y sin el mismo `txHash` ya registrado), escribe auditoría en `referral.transactions` (tipo `withdrawn`, `txHash`, nota) y suma a `referral.withdrawn`. Respeta el tope real `computeReferrerWithdrawable`. **Idempotente por `txHash`** (409 si ya registrado → no acredita dos veces). `GET .../withdrawable` indica cuánto transferir. Se agregó `txHash` (String) al subdoc de transacciones (el `refId` es ObjectId). Frontend: botón "Pagar/Retirar" en `AdminReferralRequests`. **Probado contra la DB real**: tope, idempotencia y concurrencia OK.
 
 ### Sesión C — el salto a mainnet
 7. **A9 / multisig** — decisión de NEGOCIO, no técnica. Con quién, cuántas firmas, qué se
@@ -428,4 +418,4 @@ ssh nero "curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4000/api/use
 no está en `true`.
 
 **Orden recomendado:** arrancar por el **Bloque 3** — no requiere redeploy y son los que
-mueven dinero. A7/A8/A10/A11/A14 ya cerrados; quedan A13 y A9 (multisig).
+mueven dinero. A7/A8/A10/A11/A14 y A9-nonce ya cerrados; quedan **A13** (validación al crear orden modo humano) y **A9 (multisig)** — decisión de negocio.
