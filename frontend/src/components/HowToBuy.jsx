@@ -12,7 +12,7 @@ export default function HowToBuy() {
     {
       id: 1,
       title: "Crear tu cuenta con email",
-      detail: "Registrate en segundos con tu correo electrónico para poder comprar o vender en Mercado Nero",
+      detail: "Registrate en segundos con tu correo electrónico para poder comprar o vender en Mercado Nero. No pedimos datos biométricos ni información sensible, solo lo necesario para proteger tu cuenta.",
       icon: UserPlus,
       iconColor: "text-blue-500 bg-blue-50 dark:bg-blue-950/30",
     },

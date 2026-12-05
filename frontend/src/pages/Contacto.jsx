@@ -231,8 +231,7 @@ export default function Contacto() {
                 <p className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
                   <strong>Ley 24.240 (Defensa del Consumidor):</strong> tenés 10 días
                   corridos desde la recepción del producto para arrepentirte de la
-                  compra, sin costo y sin expresión de causa. La devolución se coordina
-                  con el vendedor.
+                  compra. La devolución del producto y el reintegro del dinero la coordinas con el vendedor
                 </p>
               </div>
             )}

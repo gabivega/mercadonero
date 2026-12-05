@@ -17,11 +17,11 @@ const desktopBanners = [
   },
   {
     image: '/assets/img/banner-desktop/agentic-commerce.webp',
-    title: "Preparados para el comercio agéntico",
-    subtitle: "Primer marketplace del mundo donde los agentes pueden operar de forma autónoma",
+    title: "El futuro del e-commerce ya llegó",
+    subtitle: "Somos el primer marketplace construido sobre blockchain donde los agentes de IA pueden explorar y comprar por vos. Estamos preparados desde el dia 1 para el comercio agentico.",
         button: "Conocer más",
     url: "/agentic-commerce",
-    overlay: "bg-black/30"
+    overlay: "bg-black/60"
   },
   {
     image: '/assets/img/banner-desktop/referidos2.webp',
@@ -33,7 +33,7 @@ const desktopBanners = [
   },
   {
     image: '/assets/img/banner-desktop/blockchain.webp',
-    title: "Un marketplace sobre blockchain",
+    title: "Tecnología blockchain para todos",
     subtitle: "Usamos tecnología blockchain para beneficiar a todos con comisiones super bajas y reintegros en usd. Paga con cripto o transferencia bancaria, tu compra está siempre protegida por contratos inteligentes.",
     button: "Empezar a vender",
     url: "/vender",
@@ -54,12 +54,12 @@ const desktopBanners = [
   //   overlay: "bg-black/50" // Degradado estético de izquierda a derecha
   // },
  {
-  image: '/assets/img/banner-desktop/cashback.webp', // Tu nueva imagen
+  image: '/assets/img/banner-desktop/cash.webp', // Tu nueva imagen
   title: "Cashback en USD",
   subtitle: "TODAS tus compras te reintegran el 2.5% del valor del producto, para que ahorres en tus próximas compras.",
   // button: "Empezar a comprar",
-  overlay: "bg-black/60", 
-  url: "/referidos", // O la ruta que le hayas asignado a la pestaña de creadores
+  overlay: "bg-black/70", 
+  // url: "/referidos", // O la ruta que le hayas asignado a la pestaña de creadores
 }
 ]
 
@@ -195,13 +195,13 @@ export default function BannerCarousel() {
         {/* CONTENIDO TEXTUAL (CENTRADO A LA IZQUIERDA CON ESTRETEGIA DE LECTURA) */}
         <div className="absolute inset-0 flex flex-col justify-center px-8 md:px-16 max-w-xl md:max-w-2xl z-10 text-white space-y-2 md:space-y-4 animate-in fade-in slide-in-from-left-4 duration-300">
           {currentBanner.title && (
-            <h2 className="text-1xl md:text-5xl font-black italic uppercase tracking-tighter drop-shadow-md">
+            <h2 className="text-1xl md:text-4xl font-black italic uppercase tracking-tighter drop-shadow-md">
               {currentBanner.title}
             </h2>
           )}
           
           {currentBanner.subtitle && (
-            <p className="text-xs md:text-sm font-medium opacity-90 leading-relaxed drop-shadow">
+            <p className="text-md md:text-md font-medium opacity-90 leading-relaxed drop-shadow">
               {currentBanner.subtitle}
             </p>
           )}

@@ -135,13 +135,13 @@ export default function AgenticCommerce() {
 
           <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
             <Link
-              to="/productos"
+              to="/search?q="
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#F26722] hover:bg-[#d95a1c] text-white text-sm font-bold transition-colors"
             >
               Ver el catálogo <ArrowRight size={16} />
             </Link>
             <Link
-              to="/ayuda/vender"
+              to="/vender"
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-white/10 text-sm font-bold transition-colors"
             >
               Quiero vender

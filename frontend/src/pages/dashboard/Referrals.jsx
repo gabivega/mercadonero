@@ -34,6 +34,7 @@ import {
   formatUsdt,
 } from "../../Utils/referralUtils";
 
+
 // ─────────────────────────────────────────────────────────────────────────────
 // OJO: los datos del ejemplo para visitantes (sin login) viven en
 // `ReferralDemoGrid` (5 productos hardcodeados). Acá sólo se calculan los
@@ -328,8 +329,14 @@ export default function Referrals() {
 
   return (
     <div className="w-full bg-white dark:bg-zinc-950 rounded-2xl border border-gray-100 dark:border-zinc-800/60 overflow-hidden shadow-sm">
-      {/* ── HEADER (sin imagen de fondo, banda con color de marca) ── */}
-      <div className="relative w-full bg-gradient-to-br from-[#F26722] to-orange-600 px-6 md:px-10 py-8 md:py-12">
+      {/* ── HEADER (imagen de fondo con overlay negro para legibilidad) ── */}
+      <div
+        className="relative w-full px-6 md:px-10 py-8 md:py-12 bg-cover bg-center"
+        style={{ backgroundImage: "url(/assets/img/referidos-bg.jpg)" }}
+      >
+        {/* Overlay negro para que el texto blanco siga legible sobre la imagen. */}
+        <div className="absolute inset-0 bg-black/60" aria-hidden="true" />
+        <div className="relative z-10">
         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-white text-[11px] font-bold uppercase tracking-wider mb-3">
           <Coins size={13} /> Programa de referidos
         </span>
@@ -344,10 +351,11 @@ export default function Referrals() {
           )}
         </div>
         <p className="text-xs md:text-sm text-white/90 mt-2 max-w-xl">
-          Compartí productos habilitados y ganá una recompensa en tu wallet por
+                    Compartí productos habilitados y ganá una recompensa en tu wallet por
           cada venta que se concrete con tu enlace. Tu contacto también recibe su
           reintegro: En Mercado Nero, ganamos todos.
         </p>
+        </div>
       </div>
 
       {/* ── CONTENIDO PRINCIPAL ── */}

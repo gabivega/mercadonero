@@ -20,7 +20,7 @@ export default function HelpBuyer() {
           </p>
           <ol className="list-decimal pl-4 space-y-1">
             <li>Seleccionás el producto y avanzás en la plataforma.</li>
-            <li>Realizás una transferencia bancaria directa al CBU/CVU o alias del vendedor o pagas con cripto directo de tu wallet web3.</li>
+            <li>Realizás una transferencia bancaria directa al CBU/CVU o alias del vendedor o pagas con cripto directo de tu wallet web3. Tu pago siempre queda protegido hasta que confirmes la recepcion</li>
             <li>El vendedor verifica el pago, despacha tu producto y vos confirmás la recepción cuando te llega para dar cierre al proceso..</li>
           </ol>
         </>

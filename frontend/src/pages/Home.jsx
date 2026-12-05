@@ -40,6 +40,7 @@ export default function Home() {
         // botón llevaba al catálogo completo, que no tiene relación con lo que
         // se está mostrando. Cuando haya una ruta de destacados, se agrega acá.
       />
+        <HowToBuy />
 
             {/* "Novedades": recientes del catálogo real (no un JSON estático).
           `random` hace que cada carga muestre una selección distinta. Sin
@@ -97,7 +98,6 @@ export default function Home() {
         category="offers"
       />
 
-            <HowToBuy />
 
       {/* ⚠️ Se quitó el carousel duplicado de "Notebooks y Accesorios" (ahora
           está arriba como "Notebooks", en el bloque temático). */}
