@@ -758,10 +758,27 @@ export const getProducts = async (req, res) => {
       if (maxPrice) query.price.$lte = Number(maxPrice);
     }
 
-    // Lógica de ordenamiento manual del front (si el usuario usa el select de ordenar)
+        // ── Lógica de ordenamiento manual del front (select "Ordenar por") ──
+    // ⚠️ Se aplica DESPUÉS del bloque de secciones especiales a propósito: si no,
+    // "recently-added" pisaba `price_asc` y ordenaba por fecha sin avisar.
+    //
+    // El orden se resuelve en MONGO (no en el front) porque recién así la
+    // paginación con "Cargar más" es correcta: ordenar la página ya recortada
+    // daría "los 48 más baratos de los últimos 48".
+    //
+    // En los criterios "por popularidad/calidad" agrego `createdAt: -1` como
+    // desempate: sin él, miles de productos con `sold: 0` (o `rating: 0`)
+    // quedarían en un orden arbitrario e inestable entre requests.
+    //
+    // "relevance" NO se resuelve acá: el backend devuelve por fecha y el front
+    // reordena por score textual (ver SearchResults.jsx). Con un `sort`
+    // desconocido simplemente se ignora y queda el orden por defecto.
     if (sort) {
       if (sort === 'price_asc') sortOptions = { price: 1 };
       if (sort === 'price_desc') sortOptions = { price: -1 };
+      if (sort === 'newest') sortOptions = { createdAt: -1 };
+      if (sort === 'sold_desc') sortOptions = { sold: -1, createdAt: -1 };
+      if (sort === 'rating_desc') sortOptions = { rating: -1, createdAt: -1 };
     }
 
       // --- 3. Ejecutar la Query con el orden dinámico ---
