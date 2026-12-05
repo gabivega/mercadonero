@@ -7,6 +7,13 @@ import {
   adminWithdrawReferral,
 } from "../services/referralService.js";
 import { computeReferrerWithdrawable } from "../services/rewardsService.js";
+// Notificación al admin por Telegram. Se dispara SOLO cuando la solicitud se
+// crea o reabre (no en los early-returns de "ya sos referidor" / "ya está en
+// revisión"), para no spamear al admin cada vez que el usuario refresca.
+import {
+  notifyAdmin,
+  escapeTelegramHtml as tgEsc,
+} from "../services/telegramService.js";
 
 // Helper: ¿el usuario completó sus datos básicos obligatorios?
 // (mismo criterio que usa el checkout y el onboarding).
@@ -89,11 +96,31 @@ export const requestReferral = async (req, res) => {
       });
     }
 
-    // 3) Creamos/reabrimos la solicitud.
+        // 3) Creamos/reabrimos la solicitud.
     user.referralStatus = "pending";
     user.referralRequestedAt = new Date();
     user.referralStatusReason = "";
     await user.save();
+
+    // 4) Avisamos al admin por Telegram (best-effort, NO se espera: si
+    // Telegram falla, la solicitud ya quedó guardada igual).
+    const fullName =
+      [user.firstName, user.lastName].filter(Boolean).join(" ").trim() ||
+      user.username ||
+      "(sin nombre)";
+    notifyAdmin("referral_requested", {
+      header: "🤝 <b>Nueva solicitud de referidor</b>",
+      lines: [
+        `👤 ${tgEsc(fullName)}`,
+        `📧 ${tgEsc(user.email || "—")}`,
+        `🆔 DNI: ${tgEsc(user.dni || "—")} · 📱 ${tgEsc(user.phone || "—")}`,
+        `🕒 ${new Date().toLocaleString("es-AR", {
+          timeZone: "America/Argentina/Buenos_Aires",
+        })}`,
+        `👉 Revisala en el panel: Referidores → Pendientes`,
+      ],
+      data: { userId: String(user._id), email: user.email },
+    }).catch(() => {});
 
     res.status(200).json({
       success: true,
