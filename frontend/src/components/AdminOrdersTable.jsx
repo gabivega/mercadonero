@@ -302,8 +302,14 @@ const handleOpenModal = (order) => {
           inputLabel: 'Obligatorio: por qué se le ejecuta la garantía al vendedor',
           inputPlaceholder: 'Ej: el vendedor nunca despachó y no reintegró pese a los reclamos.',
           inputAttributes: { maxlength: 2000 },
-          inputValidator: (v) =>
-            (v && v.trim().length >= 5) || 'Escribí el motivo (mínimo 5 caracteres).',
+          inputValidator: (v) => {
+            // Devolver `undefined` cuando esta OK: si devolvemos `true`,
+            // SweetAlert lo muestra como mensaje de error ('! true').
+            if (!v || String(v).trim().length < 5) {
+              return 'Escribí el motivo (mínimo 5 caracteres).';
+            }
+            return undefined;
+          },
           showCancelButton: true,
           confirmButtonColor: '#e11d48',
           cancelButtonColor: '#18181b',
