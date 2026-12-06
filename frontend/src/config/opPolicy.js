@@ -49,7 +49,11 @@ export const OP_POLICY = {
     withdraw_collateral: { maxPerHour: 2, minUsd: 5 },
 
     // Depósito de colateral (2 UserOps: approve + deposit → más gas).
-    deposit_collateral: { maxPerHour: 5, minUsd: 20 },
+    // Mínimo BAJADO de US$20 a US$5 (punto 15 del pre-lanzamiento): $20 era un
+    // piso demasiado alto para vendedores chicos, que quedaban sin poder
+    // cubrir garantías de órdenes de poco monto. $5 sigue protegiendo el gas
+    // (un depósito cuesta más de gas de lo que vale si fuera un micro-monto).
+    deposit_collateral: { maxPerHour: 5, minUsd: 5 },
 
     // Fondeo de escrow/pool (compra con cripto). Flujo principal de comprador.
     funding: { maxPerHour: 15 },
