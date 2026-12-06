@@ -19,7 +19,16 @@
 
 import Order from "../models/Order.js";
 import User from "../models/User.js";
-import { lockVendorCollateral, getVendorCollateral } from "./blockchainServices.js";
+// ⚠️ getVendorCollateralMultiChain es OBLIGATORIO acá: lo usan
+// getVendorEffectiveAvailable() y resolveCollateralHold() para detectar en qué
+// red depositó el vendedor. Si falta en el import, ambas funciones tiran
+// "getVendorCollateralMultiChain is not defined" en runtime → el vendedor
+// deposita la garantía y la orden NO se reactiva ("No se pudo activar").
+import {
+  lockVendorCollateral,
+  getVendorCollateral,
+  getVendorCollateralMultiChain,
+} from "./blockchainServices.js";
 import { DEFAULT_CHAIN_ID } from "../config/chains.js";
 import { transitionToStatus } from "./orderHelpers.js";
 import { createNotification } from "./notificationService.js";
