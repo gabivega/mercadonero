@@ -175,7 +175,30 @@ export const makeCreateCryptoOrder = () => {
         : {}),
     });
 
-    const savedCryptoOrder = await newOrderCrypto.save();
+    let savedCryptoOrder;
+    try {
+      savedCryptoOrder = await newOrderCrypto.save();
+    } catch (saveErr) {
+      // Acá SÍ corresponde 500: la orden no existe, no se cobró nada.
+      console.error("[Crypto Order] Falló el save() de la orden:", saveErr.message);
+      return res.status(500).json({
+        success: false,
+        message: "No se pudo crear la orden.",
+        error: saveErr.message,
+      });
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // ⚠️ BLINDAJE (punto 6 del pre-lanzamiento): DESDE ACÁ LA ORDEN YA EXISTE.
+    // ═══════════════════════════════════════════════════════════════════════
+    // Antes, si cualquier paso posterior al save() tiraba (reserva de
+    // recompensas, mail, Telegram), la excepción subía al catch general de
+    // createOrder → 500. Pero la orden YA estaba guardada: el frontend recibía
+    // error, mostraba "Error", no abría el modal del escrow… y la orden
+    // quedaba huérfana (y sin ninguna notificación).
+    //
+    // Ahora TODO lo de acá abajo es best-effort: nunca puede convertir una
+    // orden creada en un error para el cliente.
 
         // ── RESERVAR el descuento por recompensas (si el comprador lo usó) ──
     // Fix de integridad: antes acá se intentaba GASTAR el saldo y acreditar al
@@ -208,6 +231,74 @@ export const makeCreateCryptoOrder = () => {
       }
     }
 
+    // ═══════════════════════════════════════════════════════════════════════
+    // NOTIFICACIONES AL CREAR LA ORDEN CRYPTO (punto 2 / 6 / 11)
+    // ═══════════════════════════════════════════════════════════════════════
+    // Antes este handler NO notificaba NADA al crear la orden: ni mail, ni
+    // in-app, ni Telegram. El admin recién se enteraba cuando el comprador
+    // fondeaba el escrow (y si algo fallaba en el medio, nunca).
+    // Todo es best-effort: un fallo de mail/Telegram NO debe romper la orden.
+    try {
+      const { sendOrderCreatedToBuyerEscrow, sendOrderCreatedToVendor } =
+        await import("../services/sendEmail.js");
+      const { createNotification } = await import("../services/notificationService.js");
+      const { notifyAdmin } = await import("../services/telegramService.js");
+
+      const shortId = savedCryptoOrder._id.toString().slice(-6).toUpperCase();
+      const productsList = (itemsSnapshot || []).map((it) => ({
+        title: it.title,
+        quantity: it.quantity,
+      }));
+
+      // 1) Mail al COMPRADOR: instrucciones de fondeo del escrow.
+      if (buyer?.email) {
+        sendOrderCreatedToBuyerEscrow({
+          buyerEmail: buyer.email,
+          orderId: savedCryptoOrder._id,
+          products: productsList,
+          // El template no recibe el símbolo del token: lo mostramos como
+          // texto en el asunto/cuerpo desde el propio mail.
+          amountUsdt: savedCryptoOrder.totalAmount,
+        }).catch((e) => console.error("[Crypto Order] mail comprador:", e?.message));
+      }
+
+      // 2) Mail al VENDEDOR: nueva venta pendiente de fondeo.
+      if (seller?.email) {
+        sendOrderCreatedToVendor({
+          vendorEmail: seller.email,
+          orderId: savedCryptoOrder._id,
+          products: productsList,
+          amount: savedCryptoOrder.totalAmount,
+        }).catch((e) => console.error("[Crypto Order] mail vendedor:", e?.message));
+      }
+
+      // 3) Notificación in-app al VENDEDOR (campanita).
+      createNotification({
+        recipient: sellerId,
+        type: "order_created",
+        title: "Tenés una nueva venta (pago con cripto)",
+        message: `La orden #${shortId} está esperando que el comprador fondee el escrow en ${escrowTokenSymbol}. Te avisamos cuando el pago quede retenido.`,
+        data: { orderId: savedCryptoOrder._id },
+      }).catch(() => {});
+
+      // 4) Telegram al ADMIN: orden creada por cripto.
+      notifyAdmin("order_created", {
+        header: "🪙 <b>Nueva orden (cripto / escrow)</b>",
+        lines: [
+          `#${shortId} · ${savedCryptoOrder.totalAmount} ARS`,
+          `Comprador: ${buyer?.firstName || buyer?.username || "—"}`,
+          `Vendedor: ${seller?.shop?.name || seller?.username || "—"}`,
+          `Red: chain ${escrowChain.chainId} · ${escrowTokenSymbol}`,
+        ],
+        data: { orderId: savedCryptoOrder._id },
+      }).catch(() => {});
+    } catch (notifyErr) {
+      // Best-effort: la orden ya está creada, esto NUNCA debe frenar la respuesta.
+      console.error(
+        `[Crypto Order] Fallo al notificar la creación de ${savedCryptoOrder._id}:`,
+        notifyErr?.message,
+      );
+    }
     return res.status(201).json({
       success: true,
       message: "Orden creada con pago en criptomonedas. Fondéa el escrow desde tu billetera para que el vendedor pueda despachar.",
@@ -1025,14 +1116,14 @@ export const adminCancelEscrow = async (req, res) => {
       recipient: order.buyer,
       type: "order_cancelled",
       title: "Tu compra fue cancelada y tu dinero devuelto",
-      message: `El admin cancelo la orden #${order._id.toString().slice(-6).toUpperCase()} y los USDT del escrow fueron devueltos a tu billetera.`,
+      message: `El admin cancelo la orden #${order._id.toString().slice(-6).toUpperCase()} y los USD del pago fueron devueltos a tu billetera.`,
       data: { orderId: order._id },
     }).catch(() => {});
     createNotification({
       recipient: order.seller,
       type: "order_cancelled",
       title: "Tu venta fue cancelada (escrow reembolsado)",
-      message: `El admin cancelo la orden #${order._id.toString().slice(-6).toUpperCase()} y devolvio los USDT al comprador.`,
+      message: `El admin cancelo la orden #${order._id.toString().slice(-6).toUpperCase()} y devolvio los USD al comprador.`,
       data: { orderId: order._id },
     }).catch(() => {});
 
