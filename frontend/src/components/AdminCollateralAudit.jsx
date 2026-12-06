@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Clock,
   AlertTriangle,
+  Gavel,
 } from "lucide-react";
 import { usePrivy } from "../Utils/authClient";
 import { formatOrderAmountCompact } from "../Utils/orderAmount";
@@ -149,6 +150,59 @@ const AdminCollateralAudit = () => {
     } finally {
       setBusyOrderId(null);
     }
+  };
+
+  // CAPTURA FORZADA (punto 14): transfiere el lock retenido a la wallet del
+  // proyecto (feeWallet) para resarcir al comprador. Antes la auditoría sólo
+  // ofrecía "Liberar garantía" (devolver al vendedor), así que si el vendedor
+  // estafaba no había forma de compensar al comprador desde acá.
+  // El resarcimiento al comprador es MANUAL y por fuera de la cadena.
+  const forceSeize = async (order) => {
+    const amount = order.onChain?.lockUsd ?? 0;
+    const c = await Swal.fire({
+      title:
+        "<span class='font-black uppercase italic'>¿CAPTURAR la garantía?</span>",
+      html:
+        `Se transfieren <b>${amount} USDT</b> del vendedor de la orden <b>#${order.code}</b> ` +
+        `a la wallet del proyecto (feeWallet) para resarcir al comprador.<br/><br/>` +
+        `<b>La orden se cancela y no se puede deshacer.</b> El reintegro al comprador es MANUAL.`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonColor: "#e11d48",
+      cancelButtonColor: "#18181b",
+      confirmButtonText: "SÍ, CAPTURAR",
+      cancelButtonText: "CANCELAR",
+      ...swalTheme(),
+    });
+    if (!c.isConfirmed) return;
+
+    // Motivo obligatorio (queda en la auditoría de la orden).
+    const { value: note } = await Swal.fire({
+      title: "Motivo de la captura",
+      input: "textarea",
+      inputLabel: "Obligatorio: por qué se le ejecuta la garantía al vendedor",
+      inputPlaceholder: "Ej: no despachó y no reintegró pese a los reclamos.",
+      inputAttributes: { maxlength: 2000 },
+      inputValidator: (v) =>
+        !v || String(v).trim().length < 5
+          ? "Escribí el motivo (mínimo 5 caracteres)."
+          : undefined,
+      showCancelButton: true,
+      confirmButtonColor: "#e11d48",
+      cancelButtonColor: "#18181b",
+      confirmButtonText: "CAPTURAR",
+      cancelButtonText: "CANCELAR",
+      ...swalTheme(),
+    });
+    if (note === undefined) return; // canceló
+
+    await doAction(order, async (token) => {
+      await axios.post(
+        `${import.meta.env.VITE_SERVER_URL}/api/admin/orders/${order.orderId}/force-release-collateral`,
+        { mode: "seize_to_admin", note },
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+    });
   };
 
   // Acción sugerida por el backend → endpoint real.
@@ -463,6 +517,24 @@ const AdminCollateralAudit = () => {
                         </button>
                       ) : (
                         <span className="text-[11px] text-zinc-400">—</span>
+                      )}
+                      {/* CAPTURA FORZADA: sólo si hay lock REAL y la orden no está
+                          completada (si lo está, la garantía ya se liberó al vendedor
+                          legítimamente y no hay nada que capturar). */}
+                      {order.onChain?.locked && order.status !== "completed" && (
+                        <button
+                          onClick={() => forceSeize(order)}
+                          disabled={busy}
+                          title="Capturar la garantía a la wallet del proyecto para resarcir al comprador"
+                          className="mt-2 flex items-center gap-2 px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 text-[11px] font-black uppercase tracking-wider hover:bg-rose-50 dark:hover:bg-rose-950/20 transition disabled:opacity-50"
+                        >
+                          {busy ? (
+                            <RefreshCw size={13} className="animate-spin" />
+                          ) : (
+                            <Gavel size={13} />
+                          )}
+                          Capturar
+                        </button>
                       )}
                     </td>
                   </tr>

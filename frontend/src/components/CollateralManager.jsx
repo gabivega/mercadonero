@@ -1164,12 +1164,17 @@ export default function CollateralManager() {
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
                 {holdingOrders.map((order) => {
-                  // Monto de garantía que retiene el vendedor para esta orden.
+                  // Monto REALMENTE congelado en el contrato para esta orden.
+                  // ⚠️ PUNTO 10: antes se mostraba `sellerNetReleaseUsd`, que es
+                  // "productos − comisión" y NO incluye el envío. Pero lo que se
+                  // congela on-chain es `totalUsd + shippingCostUsd`, así que la
+                  // tabla mostraba 12.26 cuando había 24.80 retenidos. Se toma el
+                  // mismo criterio que lockVendorCollateral/amountToLock.
+                  const productsUsd = Number(order.financials?.totalUsd) || 0;
+                  const shippingUsd = Number(order.financials?.shippingCostUsd) || 0;
+                  const lockedUsd = productsUsd + shippingUsd;
                   const collateralUsd =
-                    Number(order.financials?.sellerNetReleaseUsd) ||
-                    Number(order.financials?.totalUsd) ||
-                    Number(order.totalAmount) ||
-                    0;
+                    lockedUsd > 0 ? lockedUsd : Number(order.totalAmount) || 0;
                   // Comisión total a descontar (base 3% + referidos).
                   const feeUsd = Number(order.financials?.platformFeeUsd || 0);
                   const buyerName =
@@ -1197,6 +1202,11 @@ export default function CollateralManager() {
                         <span className="text-xs font-normal text-gray-400">
                           {COLLATERAL_TOKEN_SYMBOL}
                         </span>
+                        {shippingUsd > 0 && (
+                          <div className="text-[10px] font-normal text-gray-400 mt-0.5">
+                            {productsUsd.toFixed(2)} + {shippingUsd.toFixed(2)} envío
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-2.5 text-right whitespace-nowrap text-rose-500 dark:text-rose-400">
                         -{feeUsd.toFixed(2)}{" "}
