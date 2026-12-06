@@ -364,6 +364,14 @@ const handleSaveBasicData = async () => {
 };
 
         const handleFinalConfirm = async (methodOverride) => {
+    // Nombre del vendedor LOCAL: `sellerName` se declara mas abajo (linea
+    // ~1448) y, al ser un `const`, no existe en este scope. Sin esto el
+    // resumen de pago mostraba "Vendedor:" vacio.
+    const sellerDisplayName =
+      sellerProducts[0]?.seller?.shop?.name ||
+      sellerProducts[0]?.sellerName ||
+      sellerProducts[0]?.seller?.username ||
+      "Vendedor";
     // Método de pago efectivo. Permite forzar "bank_transfer" cuando desde el
     // modal "Necesitás una wallet" el comprador elige "Usar transferencia",
     // sin depender del estado (que aún no se actualizó en este mismo render).
@@ -484,7 +492,7 @@ const step1 = await Swal.fire({
             ⚡ <span>Ganás <b>2.5%</b> de cashback en <b>USDT</b> sobre tus productos (se acredita al completar la compra).</span>
           </p>
         </div>
-        <p style="margin: 10px 0 0 0; font-size: 0.85rem;">👤 <b>Vendedor:</b> ${escapeHtml(sellerName)}</p>
+        <p style="margin: 10px 0 0 0; font-size: 0.85rem;">👤 <b>Vendedor:</b> ${escapeHtml(sellerDisplayName)}</p>
       </div>
 
                         <div style="margin-bottom: 15px;">
@@ -674,6 +682,20 @@ const step1 = await Swal.fire({
       </div>
       <p>Transferí y presioná el botón de abajo para avisarle al vendedor.</p>
       <p>Tenés 15 minutos o la orden se cancela.</p>
+
+      ${/* PUNTO 9: proteccion visible + link a verificacion on-chain */""}
+      <div style="margin-top: 14px; padding: 12px; border-radius: 10px; background: ${isDark ? '#052e1b' : '#ecfdf5'}; border: 1px solid ${isDark ? '#065f46' : '#a7f3d0'};">
+        <p style="margin: 0 0 6px 0; font-weight: bold; color: ${isDark ? '#6ee7b7' : '#047857'};">Compra protegida por garantía en colateral</p>
+        <p style="margin: 0; font-size: 0.85rem; color: ${isDark ? '#a7f3d0' : '#065f46'};">
+          El vendedor tiene un saldo bloqueado en un contrato inteligente como garantía de tu
+          compra. No se libera hasta que confirmes que recibiste el producto.
+        </p>
+        <p style="margin: 8px 0 0 0; font-size: 0.8rem;">
+          <a href="/order/${newOrderId}" style="color: #3483fa; font-weight: bold;">
+            Ver el saldo bloqueado de esta orden →
+          </a>
+        </p>
+      </div>
     </div>
   `,
           icon: "info",
@@ -915,6 +937,7 @@ const step1 = await Swal.fire({
           ${rewardsDiscountArs > 0 ? `<p style="margin: 2px 0; font-size: 0.78rem; color:#10b981;">🎁 Saldo de recompensas: -${formatMoney(rewardsDiscountArs)} ARS</p>` : ""}
           <p style="margin: 2px 0; font-size: 0.78rem;">🚚 Envío: ${shippingTotal > 0 ? "$" + formatMoney(shippingTotal) + " ARS" : (deliveryMethod === "pickup" ? "Retiro en sucursal (GRATIS)" : "GRATIS")}</p>
           <p style="margin: 2px 0; font-size: 0.78rem;">📍 ${deliveryMethod === "pickup" && selectedPickup ? `Retiro en: ${escapeHtml(selectedPickup.name)}` : `Envío a: ${escapeHtml(selectedAddress.street)} ${escapeHtml(selectedAddress.streetNumber)}, ${escapeHtml(selectedAddress.city)}`}</p>
+          <p style="margin: 2px 0; font-size: 0.78rem;">👤 Vendedor: ${escapeHtml(sellerDisplayName)}</p>
         </div>
 
         <p style="margin: 0 0 8px 0; font-weight: 800; font-size: 0.82rem; text-transform: uppercase; letter-spacing: .04em; color:${isDark ? "#a1a1aa" : "#71717a"};">

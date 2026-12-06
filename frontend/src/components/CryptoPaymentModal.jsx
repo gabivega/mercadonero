@@ -198,6 +198,9 @@ export default function CryptoPaymentModal({
       : (order?.financials?.totalUsd || 0) +
         (order?.financials?.shippingCostUsd || 0);
   const amountStr = totalUsd > 0 ? totalUsd.toFixed(2) : "0.00";
+  // Desglose para el subtítulo del monto (punto 5).
+  const productsUsd = Number(order?.financials?.totalUsd) || 0;
+  const shippingUsd = Number(order?.financials?.shippingCostUsd) || 0;
 
   // ── RESOLVER LA WALLET CROSSMINT (address real que firma) ──
   useEffect(() => {
@@ -554,8 +557,16 @@ export default function CryptoPaymentModal({
                   {amountStr}{" "}
                   <span className="text-lg font-bold">{tokenSymbol}</span>
                 </p>
+                {/* PUNTO 5: antes decía "Sólo Productos (envío es aparte)" pero el
+                    monto de arriba YA incluye el envío. Mostramos el desglose real
+                    (y sólo si hay envío, para no ensuciar el caso simple). */}
                 <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
-                  Sólo Productos (envío es aparte)
+                  {shippingUsd > 0
+                    ? `${productsUsd.toFixed(2)} en productos + ${shippingUsd.toFixed(2)} de envío`
+                    : "Incluye el costo de envío cuando corresponde"}
+                </p>
+                <p className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1 font-semibold">
+                  Queda retenido en un contrato inteligente hasta que confirmes la recepción.
                 </p>
               </div>
               {balance !== null && (

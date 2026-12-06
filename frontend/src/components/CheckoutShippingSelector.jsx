@@ -24,8 +24,9 @@ import PickupPointsModal, { usePickupPoints } from "./PickupPointsModal";
 //
 // • Si el comprador eligió "retiro en sucursal" (deliveryMethod="pickup"),
 //   el envío es GRATIS y no cotizamos.
-// • Si TODOS los productos del vendedor tienen `shipping.free === true`,
-//   tampoco cotizamos (envío $0 / "GRATIS").
+// • Si AL MENOS UN producto del vendedor tiene `shipping.free === true`,
+//   tampoco cotizamos (envío $0 / "GRATIS"). El envío se cobra una sola vez
+//   por pedido, así que alcanza con uno gratis para todo el pedido.
 //
 // Props:
 //   - products: array de productos del vendedor (con shipping.dimensions)
@@ -290,7 +291,7 @@ export default function CheckoutShippingSelector({
     );
   }
 
-  // ── Envío gratis (todos los productos) ──
+  // ── Envío gratis (al menos un producto con shipping.free) ──
   if (isFreeShipping) {
     return (
       <div className="flex gap-2.5 text-sm text-gray-600 dark:text-gray-400">
@@ -341,7 +342,11 @@ export default function CheckoutShippingSelector({
       {/* Opción seleccionada (más barata por defecto) */}
       <label
         className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
-          "border-[#3483fa] bg-blue-50 dark:bg-blue-900/10"
+          // PUNTO 4: antes estaba fijo (siempre azul), así que la opción más
+          // barata se veía seleccionada aunque el comprador eligiera otra.
+          selectedIndex === 0
+            ? "border-[#3483fa] bg-blue-50 dark:bg-blue-900/10"
+            : "border-gray-200 dark:border-gray-800 hover:border-gray-300"
         }`}
       >
         <input

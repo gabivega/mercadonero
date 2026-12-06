@@ -52,8 +52,8 @@ export const sendOrderCreatedToBuyer = async ({
       subject: `[Mercado Nero] Orden #${shortOrderId} - Datos para realizar la transferencia`,
       html: `
         <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 8px;">
-          <h2 style="color: #111;">¡Tu orden fue iniciada!</h2>
-          <p>Realizá la transferencia por el monto exacto para completar tu compra de la orden <strong>#${shortOrderId}</strong>:</p>
+          <h2 style="color: #111;">Tu pedido <strong>#${shortOrderId}</strong> está reservado</h2>
+          <p>Solo falta el pago. Transferí el monto exacto a estos datos y avisanos desde la plataforma:</p>
 
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0 0 8px 0; font-size: 13px; font-weight: bold; color: #333;">Productos:</p>
@@ -71,6 +71,15 @@ export const sendOrderCreatedToBuyer = async ({
           <p style="font-size: 13px; color: #666;">
             Una vez transferido, ingresá a la plataforma y hacé clic en <strong>"Marcar Pago Realizado"</strong>.
           </p>
+
+          <div style="margin-top: 16px; padding: 12px; border-radius: 6px; background-color: #ecfdf5; border: 1px solid #a7f3d0;">
+            <p style="margin: 0; font-size: 13px; color: #065f46;">
+              <strong>Compra protegida por garantía en colateral.</strong><br/>
+              El vendedor tiene un saldo bloqueado en un contrato inteligente como garantía de
+              esta operación. Si algo sale mal, esos fondos responden por vos: no liberamos la
+              garantía hasta que confirmes que recibiste lo que compraste.
+            </p>
+          </div>
         </div>
       `,
     });
