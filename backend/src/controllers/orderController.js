@@ -9,6 +9,11 @@ import {
   getVendorCollateral,
   getVendorCollateralMultiChain,
   triggerOrderDispute,
+  // Resolución forzada de la garantía (ver adminForceReleaseCollateral): el
+  // contrato BLOQUEA releaseOrderCollateral sobre una orden con disputa activa,
+  // así que hace falta resolveDispute / adminSeizeLocked.
+  resolveVendorDispute,
+  seizeVendorCollateral,
 } from "../services/blockchainServices.js";
 import { DEFAULT_CHAIN_ID, getChainConfig } from "../config/chains.js";
 // Config del ESCROW de pagos crypto (multichain + modo de fondeo nativo). Se
@@ -3852,6 +3857,300 @@ const adminReleaseGuarantee = async (req, res) => {
 };
 
 /**
+ * ADMIN FUERZA EL DESTINO DE UNA GARANTÍA CONGELADA (solo admin).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * POR QUÉ EXISTE (bug de plata atrapada, punto 19 del pre-lanzamiento)
+ * ═══════════════════════════════════════════════════════════════════════════
+ * Cuando se abre una disputa, `openDispute` llama a `triggerDispute` on-chain y
+ * el contrato marca `disputes[orderId].isActive = true`. A partir de ahí:
+ *
+ *   - `releaseOrderCollateral` (el que usa adminReleaseGuarantee) arranca con
+ *     `require(!disputes[orderId].isActive)` → REVIERTE "Hay una disputa activa".
+ *   - `cancelVendorCollateral` (fee 0) es la misma función → también revierte.
+ *   - `adminSeizeLocked` exige `!disputes[orderId].isActive` → también revierte.
+ *
+ * Es decir: una orden que pasó por disputa NO tenía NINGÚN camino para mover su
+ * colateral. `close-dispute` solo cambia `dispute.status` en la DB, NO toca el
+ * contrato → el lock quedaba congelado para siempre. Las ÚNICAS funciones del
+ * contrato que destraban eso son `resolveDispute(orderId, vendor, token,
+ * penalize)` y, para órdenes sin disputa on-chain, `adminSeizeLocked`.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * MODOS (body.mode)
+ * ═══════════════════════════════════════════════════════════════════════════
+ *   - "return_to_seller": devuelve el monto al saldo DISPONIBLE del vendedor.
+ *       · Sin disputa on-chain → releaseOrderCollateral(fee 0) (cancel).
+ *       · Con disputa on-chain → resolveDispute(penalize = false).
+ *     Equivale a "el vendedor no tiene culpa / ya devolvió la plata".
+ *
+ *   - "seize_to_admin": TRANSFIERE el monto bloqueado a `feeWallet` (wallet del
+ *     proyecto/admin) para resarcir al comprador.
+ *       · Con disputa on-chain → resolveDispute(penalize = true).
+ *       · Sin disputa on-chain → adminSeizeLocked.
+ *     ⚠️ El resarcimiento al COMPRADOR es MANUAL y por fuera de la cadena.
+ *     La acción es irreversible: no se puede "des-capturar".
+ */
+const adminForceReleaseCollateral = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { mode, note } = req.body || {};
+
+    const MODES = ["return_to_seller", "seize_to_admin"];
+    if (!MODES.includes(mode)) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Indicá qué hacer con la garantía: 'return_to_seller' (devolver al vendedor) o 'seize_to_admin' (capturar para resarcir al comprador).",
+      });
+    }
+    const isSeize = mode === "seize_to_admin";
+    const trimmedNote = String(note || "").trim().slice(0, 2000);
+    if (isSeize && trimmedNote.length < 5) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Para capturar la garantía tenés que escribir el motivo (queda en la auditoría de la orden).",
+      });
+    }
+
+    const order = await Order.findById(orderId);
+    if (!order) return res.status(404).json({ message: "Orden no encontrada" });
+
+    if (order.status === "completed") {
+      return res.status(400).json({
+        success: false,
+        message:
+          "La orden está completada: su garantía ya se liberó al vendedor. No hay nada que forzar.",
+      });
+    }
+    if (order.payment?.method === "crypto" && !order.collateralTxHash) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Esta orden se paga con cripto (escrow) y no tiene garantía de vendedor asociada. El dinero se mueve desde el escrow, no desde la garantía.",
+      });
+    }
+
+    const seller = await User.findById(order.seller);
+    if (!seller || !seller.walletAddress) {
+      return res.status(400).json({
+        success: false,
+        message: "El vendedor no tiene wallet asociada: no se puede operar su garantía.",
+      });
+    }
+
+    const chainId = order.collateralChainId || DEFAULT_CHAIN_ID;
+
+    // Lectura on-chain del lock (fuente de verdad). Fail-closed si el RPC cae
+    // (M14/B2): NUNCA interpretar "no pude leer" como "ya está liberado".
+    const lockState = await getOrderLock(order._id.toString(), chainId);
+    if (!lockState.success) {
+      return res.status(502).json({
+        success: false,
+        code: "CHAIN_UNREACHABLE",
+        message:
+          "No se pudo leer el estado de la garantía on-chain (RPC no disponible). No se movió nada. Reintentá en unos minutos.",
+        error: lockState.error,
+      });
+    }
+    const lockUsd = Number(lockState.lockUsd) || 0;
+    if (lockUsd <= 0) {
+      return res.status(409).json({
+        success: false,
+        code: "NO_ACTIVE_LOCK",
+        message:
+          "La garantía de esta orden ya NO está congelada on-chain (lock = 0). Si la orden quedó en un estado inconsistente, reconciliá el estado desde 'Gestión de Órdenes'.",
+      });
+    }
+
+    const disputeOnChainActive = Boolean(order.dispute?.exists);
+    const disputeOpen =
+      order.dispute?.exists && order.dispute.status === "open";
+
+    let bcResult;
+    let used = "";
+    if (isSeize) {
+      if (disputeOnChainActive) {
+        used = "resolveDispute(penalize=true)";
+        bcResult = await resolveVendorDispute(
+          order._id.toString(),
+          seller.walletAddress,
+          chainId,
+          true,
+        );
+      } else {
+        used = "adminSeizeLocked";
+        bcResult = await seizeVendorCollateral(
+          order._id.toString(),
+          seller.walletAddress,
+          chainId,
+        );
+      }
+    } else {
+      if (disputeOnChainActive) {
+        used = "resolveDispute(penalize=false)";
+        bcResult = await resolveVendorDispute(
+          order._id.toString(),
+          seller.walletAddress,
+          chainId,
+          false,
+        );
+      } else {
+        used = "releaseOrderCollateral(fee=0)";
+        bcResult = await cancelVendorCollateral(
+          order._id.toString(),
+          seller.walletAddress,
+          chainId,
+        );
+      }
+    }
+
+    if (!bcResult.success) {
+      console.error(
+        `[AdminForceRelease] Fallo on-chain en orden ${order._id} (${used}, modo ${mode}):`,
+        bcResult.error,
+      );
+      return res.status(500).json({
+        success: false,
+        message: `No se pudo mover la garantía en la blockchain (${used}).`,
+        error: bcResult.error,
+      });
+    }
+
+    const txHash = bcResult.txHash || order.releaseTxHash || "";
+    const now = new Date();
+    const shortId = order._id.toString().slice(-6).toUpperCase();
+
+    order.releaseTxHash = txHash;
+    order.cancelledBy = "admin";
+    if (!order.cancelledAt && order.status !== "completed") {
+      order.cancelledAt = now;
+    }
+    if (!["completed", "cancelled", "expired"].includes(order.status)) {
+      order.status = "cancelled";
+      order.statusHistory.push({
+        status: "cancelled",
+        changedAt: now,
+        comment: (isSeize
+          ? `Garantía CAPTURADA por el admin (${used}). `
+          : `Garantía DEVUELTA al vendedor por el admin (${used}). `
+        ).trim() + (trimmedNote ? " " + trimmedNote : ""),
+      });
+    }
+
+    // Reflejar en la DB lo que quedó on-chain:
+    //   - captura  → resolved_refund  (a favor del comprador)
+    //   - devolver → resolved_release (a favor del vendedor)
+    if (order.dispute?.exists) {
+      order.dispute.status = isSeize ? "resolved_refund" : "resolved_release";
+      order.dispute.resolvedAt = now;
+      order.dispute.resolvedBy = req.user?._id || null;
+      order.dispute.resolution =
+        (isSeize
+          ? "El admin CAPTURÓ la garantía del vendedor para resarcir al comprador. "
+          : "El admin DEVOLVIÓ la garantía al vendedor. ") + (trimmedNote || "");
+    }
+
+    order.orderActions.push({
+      type: "admin_intervention",
+      initiator: "admin",
+      paidStatus: "unknown",
+      status: "completed",
+      reason:
+        (isSeize
+          ? `Garantía CAPTURADA (${used}) → feeWallet (admin). Resarcimiento al comprador MANUAL. `
+          : `Garantía DEVUELTA al vendedor (${used}). `) +
+        (disputeOpen ? "Disputa abierta cerrada por esta acción. " : "") +
+        (trimmedNote || ""),
+      releaseTxHash: txHash || undefined,
+      createdBy: req.user?._id,
+    });
+
+    await order.save();
+
+    await releaseOrderRewardsReservation(order, {
+      reason: isSeize
+        ? "garantía capturada por el admin"
+        : "garantía devuelta por el admin",
+    });
+
+    const buyer = await User.findById(order.buyer);
+    if (buyer?.email) {
+      sendOrderCancelledToBuyer({
+        buyerEmail: buyer.email,
+        orderId: order._id,
+        amount: order.totalAmount,
+        withRefund: false,
+      }).catch(() => {});
+    }
+    if (seller?.email) {
+      sendOrderCancelledToVendor({
+        vendorEmail: seller.email,
+        orderId: order._id,
+        amount: order.totalAmount,
+        withRefund: false,
+      }).catch(() => {});
+    }
+
+    createNotification({
+      recipient: order.buyer,
+      type: "order_cancelled",
+      title: isSeize
+        ? "Se liberó la garantía a tu favor"
+        : "Tu compra fue cancelada",
+      message: isSeize
+        ? `El equipo de soporte ejecutó la garantía del vendedor de la orden #${shortId} (US$ ${lockUsd}) para resarcirte. Nos vamos a contactar para coordinar la devolución.`
+        : `La orden #${shortId} fue cancelada y la garantía del vendedor liberada. Si corresponde un reintegro, coordinamos con vos.`,
+      data: { orderId: order._id },
+    }).catch(() => {});
+
+    createNotification({
+      recipient: order.seller,
+      type: "order_guarantee_released",
+      title: isSeize ? "TU GARANTÍA FUE EJECUTADA" : "Tu garantía fue liberada",
+      message: isSeize
+        ? `La garantía de US$ ${lockUsd} de la orden #${shortId} fue ejecutada por soporte para resarcir al comprador. Motivo: ${trimmedNote || "ver auditoría de la orden"}.`
+        : `La garantía de la orden #${shortId} fue liberada y volvió a tu saldo disponible.`,
+      data: { orderId: order._id },
+    }).catch(() => {});
+
+    // Espejo en Telegram: el admin debería ver TODA captura.
+    import("../services/telegramService.js")
+      .then(({ notifyAdmin }) =>
+        notifyAdmin(isSeize ? "collateral_seized" : "collateral_released", {
+          header: isSeize
+            ? "🚨 <b>GARANTÍA CAPTURADA</b>"
+            : "🔓 <b>Garantía liberada</b>",
+          lines: [
+            `#${shortId} · US$ ${lockUsd}`,
+            `Vendedor: ${seller?.shop?.name || seller?.username || "—"}`,
+            `Vía: ${used}`,
+            isSeize ? `Motivo: ${trimmedNote}` : null,
+            `Tx: ${txHash || "—"}`,
+          ].filter(Boolean),
+          data: { orderId: order._id },
+        }),
+      )
+      .catch(() => {});
+
+    return res.status(200).json({
+      success: true,
+      message: isSeize
+        ? `Garantía capturada (US$ ${lockUsd}) a la wallet del proyecto. Resarcí al comprador manualmente.`
+        : `Garantía devuelta al vendedor (US$ ${lockUsd}).`,
+      mode,
+      onChainCall: used,
+      txHash,
+      order,
+    });
+  } catch (error) {
+    console.error("Error al forzar el destino de la garantía (admin):", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
  * ADMIN VERIFICA el estado REAL del colateral de una orden on-chain y lo
  * contrasta con lo que la DB cree (releaseTxHash / status).
  *
@@ -5215,6 +5514,7 @@ export {
   requestAdminRelease,
   adminCompleteOrder,
   adminReleaseGuarantee,
+  adminForceReleaseCollateral,
   adminGetCollateralStatus,
   adminCancelOrder,
   retryCollateral,

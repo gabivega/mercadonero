@@ -15,6 +15,7 @@ import {
 import {
   adminCompleteOrder,
   adminReleaseGuarantee,
+  adminForceReleaseCollateral,
   adminCancelOrder,
   adminGetCollateralStatus,
   adminResolvePaymentDispute,
@@ -105,6 +106,15 @@ router.patch('/orders/:orderId/close-dispute', verifyAuth, attachUser, isAdmin, 
 
 // LiberaciÃ³n manual de garantÃ­a del vendedor (solo admin)
 router.patch('/orders/:orderId/release-guarantee', verifyAuth, attachUser, isAdmin, adminReleaseGuarantee);
+
+// FORZAR el destino de una GARANTIA CONGELADA (solo admin).
+// Resuelve el caso en que el contrato BLOQUEA releaseOrderCollateral porque la
+// orden tuvo una disputa on-chain: en ese caso solo sirven resolveDispute o
+// adminSeizeLocked. Body: { mode: 'return_to_seller' | 'seize_to_admin', note }.
+//   return_to_seller -> devuelve el monto al saldo del vendedor.
+//   seize_to_admin   -> captura el monto a feeWallet (admin) para resarcir al
+//                       comprador MANUALMENTE. Exige `note` (auditoria).
+router.post('/orders/:orderId/force-release-collateral', verifyAuth, attachUser, isAdmin, adminForceReleaseCollateral);
 
 // Verificar estado real del colateral on-chain (solo admin) â€” PRIMER paso ante
 // una orden cancelada con garantÃ­a presuntamente congelada.

@@ -554,6 +554,176 @@ export async function cancelVendorCollateral(
   }
 }
 
+/**
+ * ACCIÓN 5: RESOLVER UNA DISPUTA ON-CHAIN (release o captura del lock).
+ *
+ * ⚠️ POR QUÉ EXISTE (bug de plata atrapada):
+ * `releaseOrderCollateral` arranca con
+ *   require(!disputes[_orderId].isActive, "Hay una disputa activa");
+ * y `triggerOrderDispute` (que se llama al abrir una disputa) marca
+ * `disputes[_orderId].isActive = true`. Resultado: una orden que tuvo disputa
+ * NO se puede liberar con releaseOrderCollateral NI con cancelVendorCollateral
+ * (fee 0) — el contrato revierte. La ÚNICA vía son `resolveDispute` (con
+ * penalización o sin ella) o `adminSeizeLocked`.
+ *
+ * `penalize = false` → el monto vuelve al saldo DISPONIBLE del vendedor (sin
+ *   cobrarle nada). Es la resolución "a favor del vendedor / sin culpa".
+ * `penalize = true`  → el monto sale del colateral del vendedor y se transfiere
+ *   a `feeWallet` (wallet del proyecto/admin) para resarcir al comprador. El
+ *   resarcimiento al comprador es MANUAL y por fuera de la cadena.
+ *
+ * El contrato exige que el lock siga existiendo (`orderLocks[_orderId] > 0`) y
+ * que haya una disputa activa. Si el lock ya se resolvió, devolvemos un error
+ * claro en vez de un revert opaco.
+ */
+export async function resolveVendorDispute(
+  orderId,
+  vendorAddress,
+  chainId = DEFAULT_CHAIN_ID,
+  penalize = false,
+) {
+  try {
+    // A9-nonce: serialize la firma con el resto de txs del admin.
+    return await runExclusive(async () => {
+      const chain = getChainConfig(chainId);
+      console.log(
+        `[Blockchain] Resolución de disputa para orden ${orderId} (chain ${chain.chainId}) — ` +
+          `penalize=${penalize}...`,
+      );
+      const contract = getPoolContract(chain.chainId);
+      const tx = await contract.resolveDispute(
+        orderId,
+        vendorAddress,
+        chain.collateralToken.address,
+        penalize,
+      );
+      console.log(`[Blockchain] Tx de resolución de disputa enviada: ${tx.hash}`);
+
+      const receipt = await tx.wait();
+      console.log(
+        `[Blockchain] Disputa resuelta en bloque: ${receipt.blockNumber}`,
+      );
+
+      // ⚠️ Igual que en release/cancel: no confiamos sólo en que la tx se minó.
+      // Tiene que haber DESAPARECIDO el lock on-chain. Si sigue vivo, es un
+      // falso positivo y NO podemos registrar la resolución como exitosa.
+      const verification = await verifyOrderReleased(orderId, chain.chainId);
+      if (!verification.released) {
+        console.warn(
+          `[Blockchain] ⚠️ La tx ${tx.hash} se minó pero la orden ${orderId} SIGUE ` +
+            `con saldo bloqueado (${verification.lockUsd} ${chain.collateralToken.symbol}).`,
+        );
+        return {
+          success: false,
+          txHash: tx.hash,
+          chainId: chain.chainId,
+          error:
+            "La transacción se minó pero el colateral sigue congelado en el contrato. Verificá el lock on-chain manualmente.",
+          verifiedReleased: false,
+        };
+      }
+
+      return {
+        success: true,
+        txHash: tx.hash,
+        chainId: chain.chainId,
+        penalized: Boolean(penalize),
+        verifiedReleased: true,
+      };
+    });
+  } catch (error) {
+    console.error(
+      `[Blockchain Error] Fallo al resolver disputa (chain ${chainId}):`,
+      error.reason || error.message,
+    );
+    if (isNonceError(error)) {
+      try {
+        await resetNonceFromChain(
+          getProvider(chainId),
+          getAdminWallet(chainId).address,
+        );
+      } catch (_) {}
+    }
+    return { success: false, error: error.reason || error.message };
+  }
+}
+
+/**
+ * ACCIÓN 6: EJECUTAR (capturar) el lock de una orden SIN disputa activa.
+ *
+ * `adminSeizeLocked` toma el saldo BLOQUEADO de esa orden puntual y lo
+ * transfiere a `feeWallet` (proyecto/admin) para resarcir al comprador. Es una
+ * medida PRIVATIVA y auditada: usar sólo cuando el vendedor defraudó y NO hay
+ * disputa on-chain abierta (si la hay, el contrato exige resolverla primero con
+ * `resolveVendorDispute(penalize=true)`).
+ *
+ * El resarcimiento al comprador es manual, por fuera de la cadena.
+ */
+export async function seizeVendorCollateral(
+  orderId,
+  vendorAddress,
+  chainId = DEFAULT_CHAIN_ID,
+) {
+  try {
+    // A9-nonce: serialize la firma con el resto de txs del admin.
+    return await runExclusive(async () => {
+      const chain = getChainConfig(chainId);
+      console.log(
+        `[Blockchain] CAPTURA (seize) del lock de la orden ${orderId} (chain ${chain.chainId})...`,
+      );
+      const contract = getPoolContract(chain.chainId);
+      const tx = await contract.adminSeizeLocked(
+        orderId,
+        vendorAddress,
+        chain.collateralToken.address,
+      );
+      console.log(`[Blockchain] Tx de captura enviada: ${tx.hash}`);
+
+      const receipt = await tx.wait();
+      console.log(`[Blockchain] Captura confirmada en bloque: ${receipt.blockNumber}`);
+
+      // Misma verificación que en resolve/release: el lock debe desaparecer.
+      const verification = await verifyOrderReleased(orderId, chain.chainId);
+      if (!verification.released) {
+        console.warn(
+          `[Blockchain] ⚠️ La tx ${tx.hash} se minó pero la orden ${orderId} SIGUE ` +
+            `con saldo bloqueado (${verification.lockUsd} ${chain.collateralToken.symbol}).`,
+        );
+        return {
+          success: false,
+          txHash: tx.hash,
+          chainId: chain.chainId,
+          error:
+            "La transacción se minó pero el colateral sigue congelado en el contrato. Verificá el lock on-chain manualmente.",
+          verifiedReleased: false,
+        };
+      }
+
+      return {
+        success: true,
+        txHash: tx.hash,
+        chainId: chain.chainId,
+        seized: true,
+        verifiedReleased: true,
+      };
+    });
+  } catch (error) {
+    console.error(
+      `[Blockchain Error] Fallo al capturar colateral (chain ${chainId}):`,
+      error.reason || error.message,
+    );
+    if (isNonceError(error)) {
+      try {
+        await resetNonceFromChain(
+          getProvider(chainId),
+          getAdminWallet(chainId).address,
+        );
+      } catch (_) {}
+    }
+    return { success: false, error: error.reason || error.message };
+  }
+}
+
 // ════════════════════════════════════════════════════════════════════════════
 // EXPORTS auxiliares (para otros servicios/rutas que necesiten las primitivas)
 // ════════════════════════════════════════════════════════════════════════════

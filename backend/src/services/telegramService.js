@@ -99,6 +99,10 @@ export const EVENT_CATALOG = {
   escrow_release_requested: { label: "Vendedor pidió liberar escrow", default: true, group: "Riesgo" },
   collateral_soon_to_expire: { label: "Garantía pendiente (vendedor debe depositar)", default: true, group: "Riesgo" },
   collateral_released: { label: "Garantía liberada", default: false, group: "Riesgo" },
+  // CAPTURA (seize) de la garantia de un vendedor para resarcir al comprador.
+  // default true: es una accion irreversible sobre plata de un tercero y el
+  // admin SIEMPRE tiene que enterarse (aunque la haya disparado el mismo).
+  collateral_seized: { label: "Garantia capturada (a favor del comprador)", default: true, group: "Riesgo" },
 
     // ── Economía / referidos ──
   referral_requested: { label: "Solicitud de referidor", default: true, group: "Economía" },

@@ -275,6 +275,88 @@ const handleOpenModal = (order) => {
       return;
     }
 
+    if (action === 'force_return_collateral' || action === 'force_seize_collateral') {
+      // RESOLUCION FORZADA DE LA GARANTIA (punto 19 pre-lanzamiento).
+      // Existe porque el contrato REVIERTE releaseOrderCollateral cuando la
+      // orden tuvo una disputa on-chain: sin esto, esa garantia quedaba
+      // congelada para siempre. El backend elige la funcion correcta
+      // (resolveDispute vs release/seize) segun el estado real del contrato.
+      const isSeize = action === 'force_seize_collateral';
+
+      const c = await askConfirm(
+        isSeize ? '¿CAPTURAR la garantía del vendedor?' : '¿Devolver la garantía al vendedor?',
+        isSeize
+          ? 'Se TRANSFIERE el monto congelado a la wallet del proyecto (feeWallet) para resarcir al comprador. La orden se cancela y la disputa se cierra a favor del comprador. El reintegro al comprador es MANUAL y esta acción NO se puede deshacer.'
+          : 'Se devuelve el monto congelado al saldo disponible del vendedor. La orden se cancela y la disputa (si había) se cierra a favor del vendedor.',
+        isSeize ? 'SÍ, CAPTURAR GARANTÍA' : 'SÍ, DEVOLVER LA GARANTÍA',
+      );
+      if (!c.isConfirmed) return;
+
+      // Para la captura exigimos un motivo escrito: mueve plata de un tercero
+      // y es irreversible. Queda guardado en la auditoría de la orden.
+      let note = '';
+      if (isSeize) {
+        const { value } = await Swal.fire({
+          title: '<span class="font-black uppercase italic">Motivo de la captura</span>',
+          input: 'textarea',
+          inputLabel: 'Obligatorio: por qué se le ejecuta la garantía al vendedor',
+          inputPlaceholder: 'Ej: el vendedor nunca despachó y no reintegró pese a los reclamos.',
+          inputAttributes: { maxlength: 2000 },
+          inputValidator: (v) =>
+            (v && v.trim().length >= 5) || 'Escribí el motivo (mínimo 5 caracteres).',
+          showCancelButton: true,
+          confirmButtonColor: '#e11d48',
+          cancelButtonColor: '#18181b',
+          confirmButtonText: 'CAPTURAR',
+          cancelButtonText: 'CANCELAR',
+          ...confirmTheme,
+        });
+        if (value === undefined) return; // canceló
+        note = value;
+      } else {
+        const { value } = await Swal.fire({
+          title: 'Nota (opcional)',
+          input: 'textarea',
+          inputPlaceholder: 'Detalle de la devolución...',
+          inputAttributes: { maxlength: 2000 },
+          showCancelButton: true,
+          confirmButtonColor: '#F26722',
+          cancelButtonColor: '#18181b',
+          confirmButtonText: 'DEVOLVER',
+          cancelButtonText: 'CANCELAR',
+          ...confirmTheme,
+        });
+        if (value === undefined) return; // canceló
+        note = value || '';
+      }
+
+      try {
+        Swal.fire({
+          title: isSeize ? 'Capturando garantía...' : 'Devolviendo garantía...',
+          text: 'Firmando la transacción on-chain. Puede tardar unos segundos.',
+          allowOutsideClick: false,
+          didOpen: () => Swal.showLoading(),
+          ...swalTheme,
+        });
+        const res = await axios.post(
+          `${import.meta.env.VITE_SERVER_URL}/api/admin/orders/${orderId}/force-release-collateral`,
+          { mode: isSeize ? 'seize_to_admin' : 'return_to_seller', note },
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+        await okMsg(
+          isSeize ? 'GARANTÍA CAPTURADA' : 'GARANTÍA DEVUELTA',
+          isSeize
+            ? `Se transfirieron los fondos a la wallet del proyecto (${res.data?.onChainCall}). Acordate de resarcir al comprador MANUALMENTE.`
+            : `El monto volvió al saldo disponible del vendedor (${res.data?.onChainCall}).`,
+        );
+        setSelectedOrder(null);
+        setIsModalOpen(false);
+        await refreshOrders(token);
+      } catch (err) {
+        await errMsg(err?.response?.data?.message || 'No se pudo mover la garantía.');
+      }
+      return;
+    }
     if (action === 'close_dispute_buyer' || action === 'close_dispute_seller') {
       // Cerrar la disputa a favor de una de las partes. Solo registra la
       // resolución: el admin mueve fondos/estado con los botones de

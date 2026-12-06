@@ -2,7 +2,7 @@ import React from 'react';
 import {
   X, Package, User, ExternalLink, 
   MapPin, Calendar, ShieldCheck, AlertCircle, FileText,
-  Undo2, Wrench,
+  Undo2, Wrench, Gavel,
 } from 'lucide-react';
 import { isOrderTotalInUsd } from '../Utils/orderAmount';
 
@@ -477,6 +477,34 @@ const AdminOrderModal = ({ order, isOpen, onClose, onAction }) => {
                 )}
             </div>
 
+            {/* ── RESOLUCIÓN FORZADA DE LA GARANTÍA ────────────────────
+                ¿Por qué existe? `releaseOrderCollateral` REVIERTE si la orden
+                tiene una disputa activa on-chain (el contrato la congela con
+                `triggerDispute`). Sin esta salida, la garantía de una orden que
+                pasó por disputa queda congelada para siempre.
+                Visible SIEMPRE que haya lock, incluso en reception_confirmed. */}
+            {!['completed', 'expired'].includes(order.status) &&
+              (order.collateralTxHash || order.releaseRequest?.exists || order.dispute?.exists) && (
+              <div className="sm:col-span-2 rounded-2xl border border-amber-300 dark:border-amber-800/60 bg-amber-50/60 dark:bg-amber-950/20 px-4 py-3">
+                <p className="text-[10px] font-black uppercase tracking-widest text-amber-800 dark:text-amber-400 mb-1 flex items-center gap-1.5">
+                  <Gavel size={13} /> Resolución forzada de la garantía
+                </p>
+                <p className="text-[11px] leading-relaxed text-amber-800/80 dark:text-amber-300/80 mb-3">
+                  Usalo cuando la garantía está congelada y el botón normal no funciona
+                  (p. ej. la orden tuvo una disputa). <b>Devolver</b> libera el monto al
+                  vendedor. <b>Capturar</b> lo transfiere a la wallet del proyecto para
+                  resarcir al comprador: el reintegro es MANUAL y no se puede deshacer.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <ActionButton size="sm" variant="outline-amber" onClick={() => onAction(order._id, 'force_return_collateral')}>
+                    Devolver Garantía al Vendedor
+                  </ActionButton>
+                  <ActionButton size="sm" variant="rose" onClick={() => onAction(order._id, 'force_seize_collateral')}>
+                    Capturar Garantía (resarcir comprador)
+                  </ActionButton>
+                </div>
+              </div>
+            )}
             {/* ── HERRAMIENTAS DE ADMIN (secundarias) ──────────────────────
                 Agrupadas aparte y más discretas para no competir con las
                 acciones principales. Tamaño uniforme y wrap limpio. */}
