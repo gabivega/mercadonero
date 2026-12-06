@@ -16,6 +16,8 @@ import {
   seizeVendorCollateral,
 } from "../services/blockchainServices.js";
 import { DEFAULT_CHAIN_ID, getChainConfig } from "../config/chains.js";
+// Regla única de envío gratis del pedido (ver utils/shippingRules.js).
+import { isOrderShippingFree } from "../utils/shippingRules.js";
 // Config del ESCROW de pagos crypto (multichain + modo de fondeo nativo). Se
 // mantiene separada del registro de colateral para no mezclar conceptos.
 import {
@@ -654,6 +656,7 @@ const createOrder = async (req, res) => {
         let maxShippingCost = 0;
     let calculatedTotal = 0;
 
+
     // ─────────────────────────────────────────────────────────────
     // VALIDACIÓN DEL VENDEDOR
     // Verificamos que el vendedor exista y no sea el propio comprador
@@ -858,7 +861,8 @@ const createOrder = async (req, res) => {
       calculatedTotal += itemTotal;
 
 
-            const shippingCost = actualProduct.shipping?.free
+            const productIsFreeShipping = actualProduct.shipping?.free === true;
+      const shippingCost = productIsFreeShipping
         ? 0
         : actualProduct.shipping?.cost || 0;
       // Si el comprador eligió RETIRO EN SUCURSAL, no se cobra envío (GRATIS).
@@ -914,9 +918,17 @@ const createOrder = async (req, res) => {
     //  • Todos los productos con envío gratis/digitales → GRATIS ($0).
     //  • Envío a domicilio → cotizamos por Zipnova y usamos la opción elegida.
     // ─────────────────────────────────────────────────────────────
-    const allFreeShipping = itemsSnapshot.every(
-      (it) => it.shipping?.free || it.shipping?.isDigital,
-    );
+    // ⚠️ PUNTO 20: antes esto era `every(...)`, así que un pedido con UN
+    // producto de envío gratis + otro con costo terminaba COBRANDO el envío,
+    // contradiciendo el beneficio que el propio vendedor había activado.
+    // Ahora `isOrderShippingFree` = "al menos uno con envío gratis".
+    const allFreeShipping = isOrderShippingFree(itemsSnapshot);
+    if (allFreeShipping) {
+      // El pedido ya califica para envío gratis: no se cobra flete ni se
+      // cotiza por encima. También neutralizamos el costo fijo calculado en
+      // el loop, así el monto de la orden y el colateral a congelar coinciden.
+      maxShippingCost = 0;
+    }
 
     // ─────────────────────────────────────────────────────────────
     // MODO DE ENVÍO A DOMICILIO DEL PEDIDO

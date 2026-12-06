@@ -507,7 +507,7 @@ const step1 = await Swal.fire({
             ? `<p style="margin: 5px 0;">🏪 <b>Punto de entrega:</b> ${escapeHtml(selectedShipping.pickupPoint.name)} — ${escapeHtml([selectedShipping.pickupPoint.street, selectedShipping.pickupPoint.streetNumber].filter(Boolean).join(" "))}, ${escapeHtml(selectedShipping.pickupPoint.city || "")}</p>`
             : ""
         }
-        <p style="margin: 5px 0;">🚚 <b>Despacho:</b> El vendedor entrega en <b>${escapeHtml(sellerProducts[0]?.shipping?.shippingTime || "48h")}</b></p>
+        <p style="margin: 5px 0;">🚚 <b>Despacho:</b> El vendedor entrega dentro de <b>${escapeHtml(sellerProducts[0]?.shipping?.shippingTime || "48h")}</b></p>
         <p style="margin: 10px 0 0 0; font-size: 0.8rem; color: #10b981; display: flex; align-items: center; gap: 4px;">
           🛡️ Compra protegida por Mercado Nero
         </p>
@@ -673,7 +673,7 @@ const step1 = await Swal.fire({
         </p>
       </div>
       <p>Transferí y presioná el botón de abajo para avisarle al vendedor.</p>
-      <p>Tenés 15 minutos o la orden expira automáticamente.</p>
+      <p>Tenés 15 minutos o la orden se cancela.</p>
     </div>
   `,
           icon: "info",
@@ -1149,9 +1149,10 @@ const step1 = await Swal.fire({
     // envío a domicilio no-gratuito.
     const usesZipnovaQuote = useMemo(() => {
       if (deliveryMethod === "pickup") return false;
-      const allFree = sellerProducts.every(
-        (p) => p.shipping?.free || p.shipping?.isDigital,
-      );
+      // PUNTO 20: basta con UN producto de envío gratis para que todo el
+      // pedido salga $0 (el envío se cobra una sola vez por pedido; cobrar el
+      // flete del otro producto contradice el beneficio que activó el vendedor).
+      const allFree = sellerProducts.some((p) => p.shipping?.free === true);
       if (allFree) return false;
       return homeDeliveryMode === "zipnova";
     }, [sellerProducts, deliveryMethod, homeDeliveryMode]);
@@ -1217,9 +1218,10 @@ const total = useMemo(() => {
   if (deliveryMethod === "pickup") return 0;
 
   // ¿Todos los productos tienen envío gratis (o son digitales)?
-  const allFree = sellerProducts.every(
-    (p) => p.shipping?.free || p.shipping?.isDigital,
-  );
+  // PUNTO 20: basta con UN producto de envío gratis para que todo el
+  // pedido salga $0 (el envío se cobra una sola vez por pedido; cobrar el
+  // flete del otro producto contradice el beneficio que activó el vendedor).
+  const allFree = sellerProducts.some((p) => p.shipping?.free === true);
   if (allFree) return 0;
 
   // Modo "fixed": el envío es el precio FIJO que definió el vendedor.
@@ -1242,15 +1244,24 @@ const total = useMemo(() => {
   return 0;
 }, [sellerProducts, deliveryMethod, selectedShipping, homeDeliveryMode, fixedShippingCost]);
 
+// ¿El pedido califica para ENVÍO GRATIS? (punto 20: basta con UN producto
+// de envío gratis). Se muestra en el resumen para que el comprador no dude
+// de si le van a cobrar el flete al confirmar.
+const orderShipsFree = useMemo(() => {
+  if (deliveryMethod === "pickup") return false;
+  return sellerProducts.some((p) => p.shipping?.free === true);
+}, [sellerProducts, deliveryMethod]);
+
 // ¿Estamos esperando la cotización del envío? Solo en modo "zipnova" (envío a
 // domicilio, no gratis, sin opción cotizada todavía). Se usa para mostrar
 // "A cotizar" en el resumen en lugar de un "Gratis" engañoso. En modo "fixed"
 // o "arrange" NUNCA queda pendiente (no hay nada que cotizar).
 const shippingPending = useMemo(() => {
   if (deliveryMethod === "pickup") return false;
-  const allFree = sellerProducts.every(
-    (p) => p.shipping?.free || p.shipping?.isDigital,
-  );
+  // PUNTO 20: basta con UN producto de envío gratis para que todo el
+  // pedido salga $0 (el envío se cobra una sola vez por pedido; cobrar el
+  // flete del otro producto contradice el beneficio que activó el vendedor).
+  const allFree = sellerProducts.some((p) => p.shipping?.free === true);
   if (allFree) return false;
   // Solo el modo zipnova requiere esperar una cotización.
   if (homeDeliveryMode !== "zipnova") return false;
@@ -1794,6 +1805,18 @@ if (!authenticated ||  !dbUser ) {
                   un aviso de que el envío se coordina después. */}
               {selectedAddress && (
                 <div className="mt-6 pt-6 border-t border-zinc-100 dark:border-zinc-800">
+                  {orderShipsFree && (
+                    <div className="flex items-start gap-3 p-4 rounded-2xl border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/10 mb-3">
+                      <Truck className="text-green-600 dark:text-green-400 shrink-0 mt-0.5" size={18} />
+                      <div>
+                        <p className="text-sm font-semibold text-green-700 dark:text-green-400">Envío GRATIS</p>
+                        <p className="text-xs text-green-700/80 dark:text-green-400/80">
+                          Tu pedido incluye al menos un producto con envío gratis, así
+                          que el flete de todo el pedido lo cubre el vendedor.
+                        </p>
+                      </div>
+                    </div>
+                  )}
                   {usesZipnovaQuote ? (
                     <>
                       <h4 className="flex items-center gap-2 font-bold text-gray-800 dark:text-gray-100 mb-4 text-sm">

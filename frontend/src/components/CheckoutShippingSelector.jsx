@@ -90,13 +90,14 @@ export default function CheckoutShippingSelector({
   const [selectedPickupPoint, setSelectedPickupPoint] = useState(null);
   const [showPointsModal, setShowPointsModal] = useState(false);
 
-  // ¿El pedido tiene envío gratis? Basta con que TODOS los productos del
-  // vendedor tengan shipping.free === true, o que algún producto sea digital.
+  // ¿El pedido tiene envío gratis?
+  // PUNTO 20: el envío se cobra UNA sola vez por pedido, así que basta con que
+  // UN producto tenga shipping.free === true para que todo el pedido salga $0.
+  // Antes era `every(...)`: con 1 producto gratis + 1 con costo, el selector
+  // seguía cotizando y cobrando el flete.
   const isFreeShipping = useMemo(() => {
     if (!products.length) return true;
-    return products.every(
-      (p) => p.shipping?.free === true || p.shipping?.isDigital === true,
-    );
+    return products.some((p) => p.shipping?.free === true);
   }, [products]);
 
   // Valor declarado = suma de productos (precio efectivo × cantidad). No
