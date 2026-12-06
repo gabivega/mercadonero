@@ -1,0 +1,153 @@
+PENDIENTES PRE-LANZAMIENTO — ESTADO AL CIERRE
+================================================================================
+Todos los puntos del listado original (1 a 20) fueron revisados y cerrados.
+Este archivo queda como registro: que se hizo, que decision se tomo y que
+queda para DESPUES del lanzamiento.
+
+Ultimo commit desplegado: bbd2d2b
+
+
+================================================================================
+RESUELTOS (en produccion)
+================================================================================
+
+1- Checkout crypto con menos info que transferencia  -> RESUELTO
+   Commit: bbd2d2b
+   El resumen de pago crypto no mostraba el VENDEDOR. Se agrego.
+   (Ya tenia desglose de productos / envio / proteccion, ver #5 y #9.)
+
+2- Orden creada con cripto: sin notificacion de Telegram al admin -> RESUELTO
+   Commit: 25431ea
+   La creacion de orden crypto NO notificaba NADA (ni mail, ni in-app, ni
+   Telegram). Ahora manda: mail al comprador (instrucciones de fondeo),
+   mail al vendedor, notificacion in-app al vendedor y Telegram al admin.
+
+3- Orden crypto: confirma recepcion, admin no notificado por Telegram -> RESUELTO
+   Commit: 938e081
+   El evento `reception_confirmed` existia en el catalogo de Telegram pero
+   NADIE lo disparaba. Ahora se espeja al confirmar la recepcion.
+
+4- Checkout: el metodo de envio por defecto quedaba con fondo azul -> RESUELTO
+   Commit: bbd2d2b
+   La opcion mas barata tenia `bg-blue-50` HARDCODEADO: se veia "seleccionada"
+   aunque el comprador eligiera otra. El radio si respondia (de ahi que el
+   checkbox andaba). Ahora el estilo depende de selectedIndex.
+
+5- Modal crypto: "Solo Productos (envio es aparte)" cuando se cobra envio -> RESUELTO
+   Commit: bbd2d2b
+   El monto grande YA incluia el envio; el texto lo contradecia.
+   Ahora muestra el desglose real (productos + envio).
+
+6- Orden crypto: error 500 pero el pago se realizo, sin notificaciones -> RESUELTO
+   Commit: 25431ea
+   Causa: si algo fallaba DESPUES del save() (reserva de recompensas, mail,
+   Telegram), la excepcion subia al catch general de createOrder -> 500.
+   Pero la orden YA estaba guardada y el modal del escrow lo abre el frontend
+   SOLO con 201 -> orden huerfana, sin escrow y sin avisos.
+   Fix: el save() tiene su propio try/catch; todo lo posterior es best-effort.
+   NOTA: la excepcion original queda logueada con prefijo "[Crypto Order]".
+
+7- JWT de wallet vencido con sesion inactiva -> NO SE REPRODUJO
+   Probado con 2 sesiones abiertas mucho tiempo y se firmaron transacciones
+   sin problemas. Se cierra como "monitorear": si vuelve a aparecer, revisar
+   la expiracion del token de Crossmint vs. el de Supabase.
+
+8- Ordenes sin colateral no se reactivan al depositar
+   (getVendorCollateralMultiChain is not defined) -> RESUELTO
+   Commit: 61cf5f1 (import faltante en collateralHoldService).
+
+9- Datos bancarios: recordar la proteccion por garantia en colateral -> RESUELTO
+   Commit: bbd2d2b
+   Se agrego al modal de confirmacion el bloque "Compra protegida por garantia
+   en colateral" + link a la orden para verificar el saldo bloqueado on-chain.
+   Tambien se agrego al mail.
+   PENDIENTE DE PRODUCTO: revisar el plazo de 15 minutos para transferir.
+   (Hoy la orden se cancela a los 15 min. A estudiar si conviene extenderlo.)
+
+10- CollateralManager: la Garantia mostraba el monto SIN envio -> RESUELTO
+    Commit: b136f94
+    La tabla usaba `sellerNetReleaseUsd` (productos - comision, sin envio)
+    mientras el contrato congela `totalUsd + shippingCostUsd`.
+    Ej real: se veian 12.26 USDC cuando habia 24.80 retenidos.
+    Ahora muestra el monto real + desglose (productos + envio).
+
+11- Orden por transferencia: admin no recibe Telegram al crearse -> RESUELTO
+    Commit: 938e081
+    El Telegram ya se mandaba, pero se pasaba `seller: username` (campo que el
+    template IGNORA) -> el admin veia "Vendedor: undefined".
+    Corregido: se pasan vendorName / vendorAlias / vendorCbu reales.
+
+12- Mail "Tu orden fue iniciada / transferi para COMPLETAR TU COMPRA" -> RESUELTO
+    Commit: bbd2d2b
+    Ahora: "Tu pedido #XXX esta reservado. Solo falta el pago."
+
+13- Vendedor solicita cancelacion: admin sin Telegram -> RESUELTO
+    Commit: 938e081
+    `sendAdminCancellationRequest` solo mandaba mail. Se espeja con el evento
+    `escrow_release_requested` (que tambien estaba huerfano en el catalogo).
+
+14- Capturar la garantia (no solo liberarla) desde Auditoria de Colateral -> RESUELTO
+    Commit: b136f94
+    Se agrego el boton "Capturar" (icono Gavel) en las filas con lock real y
+    orden no completada. Pide confirmacion + motivo obligatorio y llama a
+    POST /api/admin/orders/:id/force-release-collateral con
+    mode=seize_to_admin. Transfiere el lock a la feeWallet.
+    IMPORTANTE: el resarcimiento al comprador es MANUAL, por fuera de la
+    plataforma. La captura NO se puede deshacer.
+
+15- Deposito minimo de colateral US$20 -> US$5 -> RESUELTO
+    Commit: 239d40f
+    Cambio en frontend/src/config/opPolicy.js (deposit_collateral.minUsd).
+    La UI ya leia el valor de ahi, asi que propago sola.
+
+16- Nuevo usuario compra sin datos bancarios (riesgo de cuentas de terceros)
+    -> DECISION CONSCIENTE: SE LANZA ASI
+    Es un MVP. Endurecerlo hace el flujo mas lento y hoy la prioridad es
+    friccion baja. PENDIENTE PARA DESPUES DEL CRECIMIENTO: exigir o verificar
+    identidad bancaria del comprador antes de operar, porque da lugar a que
+    estafadores usen cuentas de terceros.
+
+17- Comprador abre disputa: al admin solo le llega in-app -> RESUELTO
+    Commit: 938e081
+    Ahora `openDispute` (comprador/vendedor) y `adminOpenDispute` mandan
+    Telegram (evento dispute_opened) con motivo, partes y si hubo lock.
+
+18- Resolucion de disputa por mail a comprador y vendedor -> RESUELTO
+    Commit: 938e081
+    Nuevo template `sendDisputeResolvedNotice`: mail a AMBAS partes indicando a
+    favor de quien quedo y la nota del admin.
+
+19- Disputa a favor del vendedor: no se podia liberar el colateral -> RESUELTO
+    Commit: 9933f18
+    Causa: el contrato NeroCollateral REVIERTE `releaseOrderCollateral` cuando
+    la orden tiene disputa activa (openDispute llama a triggerDispute). Toda
+    orden con disputa tenia el colateral CONGELADO SIN SALIDA.
+    Fix: POST /api/admin/orders/:id/force-release-collateral con dos modos:
+      - return_to_seller -> resolveDispute(penalize=false) o release (sin disputa)
+      - seize_to_admin   -> resolveDispute(penalize=true) o adminSeizeLocked
+    Visible en el modal de la orden (bloque "Resolucion forzada de la garantia"),
+    incluso en reception_confirmed, el estado donde antes no habia ningun boton.
+
+20- Cotizador: 1 producto con envio gratis + otro con costo -> RESUELTO
+    Commit: 32ddfcb
+    La regla estaba escrita como `every(...)` en 4 lugares (backend + checkout +
+    selector). El envio se cobra UNA sola vez por pedido, asi que ahora basta
+    con UN producto con shipping.free para que todo salga $0.
+    Fuente unica: backend/src/utils/shippingRules.js (isOrderShippingFree).
+    NOTA: los productos DIGITALES no activan el envio gratis por si solos
+    (decision deliberada; ademas los digitales todavia no estan habilitados).
+
+
+================================================================================
+QUE SIGUE (post-lanzamiento)
+================================================================================
+- #7  JWT de wallet: reabrir SI VUELVE A PASAR (no se reprodujo).
+- #9b Plazo de 15 minutos para transferir: estudiar si conviene extenderlo.
+- #16 Verificacion de identidad bancaria del comprador (cuentas de terceros).
+- Eventos de Telegram HUERFANOS: el catalogo tiene eventos que nadie dispara.
+  Ya se conectaron reception_confirmed y escrow_release_requested; conviene
+  hacer una pasada final para detectar otros.
+- PROBAR EN PRODUCCION los envios reales de mail/Telegram de los puntos
+  3, 11, 13, 17 y 18 (no se pudieron verificar end-to-end desde el repo).
+- Captura de garantia (#14/#19): NO se probo contra la cadena. Antes de usarla
+  con plata real, probar en Base Sepolia y confirmar que el lock desaparece.
