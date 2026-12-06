@@ -502,6 +502,22 @@ export const sendAdminCancellationRequest = async ({
       `,
     });
     if (error) console.error('Error email al admin:', error);
+
+    // -- Espejo en TELEGRAM (punto 13) --
+    // El vendedor pide liberar su garantia: el admin tiene que enterarse en el
+    // momento. Antes solo llegaba el mail y la solicitud quedaba dormida.
+    // Fire-and-forget: respeta el catalogo de eventos.
+    notifyAdmin("escrow_release_requested", {
+      header: "\u{1F513} <b>Solicitud de liberacion de garantia</b>",
+      lines: [
+        `#${shortOrderId} \u00b7 ${amount} ARS`,
+        `Vendedor: ${tgEsc(sellerName)}`,
+        `Comprador: ${tgEsc(buyerName)}`,
+        reason ? `Motivo: ${tgEsc(reason)}` : null,
+      ].filter(Boolean),
+      data: { orderId },
+    }).catch(() => {});
+
     return { data, error };
   } catch (err) {
     console.error('Exception en sendAdminCancellationRequest:', err);
@@ -1322,6 +1338,70 @@ export const sendContactMessageToAdmin = async ({
     return { data, error };
   } catch (err) {
     console.error("Exception en sendContactMessageToAdmin:", err);
+    return { data: null, error: { message: err.message } };
+  }
+};
+
+/**
+ * RESOLUCIÓN DE DISPUTA (punto 18 del pre-lanzamiento).
+ *
+ * Se manda a AMBAS partes cuando el admin cierra una disputa. Antes solo
+ * existía la notificación in-app: si el usuario no entraba al panel, no se
+ * enteraba de que su caso ya estaba resuelto (ni de qué pasaba con la plata).
+ *
+ * @param {object} p
+ * @param {string} p.toEmail    - Destinatario (comprador o vendedor).
+ * @param {'buyer'|'seller'} p.role - Rol del destinatario.
+ * @param {string|number} p.orderId
+ * @param {number} [p.amount]
+ * @param {'buyer'|'seller'} p.favor - A quién favoreció la resolución.
+ * @param {string} [p.note]     - Nota del admin.
+ */
+export const sendDisputeResolvedNotice = async ({
+  toEmail,
+  role,
+  orderId,
+  amount,
+  favor,
+  note,
+}) => {
+  try {
+    if (!toEmail) return { data: null, error: { message: "sin email" } };
+    const shortOrderId = String(orderId).slice(-6).toUpperCase();
+    const won = role === favor;
+    const safeNote = String(note || "").slice(0, 2000);
+
+    const title = won
+      ? "La disputa se resolvió a tu favor"
+      : "La disputa se resolvió a favor de la otra parte";
+    const body = won
+      ? "Revisamos el caso y la resolución quedó a tu favor. El equipo de soporte va a coordinar con vos los pasos siguientes (reintegro o liberación de fondos)."
+      : "Revisamos el caso y la resolución quedó a favor de la otra parte. El equipo de soporte puede contactarte si necesita más información.";
+
+    const { data, error } = await resend.emails.send({
+      from: FROM_EMAIL,
+      to: [toEmail],
+      subject: `⚖️ Disputa resuelta — Orden #${shortOrderId}`,
+      html: `
+        <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 8px;">
+          <h2 style="color: #111;">${esc(title)}</h2>
+          <p>${esc(body)}</p>
+          <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
+            <p style="margin: 0 0 6px 0;"><strong>Número de orden:</strong> #${shortOrderId}</p>
+            ${amount != null ? `<p style="margin: 0 0 6px 0;"><strong>Importe:</strong> $${amount} ARS</p>` : ""}
+            <p style="margin: 0;"><strong>Resolución:</strong> a favor del ${favor === "buyer" ? "comprador" : "vendedor"}</p>
+            ${safeNote ? `<p style="margin: 6px 0 0 0;"><strong>Nota:</strong> ${esc(safeNote)}</p>` : ""}
+          </div>
+          <p style="font-size: 13px; color: #555;">
+            Podés ver el detalle en tu panel, sección "Mis ${role === "buyer" ? "Compras" : "Ventas"}".
+          </p>
+        </div>
+      `,
+    });
+    if (error) console.error("Error email de disputa resuelta:", error);
+    return { data, error };
+  } catch (err) {
+    console.error("Exception en sendDisputeResolvedNotice:", err);
     return { data: null, error: { message: err.message } };
   }
 };

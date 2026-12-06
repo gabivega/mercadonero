@@ -1542,13 +1542,25 @@ const createOrder = async (req, res) => {
       await applyPendingRewards(savedOrder, pendingRewards);
 
       // Notificaciones (normal)
-      sendOrderCreatedToBuyer({
-        buyerEmail: buyer.email,
-        orderId: newOrder._id,
-        amount: newOrder.totalAmount,
-        products: newOrder.itemsSnapshot,
-        seller: seller.username,
-      }).catch((err) => console.error("Falló notificación a comprador:", err));
+      // PUNTO 11: antes se pasaba `seller: seller.username`, campo que el
+      // template IGNORA. Los reales son vendorName / vendorAlias / vendorCbu,
+      // asi que el Telegram al admin salia "Vendedor: undefined".
+      // Los datos bancarios viven en `seller.bankAccounts` (array), no en
+      // `bankAccount`: se toma la cuenta marcada como default.
+      (() => {
+        const accts = Array.isArray(seller.bankAccounts) ? seller.bankAccounts : [];
+        const acct = accts.find((a) => a && a.isDefault) || accts[0] || {};
+        return sendOrderCreatedToBuyer({
+          buyerEmail: buyer.email,
+          orderId: newOrder._id,
+          amount: newOrder.totalAmount,
+          products: newOrder.itemsSnapshot,
+          vendorName:
+            seller.shop?.name || seller.username || seller.firstName || "El vendedor",
+          vendorAlias: acct.alias || undefined,
+          vendorCbu: acct.cbuCvu || undefined,
+        });
+      })().catch((err) => console.error("Falló notificación a comprador:", err));
 
       sendOrderCreatedToVendor({
         vendorEmail: seller.email,
@@ -2383,7 +2395,13 @@ const updateOrder = async (req, res) => {
         );
       }
 
-      // Aviso al ADMIN (si existe en DB): hay una orden esperando liberación.
+      // Aviso al ADMIN: hay una orden esperando liberación.
+      // ⚠️ PUNTO 3: acá SOLO se generaba la notificación in-app (campanita).
+      // El evento `reception_confirmed` existía en el catálogo de Telegram pero
+      // NADIE lo disparaba, así que si el admin no estaba mirando el panel, una
+      // orden quedaba esperando la liberación de la garantía sin que nadie se
+      // enterara. Ahora se espeja en Telegram (mismo patrón que el resto de los
+      // eventos: respeta el catálogo y si el admin lo apagó, no manda nada).
       const adminUser = await findAdminUser(User);
       if (adminUser) {
         createNotification({
@@ -2394,6 +2412,24 @@ const updateOrder = async (req, res) => {
           data: { orderId: order._id, releaseEligibleAt },
         }).catch(() => {});
       }
+
+      // Espejo en TELEGRAM para el admin (punto 3). Import dinámico para no
+      // acoplar el controller al servicio de mensajería. Fire-and-forget: un
+      // fallo de Telegram NUNCA debe romper la confirmación del comprador.
+      import("../services/telegramService.js")
+        .then(({ notifyAdmin }) =>
+          notifyAdmin("reception_confirmed", {
+            header: "📦 <b>Recepción confirmada — liberar garantía</b>",
+            lines: [
+              `#${shortId} · ${order.totalAmount} ARS`,
+              `Comprador: ${buyerInfo?.firstName || buyerInfo?.username || "—"}`,
+              `Vendedor: ${sellerInfo?.shop?.name || sellerInfo?.username || "—"}`,
+              `Liberable desde: ${releaseEligibleAt.toLocaleString("es-AR")} (buffer ${RELEASE_BUFFER_HOURS}h)`,
+            ],
+            data: { orderId: order._id },
+          }),
+        )
+        .catch(() => {});
 
       // Info al COMPRADOR: sigue el período de seguridad.
       createNotification({
@@ -4800,6 +4836,27 @@ const openDispute = async (req, res) => {
 
     if (adminUser) {
       const issuerLabel = isSeller ? "El vendedor" : "El comprador";
+      // PUNTO 17: al admin solo le llegaba la notificacion in-app (campanita).
+      // Si no estaba mirando el panel, la disputa quedaba sin atender con el
+      // colateral del vendedor congelado. Espejamos en Telegram.
+      const shortDisputeId = order._id.toString().slice(-6).toUpperCase();
+      import("../services/telegramService.js")
+        .then(({ notifyAdmin }) =>
+          notifyAdmin("dispute_opened", {
+            header: "⚖️ <b>Disputa abierta</b>",
+            lines: [
+              `#${shortDisputeId} · ${order.totalAmount} ARS`,
+              `Abierta por: ${issuerLabel}`,
+              `Motivo: ${resolvedIssue}`,
+              `Comprador: ${buyer?.firstName || buyer?.username || "—"}`,
+              `Vendedor: ${seller?.shop?.name || seller?.username || "—"}`,
+              `Estado: ${order.status}${txHash ? ` · lock on-chain OK (${txHash.slice(0, 10)}…)` : " · SIN lock on-chain"}`,
+            ],
+            data: { orderId: order._id },
+          }),
+        )
+        .catch(() => {});
+
       createNotification({
         recipient: adminUser._id,
         type: "order_disputed",
@@ -5060,6 +5117,25 @@ const adminOpenDispute = async (req, res) => {
       data: { orderId: order._id },
     }).catch(() => {});
 
+    // Espejo en TELEGRAM (punto 17): la apertura manual por el admin también
+    // debe dejar rastro en el canal operativo.
+    import("../services/telegramService.js")
+      .then(({ notifyAdmin }) =>
+        notifyAdmin("dispute_opened", {
+          header: "⚖️ <b>Disputa abierta (por soporte)</b>",
+          lines: [
+            `#${shortId} · ${order.totalAmount} ARS`,
+            `Motivo: ${order.dispute.issueType}`,
+            order.dispute.description
+              ? `Detalle: ${String(order.dispute.description).slice(0, 300)}`
+              : null,
+            `Estado: ${order.status}`,
+          ].filter(Boolean),
+          data: { orderId: order._id },
+        }),
+      )
+      .catch(() => {});
+
     // Emails a ambas partes avisando que la orden quedó en disputa.
     const buyer = await User.findById(order.buyer);
     const seller = await User.findById(order.seller);
@@ -5161,6 +5237,42 @@ const adminCloseDispute = async (req, res) => {
       message: msg,
       data: { orderId: order._id },
     }).catch(() => {});
+
+    // PUNTO 18: la resolución de la disputa solo se notificaba in-app.
+    // Mandamos MAIL a ambas partes con el resultado (favor de quién y la nota
+    // del admin). Best-effort: un fallo de mail no rompe el cierre.
+    try {
+      const { sendDisputeResolvedNotice } = await import(
+        "../services/sendEmail.js"
+      );
+      const buyerDoc = await User.findById(order.buyer);
+      const sellerDoc = await User.findById(order.seller);
+      if (buyerDoc?.email) {
+        sendDisputeResolvedNotice({
+          toEmail: buyerDoc.email,
+          role: "buyer",
+          orderId: order._id,
+          amount: order.totalAmount,
+          favor,
+          note: comment,
+        }).catch(() => {});
+      }
+      if (sellerDoc?.email) {
+        sendDisputeResolvedNotice({
+          toEmail: sellerDoc.email,
+          role: "seller",
+          orderId: order._id,
+          amount: order.totalAmount,
+          favor,
+          note: comment,
+        }).catch(() => {});
+      }
+    } catch (mailErr) {
+      console.error(
+        "[CloseDispute] fallo al enviar mails de resolución:",
+        mailErr?.message,
+      );
+    }
 
     return res.status(200).json({
       success: true,
