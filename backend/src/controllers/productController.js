@@ -1213,24 +1213,32 @@ export const getProductById = async (req, res) => {
     }
 
         // ═══ NIVEL DE VERIFICACIÓN DEL VENDEDOR (badge azul/dorado) ═══
-    // Igual que en `getProducts`: derivamos en tiempo real el color del check
-    // desde el `User` ya populado (fuente de verdad `verificationLevel`), sin
-    // confiar en el snapshot `sellerIsVerified`.
-    //   - Si el seller vino populado: manda su `verificationLevel`; si no lo
-    //     tiene (user viejo), `isVerified` → "blue".
-    //   - Si no vino populado: caemos al snapshot → "blue" (nunca "gold").
-    const sellerIsObj = product.seller && typeof product.seller === "object";
-    let verificationLevel = "none";
-    if (sellerIsObj) {
-      verificationLevel =
-        product.seller.verificationLevel ||
-        (product.seller.isVerified ? "blue" : "none");
-    } else if (product.sellerIsVerified) {
-      verificationLevel = "blue";
-    }
-    product.sellerVerificationLevel = verificationLevel;
+        // Igual que en `getProducts`: derivamos en tiempo real el color del check
+        // desde el `User` ya populado (fuente de verdad `verificationLevel`), sin
+        // confiar en el snapshot `sellerIsVerified`.
+        //   - Si el seller vino populado: manda su `verificationLevel`; si no lo
+        //     tiene (user viejo), `isVerified` → "blue".
+        //   - Si no vino populado: caemos al snapshot → "blue" (nunca "gold").
+        //
+        // ⚠️ `product` acá es un DOCUMENTO de Mongoose (no lleva `.lean()`), y
+        // asignarle una propiedad que NO está en el schema se descarta al
+        // serializar: `res.json(product)` la dropea y el campo nunca llega al
+        // front. Por eso convertimos a objeto plano ANTES de inyectar.
+        const productObj =
+          typeof product.toObject === "function" ? product.toObject() : product;
+        const sellerIsObj =
+          productObj.seller && typeof productObj.seller === "object";
+        let verificationLevel = "none";
+        if (sellerIsObj) {
+          verificationLevel =
+            productObj.seller.verificationLevel ||
+            (productObj.seller.isVerified ? "blue" : "none");
+        } else if (productObj.sellerIsVerified) {
+          verificationLevel = "blue";
+        }
+        productObj.sellerVerificationLevel = verificationLevel;
 
-    res.json(product);
+        res.json(productObj);
   } catch (error) {
     console.error("Error en getProductById:", error);
     res.status(500).json({ message: "Error al obtener el producto" });
