@@ -610,6 +610,26 @@ producción. Ver `PENDIENTES_FINAL.TXT`.
 - **Store `user-storage` (Zustand) sobrevive al cambio de sesión:** `logout()` sí lo limpia,
   pero cambiar de usuario de Supabase sin pasar por `logout()` NO. Todo dato de negocio
   leído desde `dbUser` debe validarse contra `session.user.id` (ver punto anterior).
+- **⚠️ `Checkout.jsx`: funciones ANIDADAS de 300+ líneas — cuidado con el SCOPE** (bug real
+  2026-12 que rompió el modal de pago con crypto en producción). `handleFinalConfirm`
+  (≈366-749) y `handleCryptoConfirm` (≈758-1142) son **funciones hermanas**, cada una con su
+  propio scope; `buildSwalHtml`, `renderOptionCard` y `selectedOptionInList` se declaran
+  DENTRO de `handleCryptoConfirm`. Consecuencias:
+  - Una variable declarada en una **NO existe** en la otra, ni en un helper definido en la
+    otra función. Hay que declararla en **cada** función que la use.
+  - En los templates de `Swal.fire` (backticks) **cualquier identificador fuera de scope
+    explota en RUNTIME, no en el build**: `vite build` compila verde y el error aparece recién
+    al abrir el modal (`ReferenceError: X is not defined`) → **el modal no se abre**. Build
+    verde NO prueba nada acá; hay que probar el flujo en el navegador.
+  - Tampoco sirven los `const` del componente declarados **más abajo** (ej. `sellerName`, en
+    ≈1456): son TDZ y quedan fuera del closure. Lo que SÍ está disponible es lo declarado
+    ANTES en el cuerpo del componente (`sellerProducts`, `total`, `shippingTotal`…). Al
+    necesitar un dato así, derivarlo de esos valores **dentro de cada función**.
+  - **Verificación:** contar cada uso y cada declaración y validar que el uso cae dentro del
+    rango de la función que declara. Contar líneas de cierre "a ojo" ENGAÑA (los `};`
+    intermedios cierran callbacks): ubicar la línea con exactamente 2 espacios de indentación.
+  - En un template string, **el comentario `<!-- -->` NO es válido** (y el archivo tiene
+    encoding roto con emojis): usar `${/* ... */""}`.
 
 ---
 
