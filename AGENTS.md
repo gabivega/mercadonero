@@ -328,11 +328,14 @@ actual es que el badge EXISTA y se pueda asignar.
   ⚠️ **`updateMany`/`findByIdAndUpdate` NO disparan el hook.** Si querés apagar el badge,
   seteá `level="none"` **y** `isVerified=false` en el mismo update, o usá `save()`.
 - **El nivel se DERIVA en producto, no se copia.** `Product.sellerIsVerified` es un snapshot
-  que se desactualiza al cambiar el vendedor. `getProducts` y `getProductById` inyectan
-  `sellerVerificationLevel` en tiempo real desde el `User` populado (los `select` incluyen
-  `verificationLevel`). El front prioriza ese campo y cae a `sellerIsVerified` → "blue".
+  que se desactualiza al cambiar el vendedor. `getProducts`, `getProductsByIds` (`/featured`)
+  y `getProductById` inyectan `sellerVerificationLevel` en tiempo real desde el `User`
+  populado (los `select` incluyen `verificationLevel`). El front prioriza ese campo y cae a
+  `sellerIsVerified` → "blue". ⚠️ Si se agrega un endpoint nuevo que devuelve productos
+  (búsqueda, tienda, carrusel), hay que inyectarlo también o ese listado queda sin check.
 - **Front:** `components/VerificationBadge.jsx` (única fuente de color). Usado en
-  `ProductCard.jsx` y `UserProfilePage.jsx` (avatar + pill). `resolveVerificationLevel()`
+  `ProductCard.jsx`, `ProductDetail.jsx` (junto a "Vendido por") y `UserProfilePage.jsx`
+  (avatar + pill). `resolveVerificationLevel()`
   normaliza; `VERIFICATION_COLORS` tiene la paleta (azul `#3483FA`, dorado `#D4A017`).
 - **Asignar:** `cd backend && node scripts/setVerificationLevel.mjs --email=<mail> --level=gold`
   (dry-run). Con `--apply` aplica. `--level=none --apply` lo quita. Manual, como el colateral.
@@ -599,6 +602,24 @@ producción. Ver `PENDIENTES_FINAL.TXT`.
 
 ## 9. Trampas conocidas (leer antes de editar)
 
+- **⚠️ `$set: { campo: undefined }` BORRA el campo** (no es un no-op). Es la trampa que
+  rompió la foto de perfil y casi rompe los datos personales (2026-12). `updateProfile`
+  (`userController.js`) metía `firstName/lastName/dni/phone/avatar` SIEMPRE en el `$set`,
+  aunque no vinieran en el body: un guardado parcial los borraba. Ahora cada campo se
+  incluye solo si `!== undefined`. **Regla:** en cualquier `findByIdAndUpdate` con `$set`,
+  construir el objeto campo por campo con guardas.
+- **El uploader de imágenes NO persiste nada solo.** `NeroUploader` sube a Cloudinary y
+  devuelve la URL por `onUploadComplete`; quien lo usa DEBE llamar al backend para
+  guardarla. `Profile.jsx` hacía solo `setProfile({avatar})` → la foto se veía hasta
+  recargar y nunca quedaba en la BD. Síntoma: "se sube bien pero no se guarda".
+- **El badge del vendedor se resuelve en CADA endpoint que devuelve productos.**
+  `sellerVerificationLevel` no viene del documento: se inyecta al responder. Hay que
+  agregarlo en **`getProducts`, `getProductsByIds` (`/featured`) y `getProductById`**, y
+  cada `populate` del seller debe pedir `verificationLevel`. Olvidarlo en uno solo deja
+  ese listado sin check (fue el bug de `/featured`: los destacados del Home no lo mostraban).
+- **`ProductDetail.jsx` no tenía ningún badge.** El check vive en `ProductCard` (card),
+  `ProductDetail` (junto a "Vendido por") y `UserProfilePage` (avatar + pill). Al tocar el
+  sistema de verificación, revisar los TRES.
 - **⚠️ Disco lleno (síntoma real 2026-12):** con muy poco espacio libre en `C:`
   (se detectó con ~1,8 GB), las escrituras de archivos pueden quedar a medias o
   desincronizadas: `read_file` devuelve una versión distinta a la del disco,

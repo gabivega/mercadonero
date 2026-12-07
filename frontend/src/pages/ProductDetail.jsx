@@ -14,6 +14,7 @@ import {
     MessageCircle,
 } from "lucide-react";
 import ProductCarousel from "../components/ProductCarousel"; // Reutilizamos para relacionados y compras grupales
+import VerificationBadge from "../components/VerificationBadge"; // Badge azul/dorado del vendedor
 import ProductQuestions from "../components/ProductQuestions"; // Preguntas y respuestas
 import ProductReviews from "../components/ProductReviews"; // Opiniones del producto
 import { useCartStore } from "../store/useCartStore";
@@ -495,19 +496,30 @@ export default function ProductDetail() {
                 )}
               </div>
 
-              {/* Vendido por → perfil público del vendedor */}
+                            {/* Vendido por → perfil público del vendedor.
+                  El badge de verificación (azul/dorado) va ADENTRO del botón
+                  para que quede pegado al nombre de la tienda y no como un
+                  elemento suelto en otro renglón. `sellerVerificationLevel` lo
+                  manda el backend en tiempo real (getProductById). */}
               {product.seller?._id && (
-                <button
-                  onClick={() => navigate(`/user/${product.seller._id}`)}
-                  className="text-xs font-semibold text-gray-500 dark:text-gray-400 flex items-center gap-1 hover:text-[#3483fa] transition-colors"
-                >
-                  Vendido por{" "}
-                  <span className="underline">
-                    {product.seller?.shop?.name ||
-                      product.sellerName ||
-                      `@${product.seller.username || "vendedor"}`}
-                  </span>
-                </button>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    onClick={() => navigate(`/user/${product.seller._id}`)}
+                    className="text-xs font-semibold text-gray-500 dark:text-gray-400 flex items-center gap-1 hover:text-[#3483fa] transition-colors"
+                  >
+                    Vendido por{" "}
+                    <span className="underline">
+                      {product.seller?.shop?.name ||
+                        product.sellerName ||
+                        `@${product.seller.username || "vendedor"}`}
+                    </span>
+                  </button>
+                  <VerificationBadge
+                    level={product.sellerVerificationLevel}
+                    isVerified={product.sellerIsVerified}
+                    size={14}
+                  />
+                </div>
               )}
 
               <h1 className="text-lg lg:text-xl font-bold dark:text-white leading-snug mt-1">

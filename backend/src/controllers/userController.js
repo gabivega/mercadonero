@@ -468,8 +468,9 @@ export const getBankAccounts = async (req, res) => {
 
 export const updateProfile = async (req, res) => {
   try {
-        const { username, firstName, lastName, avatar, dni, phone, addresses, bankAccounts, bio } = req.body;
-    console.log("updateProfile: ", req.body);
+                const { username, firstName, lastName, avatar, dni, phone, addresses, bankAccounts, bio } = req.body;
+    // No logueamos `req.body` acá: puede contener DNI, teléfono y datos
+    // bancarios del usuario, y los logs del server no deben guardar PII.
     const userId = req.user._id;
 
     // 1. Si el usuario quiere cambiar el username, validamos que esté disponible
@@ -487,22 +488,47 @@ export const updateProfile = async (req, res) => {
       }
     }
 
-                // 2. Si completó los datos básicos obligatorios de compra, marcamos el
-    // onboarding de perfil como completado (desbloquea el checkout).
-    const profileCompleted =
-      Boolean(firstName && lastName && dni && phone);
-
-    // 3. Construimos el $set de forma dinámica para NO pisar campos que el
+                    // 3. Construimos el $set de forma dinámica para NO pisar campos que el
     //    cliente no envió (direcciones / cuentas bancarias se gestionan aparte,
     //    entonces si vienen undefined no debemos borrarlas de la DB).
-        const updates = {
-      firstName,
-      lastName,
-      dni,
-      phone,
-      avatar,
-      profileCompleted,
-    };
+    //
+    // ⚠️ TRAMPA DE MONGOOSE: `{ $set: { campo: undefined } }` NO es un no-op,
+    // BORRA el campo. Antes acá se metían firstName/lastName/dni/phone/avatar
+    // SIEMPRE, aunque no vinieran en el body. Un guardado parcial (ej. el
+    // uploader de foto que manda solo `avatar`) borraba nombre, apellido, DNI
+    // y teléfono del usuario sin que se notara. Ahora cada campo se incluye
+    // SOLO si vino definido.
+    const updates = {};
+
+    if (firstName !== undefined) updates.firstName = firstName;
+    if (lastName !== undefined) updates.lastName = lastName;
+    if (dni !== undefined) updates.dni = dni;
+    if (phone !== undefined) updates.phone = phone;
+    if (avatar !== undefined) updates.avatar = avatar;
+
+        // `profileCompleted` se recalcula SÓLO si el request tocó alguno de los
+    // campos que lo determinan; si no, se respeta el valor que ya está en la
+    // DB (un guardado parcial no debe degradar el onboarding).
+    const touchesProfileData =
+      firstName !== undefined ||
+      lastName !== undefined ||
+      dni !== undefined ||
+      phone !== undefined;
+    if (touchesProfileData) {
+      // Necesitamos los valores ACTUALES para los campos que no vinieron en el
+      // body. `attachUser` sólo inyecta `_id/role/accountStatus/walletAddress`
+      // en `req.user`, así que leemos los datos personales de la DB. Es una
+      // query chica y sólo corre cuando se guardan datos de perfil.
+      const current = await User.findById(userId).select(
+        "firstName lastName dni phone",
+      );
+      updates.profileCompleted = Boolean(
+        (firstName ?? current?.firstName) &&
+          (lastName ?? current?.lastName) &&
+          (dni ?? current?.dni) &&
+          (phone ?? current?.phone),
+      );
+    }
 
     // Bio: solo actualizar si viene definida (evita pisar por undefined)
     if (bio !== undefined) updates.bio = bio;

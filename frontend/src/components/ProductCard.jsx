@@ -290,7 +290,7 @@ export default function ProductCard({ product, variant = "grid" }) {
         >
           {product.name}
         </div>
-                <div className="flex items-center gap-2 mt-1">
+                <div className="flex items-center gap-1.5 mt-1 min-w-0">
           {(() => {
                         const sellerId = product.seller?._id || product.seller;
             const sellerName =
@@ -329,10 +329,10 @@ export default function ProductCard({ product, variant = "grid" }) {
                         `sellerVerificationLevel` es la fuente de verdad que manda el
                         backend en tiempo real; si el producto no lo trae (respuesta
                         vieja), el badge cae al snapshot `sellerIsVerified` → azul. */}
-                    <VerificationBadge
+                                        <VerificationBadge
                       level={product.sellerVerificationLevel}
                       isVerified={product.sellerIsVerified}
-                      size={16}
+                      size={14}
                     />
         </div>
 

@@ -1045,9 +1045,12 @@ export const getProductsByIds = async (req, res) => {
       },
       { description: 0, specifications: 0 }, // el carousel no los usa
     )
-      .populate({
+            .populate({
         path: "seller",
-        select: "username name shop isVerified walletAddress accountStatus",
+        // `verificationLevel` es necesario para el badge azul/dorado del
+        // vendedor: sin él, `getProductsByIds` (los destacados del Home) no
+        // puede derivarlo y las cards quedan sin check.
+        select: "username name shop isVerified verificationLevel walletAddress accountStatus",
       })
       .lean();
 
@@ -1058,12 +1061,29 @@ export const getProductsByIds = async (req, res) => {
       return p.seller && sellerCanSellPublicly(p.seller);
     });
 
-    // Reordenamos según la lista original: Mongo devuelve lo que quiere, pero
+        // Reordenamos según la lista original: Mongo devuelve lo que quiere, pero
     // el orden de la curaduría es intencional.
     const byId = new Map(visible.map((p) => [String(p._id), p]));
     const ordered = ids.map((id) => byId.get(String(id))).filter(Boolean);
 
-    res.json({ success: true, products: ordered });
+    // ═══ NIVEL DE VERIFICACIÓN DEL VENDEDOR (badge azul/dorado) ═══
+    // Igual que en `getProducts`: se deriva en tiempo real desde el `User`
+    // populado, no se confía en el snapshot `sellerIsVerified`.
+    res.json({
+      success: true,
+      products: ordered.map((p) => {
+        const sellerObj = p.seller && typeof p.seller === "object" ? p.seller : null;
+        let level = "none";
+        if (sellerObj) {
+          level =
+            sellerObj.verificationLevel ||
+            (sellerObj.isVerified ? "blue" : "none");
+        } else if (p.sellerIsVerified) {
+          level = "blue";
+        }
+        return { ...p, sellerVerificationLevel: level };
+      }),
+    });
   } catch (error) {
     console.error("Error en getProductsByIds:", error);
     res

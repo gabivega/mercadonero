@@ -97,12 +97,16 @@ export default function VerificationBadge({
   // Variante icono: el check suelto en un círculo sólido, para pegar al avatar
   // o al nombre del vendedor. El círculo sólido es lo que permite superponerlo
   // a una foto (se ve bien sobre cualquier imagen).
+  // El padding se calcula chico a propósito: en una card el badge convive con
+  // el nombre del vendedor en una línea de ~18px de alto; un círculo grande
+  // empuja el layout y se corta.
+  const pad = size >= 18 ? 5 : 3;
   return (
     <span
       title={a11y}
       aria-label={a11y}
-      className={`inline-flex items-center justify-center rounded-xl shadow text-white ${className}`}
-      style={{ backgroundColor: colors.solid, padding: size > 14 ? 6 : 3 }}
+      className={`inline-flex items-center justify-center rounded-full shadow text-white shrink-0 ${className}`}
+      style={{ backgroundColor: colors.solid, padding: pad }}
     >
       <BadgeCheck size={size} />
     </span>

@@ -93,8 +93,49 @@ export default function Profile() {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
 
-  const handleUpload = (url) => {
-    setProfile({ ...profile, avatar: url });
+    // ── FOTO DE PERFIL ──────────────────────────────────────────────
+  // NeroUploader ya subió la imagen a Cloudinary y nos pasa la URL. Acá hay
+  // que PERSISTIRLA: antes solo hacíamos `setProfile({ avatar: url })` (estado
+  // local) y nunca se guardaba en la BD. La imagen se veía hasta recargar y
+  // después desaparecía.
+  //
+  // Se manda SOLO `{ avatar }` (no el perfil entero) porque `updateProfile`
+  // arma el `$set` con todos los campos del body: si mandáramos el objeto
+  // completo con algún campo vacío, lo pisaría con `undefined` (y Mongoose
+  // interpreta `undefined` en un `$set` como "borrar el campo").
+  const handleUpload = async (url) => {
+    // Feedback inmediato: mostramos la foto nueva sin esperar el round-trip.
+    setProfile((prev) => ({ ...prev, avatar: url }));
+
+    try {
+      const token = await getAccessToken();
+      const response = await axios.put(
+        `${import.meta.env.VITE_SERVER_URL}/api/user/update-profile`,
+        { avatar: url },
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+
+      if (response.data?.success && response.data.user) {
+        const updatedUser = response.data.user;
+        // Sincronizamos Zustand para que la foto se vea en toda la app
+        // (header, reseñas, etc.) sin recargar.
+        if (user?.id) setDbUser(updatedUser, user.id);
+        setProfile((prev) => ({ ...prev, avatar: updatedUser.avatar || url }));
+      }
+    } catch (error) {
+      console.error("No se pudo guardar la foto de perfil:", error);
+      Swal.fire({
+        title: "No se pudo guardar la foto",
+        text:
+          error.response?.data?.message ||
+          "La imagen se subió pero no pudimos asociarla a tu perfil. Intentá de nuevo.",
+        icon: "error",
+        background: "#1A1A1A",
+        color: "#fff",
+        confirmButtonColor: "#2563eb",
+        borderRadius: "24px",
+      });
+    }
   };
 
     const handleChange = (e) => {
