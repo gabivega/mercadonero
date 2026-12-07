@@ -1437,32 +1437,42 @@ const createOrder = async (req, res) => {
 
     // 2. Extraemos ese ID real que generó Mongoose para usarlo en la Blockchain
     const orderIdForBlockchain = newOrder._id.toString();
-    // El monto a congelar como garantía.
-    // Podés elegir congelar el 'calculatedTotal' (precio de los productos)
-    // o el total completo con envío. Usemos productos como ejemplo:
-    const amountToLock = financials.totalUsd + financials.shippingCostUsd;
+    // El monto a congelar como garantia (flujo normal = 100% del total).
+    const amountToLockRequested = financials.totalUsd + financials.shippingCostUsd;
 
-    // ────────────────────────────────────────────────────────────────
-    // ⭐ SELECCIÓN DE RED DE COLATERAL (MULTICHAIN)
-    // El colateral de un vendedor vive POR RED: la misma wallet puede tener
-    // saldo en BSC, Base y/o Polygon Amoy, en distintos contratos. ANTES esta
-    // sección usaba una única red fija (DEFAULT_CHAIN_ID = BSC 97), por lo que
-    // si el vendedor depositaba en OTRA red (ej. Polygon Amoy con Crossmint)
-    // acá se leía BSC → available = 0 → la orden caía SIEMPRE en
-    // "awaiting_collateral" aunque tuviera saldo. Ahora recorremos TODAS las
-    // redes configuradas y elegimos la que tenga SALDO LIBRE suficiente para
-    // cubrir la garantía. Persistimos esa red en la orden para que
-    // release/cancel/dispute operen SIEMPRE sobre la misma.
-    //
-    //  - Si alguna red alcanza          → flujo normal (lock + pending_payment)
-    //  - Si NINGUNA alcanza             → entra a "awaiting_collateral"
-    //    (se le da 15 min al vendedor para depositar, el comprador decide).
-    // ────────────────────────────────────────────────────────────────
-    // Fuente de verdad = blockchain: `available` ya descuenta los locks
-    // on-chain de todas las órdenes activas de esa red.
-    const multiChainNow = await getVendorCollateralMultiChain(
-      seller.walletAddress,
+    // POLITICA DE COLATERAL POR VENDEDOR (bypass al crear la orden).
+    // Algunos vendedores de confianza (p.ej. la tienda propia) tienen
+    // `shop.collateral.bypassOnCreate = true`. Para ellos NO se exige congelar
+    // garantia AL CREAR la orden: el comprador puede generar una orden grande
+    // (ej. 3 millones de pesos) y el vendedor no tiene que salir a comprar/
+    // depositar colateral por una compra que quizas nunca se pague.
+    // IMPORTANTE: esto NO cambia NADA de lo que ve el comprador, ni la
+    // liberacion. Solo se saltea la carga on-chain aca. El resto del ciclo de
+    // vida (release/cancel/dispute) lee el lock on-chain: si es 0, no reenvia
+    // la tx (idempotente). Ver collateralPolicy.js.
+    const amountToLock = collateralAmountToLockUsd(seller, amountToLockRequested);
+    const collateralBypassed = amountToLock === 0;
+
+    console.log(
+      `[Server] Colateral requerido al crear: ${amountToLock} US$ ` +
+        `(requested=${amountToLockRequested}) | bypass=${collateralBypassed} | ` +
+        `seller=${seller.walletAddress}`,
     );
+
+    // Caminos posibles:
+    //   (A) bypass activo             => crear en pending_payment SIN lock.
+    //   (B) hay saldo en alguna red   => lock on-chain + pending_payment.
+    //   (C) no hay saldo suficiente   => "awaiting_collateral" (hold 15 min).
+    // El bypass solo corta en (A); (B) y (C) son el flujo historico.
+    // Si NO hay bypass, necesitamos el estado multichain del vendedor para
+    // elegir la red (B) o para armar el hold (C). Si hay bypass, ni siquiera
+    // consultamos la cadena: es un viaje de red que no cambia la decision.
+    let multiChainNow = { success: false, bestChain: null, bestAvailable: 0 };
+    if (!collateralBypassed) {
+      // Fuente de verdad = blockchain: `available` ya descuenta los locks
+      // on-chain de todas las ordenes activas de esa red.
+      multiChainNow = await getVendorCollateralMultiChain(seller.walletAddress);
+    }
 
     // Elegimos la red con mayor saldo libre disponible, siempre que alcance el
     // monto requerido. (bestChain/bestAvailable lo calcula el propio servicio).
@@ -1478,18 +1488,82 @@ const createOrder = async (req, res) => {
         ? multiChainNow.bestAvailable
         : 0;
 
-    console.log(
-      `[Server] Colateral multichain del vendedor ${seller.walletAddress}: ` +
-        `bestChain=${multiChainNow.bestChain} bestAvailable=${availableOnChain} | ` +
-        `requerido=${amountToLock} → red elegida: ${collateralChainId}`,
-    );
+    if (!collateralBypassed) {
+      console.log(
+        `[Server] Colateral multichain del vendedor ${seller.walletAddress}: ` +
+          `bestChain=${multiChainNow.bestChain} bestAvailable=${availableOnChain} | ` +
+          `requerido=${amountToLock} -> red elegida: ${collateralChainId}`,
+      );
+    }
 
-    if (
+    const enoughCollateral =
+      !collateralBypassed &&
       multiChainNow.success &&
       multiChainNow.bestChain != null &&
-      availableOnChain >= amountToLock
-    ) {
-      // ── FLUJO NORMAL: hay colateral suficiente en alguna red ──
+      availableOnChain >= amountToLock;
+
+    // (A) BYPASS: crear sin colateral.
+    // El vendedor de confianza no deposita nada. La orden nace en
+    // `pending_payment` con `collateralAmountUsd = 0` y SIN `collateralTxHash`
+    // ni `collateralChainId`. Es intencionalmente identica a una orden
+    // colateralizada de cara al comprador.
+    if (collateralBypassed) {
+      newOrder.status = "pending_payment";
+      // Dejamos registrado en financials que esta orden no exigio garantia,
+      // para que la auditoria y el panel admin lo puedan ver (nunca el buyer).
+      newOrder.financials = {
+        ...(newOrder.financials || {}),
+        collateralAmountUsd: 0,
+        collateralBypassed: true,
+      };
+
+      const bypassSaved = await newOrder.save();
+      await applyPendingRewards(bypassSaved, pendingRewards);
+
+      // Notificaciones: mismas que el flujo normal. El comprador NO se entera
+      // de nada distinto (el mail no menciona el colateral).
+      (() => {
+        const accts = Array.isArray(seller.bankAccounts) ? seller.bankAccounts : [];
+        const acct = accts.find((a) => a && a.isDefault) || accts[0] || {};
+        return sendOrderCreatedToBuyer({
+          buyerEmail: buyer.email,
+          orderId: newOrder._id,
+          amount: newOrder.totalAmount,
+          products: newOrder.itemsSnapshot,
+          vendorName:
+            seller.shop?.name || seller.username || seller.firstName || "El vendedor",
+          vendorAlias: acct.alias || undefined,
+          vendorCbu: acct.cbuCvu || undefined,
+        });
+      })().catch((err) => console.error("Fallo notificacion a comprador:", err));
+
+      sendOrderCreatedToVendor({
+        vendorEmail: seller.email,
+        orderId: newOrder._id,
+        amount: newOrder.totalAmount,
+        products: newOrder.itemsSnapshot,
+        buyerName: buyer.firstName || buyer.username || "El comprador",
+      }).catch((err) => console.error("Fallo notificacion a vendedor:", err));
+
+      createNotification({
+        recipient: sellerId,
+        type: "order_created",
+        title: "Nueva orden de compra",
+        message: `${buyer.firstName || buyer.username || "El comprador"} inicio la orden #${newOrder._id.toString().slice(-6).toUpperCase()}.`,
+        data: { orderId: newOrder._id, totalAmount: newOrder.totalAmount },
+      }).catch((err) => console.error("Fallo notif in-app a vendedor:", err));
+
+      return res.status(201).json({
+        success: true,
+        // Mismo mensaje que el flujo normal: el comprador no debe notar la
+        // diferencia entre una orden colateralizada y una con bypass.
+        message: "Orden creada con exito",
+        order: bypassSaved,
+      });
+    }
+
+    if (enoughCollateral) {
+      // (B) FLUJO NORMAL: hay colateral suficiente en alguna red.
       const blockchainResult = await lockVendorCollateral(
         orderIdForBlockchain,
         seller.walletAddress,
@@ -1580,7 +1654,7 @@ const createOrder = async (req, res) => {
 
       return res.status(201).json({
         success: true,
-        message: "Orden creada con éxito y colateral congelado en Blockchain",
+        message: "Orden creada con exito",
         order: savedOrder,
       });
     }

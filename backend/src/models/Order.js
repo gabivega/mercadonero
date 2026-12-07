@@ -282,8 +282,21 @@ const orderSchema = new Schema(
       baseFeeUsd: { type: Number, default: 0 },
       referralFeeUsd: { type: Number, default: 0 },
       referralPercent: { type: Number, default: 0 },
-      shippingCostUsd: { type: Number, default: 0 }, // Costo de envío en USD (si aplica)
+            shippingCostUsd: { type: Number, default: 0 }, // Costo de envío en USD (si aplica)
       sellerNetReleaseUsd: { type: Number, required: true }, // Lo que efectivamente recibe el vendedor
+      // ───────────────────────────────────────────────────────────────
+      // COLATERAL / GARANTÍA DEL VENDEDOR (auditoría)
+      // `collateralAmountUsd` = monto en USD que la orden exigió congelar al
+      // crearse. Para el flujo normal es el 100% del total (+ envío).
+      // `collateralBypassed` = true cuando el vendedor tiene
+      // `shop.collateral.bypassOnCreate` y NO se exigió garantía al crear la
+      // orden (orden nace en `pending_payment` sin lock on-chain).
+      // ⚠️ Es SOLO para auditoría del panel admin. NUNCA se expone al comprador.
+      // Sin declararlos acá Mongoose los descartaría en silencio (no se
+      // persistirían y el panel admin los vería siempre vacíos).
+      // ───────────────────────────────────────────────────────────────
+      collateralAmountUsd: { type: Number, default: null },
+      collateralBypassed: { type: Boolean, default: false },
       // ────────────────────────────────────────────────
       // SALDO DE RECOMPENSAS USADO EN EL CHECKOUT (Etapa 2 del programa)
       // El comprador puede pagar parte del total con su saldo off-chain

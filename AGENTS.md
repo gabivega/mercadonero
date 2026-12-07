@@ -284,6 +284,37 @@ se interpreta como **"en lista de espera"**. Reglas vigentes:
   on-chain). `closePool` crea órdenes; con 1 solo member → refund. `reservedStock` reserva
   unidades; `availableStock = stock - reservedStock` (virtual).
 
+### 6b. BYPASS DE COLATERAL AL CREAR LA ORDEN (por vendedor, default OFF)
+
+`user.shop.collateral.bypassOnCreate` (default `false`). Cuando es `true`, al crear una
+orden por transferencia **NO se exige congelar el colateral del vendedor**: la orden nace
+directo en `pending_payment`, sin pasar por `awaiting_collateral` y sin lock on-chain.
+
+- **Por qué existe (decisión de negocio):** con el flujo normal el VENDEDOR debe depositar
+  el colateral *antes* de que el comprador transfiera. Si alguien crea una orden de $3M ARS
+  y nunca paga, el vendedor inmovilizó capital por una venta que no existió. El bypass deja
+  que un vendedor de confianza (la tienda propia) no dependa de tener el capital en ese
+  instante. **NO es un white label**: es un flag por vendedor.
+- **Alcance ESTRICTO — solo saltea la CARGA al crear:**
+  - El COMPRADOR no se entera: el checkout, el mensaje de respuesta (`"Orden creada con
+    exito"`, **igual** en ambos caminos) y el mail son idénticos. No se expone el flag.
+  - La liberación/cierre NO cambia: `getOrderLock` sobre un orderId que nunca se lockeó
+    devuelve `lockUsd: 0` → `alreadyReleased === true` → no se reenvía tx. Es idempotente.
+  - `collateralChainId` queda `null` en la orden de bypass (los handlers hacen
+    `|| DEFAULT_CHAIN_ID`, así que no rompe nada).
+- **Helper único:** `backend/src/services/collateralPolicy.js`
+  (`sellerBypassesCollateralOnCreate`, `collateralAmountToLockUsd`). Compara
+  `=== true` (un string `"true"` o `1` NO habilita el bypass).
+- **Auditoría:** la orden guarda `financials.collateralAmountUsd = 0` y
+  `financials.collateralBypassed = true` (visibles en el panel admin; NUNCA al comprador).
+  ⚠️ Ambos DEBEN estar declarados en el schema de `Order`, si no Mongoose los descarta.
+- **Cómo prenderlo:** `cd backend && node scripts/setCollateralBypass.mjs --email=<mail>`
+  (dry-run). Con `--apply` lo aplica; `--off --apply` lo apaga. Es manual a propósito: no
+  hay endpoint admin y el deploy NO lo corre.
+- **⚠️ El flujo de agentes IA (`agentBankTransferService.js`) NO usa este flag todavía**: sus
+  endpoints están apagados por `AGENT_TRANSFER_PURCHASES_ENABLED`. Si se prende, hay que
+  pasarle el mismo helper.
+
 ---
 
 ## 7. AUTH: Supabase (Privy ELIMINADO) — IMPORTANTE

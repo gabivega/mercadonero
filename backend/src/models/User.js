@@ -243,8 +243,49 @@ const userSchema = new Schema(
         ref: "User",
         default: null,
       },
-      // Motivo de rechazo/desactivación de la tienda (visible para el vendedor).
+            // Motivo de rechazo/desactivación de la tienda (visible para el vendedor).
       approvalReason: { type: String, trim: true, default: "" },
+
+      // ════════════════════════════════════════════════════════════════════
+      // OVERRIDE DE COLATERAL AL CREAR LA ORDEN (por vendedor, default OFF)
+      // ════════════════════════════════════════════════════════════════════
+      // `bypassOnCreate`: cuando es `true`, al CREAR una orden por transferencia
+      // bancaria NO se exige congelar el colateral del vendedor. La orden pasa
+      // directo a `pending_payment` sin pasar por "awaiting_collateral" y sin
+      // bloquear saldo on-chain.
+      //
+      // POR QUÉ EXISTE (decisión de negocio, no un bug):
+      //   Con el flujo normal, un comprador puede generar una orden de, p.ej.,
+      //   $3.000.000 ARS y el VENDEDOR queda obligado a depositar el colateral
+      //   ANTES de que el comprador transfiera. Si el comprador nunca paga, el
+      //   vendedor inmovilizó capital (o no pudo comprarlo a tiempo) por una
+      //   venta que no existió. Este flag permite que el vendedor de confianza
+      //   no dependa de tener el capital disponible en el segundo exacto en que
+      //   alguien crea la orden.
+      //
+      // ⚠️ ALCANCE ESTRICTO — solo SALTEAR LA CARGA AL CREAR:
+      //   - NO cambia lo que ve el COMPRADOR: el checkout y la orden se ven
+      //     IDÉNTICOS a una orden con colateral. No se expone este flag.
+      //   - NO desactiva la liberación: el código de release/cancel/dispute ya
+      //     lee el lock on-chain y, si es 0, no reenvía la tx (no había nada
+      //     que liberar). Se agregó un skip explícito en `createOrder` para no
+      //     dejar `collateralChainId` "fantasma" en la orden.
+      //   - El default es `false` (100% colateral exigido), igual que hoy. Solo
+      //     se prende a mano sobre vendedores de confianza (ver
+      //     `scripts/setCollateralBypass.mjs`).
+      //
+      // NO es un "white label": es un flag de operación por vendedor.
+      collateral: {
+        bypassOnCreate: { type: Boolean, default: false },
+        // Trazabilidad de quién lo prendió/apagó y cuándo.
+        updatedBy: {
+          type: Schema.Types.ObjectId,
+          ref: "User",
+          default: null,
+        },
+        updatedAt: { type: Date, default: null },
+      },
+
       name: { type: String, trim: true, default: "" },
       description: { type: String, maxLength: 500, default: "" },
       logo: { type: String, default: "" },
