@@ -262,7 +262,7 @@ export const getPublicUserProfile = async (req, res) => {
 
         const user = await User.findById(userId)
             .select(
-        "firstName lastName username name avatar isVerified shop rating createdAt addresses accounting accountStatus",
+        "firstName lastName username name avatar isVerified verificationLevel shop rating createdAt addresses accounting accountStatus",
       )
       .lean();
 
@@ -334,6 +334,8 @@ export const getPublicUserProfile = async (req, res) => {
         name: user.name,
         avatar: user.avatar,
         isVerified: user.isVerified || false,
+        // Fuente de verdad del badge (si falta, la UI cae a isVerified).
+        verificationLevel: user.verificationLevel || (user.isVerified ? "blue" : "none"),
         memberSince: user.createdAt,
         province,
         shop: {

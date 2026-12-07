@@ -315,6 +315,33 @@ directo en `pending_payment`, sin pasar por `awaiting_collateral` y sin lock on-
   endpoints están apagados por `AGENT_TRANSFER_PURCHASES_ENABLED`. Si se prende, hay que
   pasarle el mismo helper.
 
+### 6c. BADGE DE VERIFICACIÓN (azul / dorado) — solo prestigio visual
+
+`user.verificationLevel` (`"none"|"blue"|"gold"`). **Hoy es SOLO gamificación**: no cambia
+comisión, límites ni plazos. Las reglas del dorado se definirán más adelante; el objetivo
+actual es que el badge EXISTA y se pueda asignar.
+
+- **`verificationLevel` es la fuente de verdad.** `isVerified` (booleano legacy) se conserva
+  en espejo: un hook `pre("save")` en `models/User.js` lo sincroniza
+  (`isVerified === (level !== "none")`). Si alguien setea `isVerified: true` sin nivel, sube
+  a `"blue"` (NUNCA a gold: el dorado es explícito).
+  ⚠️ **`updateMany`/`findByIdAndUpdate` NO disparan el hook.** Si querés apagar el badge,
+  seteá `level="none"` **y** `isVerified=false` en el mismo update, o usá `save()`.
+- **El nivel se DERIVA en producto, no se copia.** `Product.sellerIsVerified` es un snapshot
+  que se desactualiza al cambiar el vendedor. `getProducts` y `getProductById` inyectan
+  `sellerVerificationLevel` en tiempo real desde el `User` populado (los `select` incluyen
+  `verificationLevel`). El front prioriza ese campo y cae a `sellerIsVerified` → "blue".
+- **Front:** `components/VerificationBadge.jsx` (única fuente de color). Usado en
+  `ProductCard.jsx` y `UserProfilePage.jsx` (avatar + pill). `resolveVerificationLevel()`
+  normaliza; `VERIFICATION_COLORS` tiene la paleta (azul `#3483FA`, dorado `#D4A017`).
+- **Asignar:** `cd backend && node scripts/setVerificationLevel.mjs --email=<mail> --level=gold`
+  (dry-run). Con `--apply` aplica. `--level=none --apply` lo quita. Manual, como el colateral.
+- **Migración:** `scripts/migrateVerificationLevel.mjs` sube los `isVerified:true` existentes
+  a `"blue"` (una sola vez, idempotente: dry-run → `--apply`).
+- **El botón "Obtener Verificado" de `Profile.jsx`** sigue sin hacer nada a propósito (lee
+  `profile.verification?.isVerified`, un objeto que el backend no devuelve). Se activará
+  cuando exista el flujo de solicitud.
+
 ---
 
 ## 7. AUTH: Supabase (Privy ELIMINADO) — IMPORTANTE

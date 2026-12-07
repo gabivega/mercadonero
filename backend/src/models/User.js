@@ -160,9 +160,37 @@ const userSchema = new Schema(
       trim: true,
       lowercase: true, // IMPORTANTE: Para que /store/Gabi y /store/gabi sean lo mismo
     },
-    isVerified: {
+        isVerified: {
       type: Boolean,
       default: false,
+    },
+    // ────────────────────────────────────────────────────────────────
+    // NIVEL DE VERIFICACIÓN (badge visual — gamificación)
+    // ────────────────────────────────────────────────────────────────
+    // Hoy es SOLO prestigio visual: no desbloquea nada puertas adentro
+    // (ni límites de carga, ni comisión, ni plazos). Las reglas de negocio se
+    // definirán más adelante; por ahora el objetivo es que el badge EXISTA y
+    // se pueda asignar a mano.
+    //
+    //   - "none": sin badge (default).
+    //   - "blue": verificado azul.
+    //   - "gold": verificado dorado (el más alto).
+    //
+    // ⚠️ RELACIÓN CON `isVerified`: se mantienen sincronizados. `isVerified`
+    // queda como campo legacy booleano (muchos importadores lo escriben) y
+    // SIEMPRE equivale a `verificationLevel !== "none"`. La fuente de verdad
+    // es `verificationLevel`; el hook `pre("save")` de abajo mantiene el
+    // booleano en espejo para no romper el código viejo.
+    //
+    // ⚠️ En el PRODUCTO no se copia el nivel: `Product.sellerIsVerified` es un
+    // snapshot viejo que queda desactualizado al cambiar el vendedor. El nivel
+    // del vendedor se resuelve en tiempo real en `getProducts` /
+    // `getProductById` (`sellerVerificationLevel`) y la card lo prioriza.
+    verificationLevel: {
+      type: String,
+      enum: ["none", "blue", "gold"],
+      default: "none",
+      index: true,
     },
     // Indica si el usuario completó sus datos básicos obligatorios de compra
     // (nombre, apellido, DNI y teléfono). Se usa para bloquear el checkout
@@ -572,6 +600,37 @@ const userSchema = new Schema(
 // Los índices de `email` y `supabaseId` los crea Mongoose automáticamente
 // vía `unique: true` + `sparse: true` (uno por campo).
 // ⚠️ NO declararlos también acá: duplicaría índices ("Duplicate schema index").
+
+// ════════════════════════════════════════════════════════════════════════════
+// SINCRONIZACIÓN isVerified ⇄ verificationLevel
+// ════════════════════════════════════════════════════════════════════════════
+// `verificationLevel` es la fuente de verdad del badge. `isVerified` se
+// conserva en espejo (true ⇔ nivel ≠ "none") por compatibilidad con:
+//   · importadores (`sellerIsVerified: user?.isVerified || false`)
+//   · pantallas viejas que leen el booleano
+// Se resuelve en `pre("save")` para que cualquier escritura (script, admin,
+// importador) mantenga los dos campos coherentes sin depender de que cada
+// llamador se acuerde de tocar ambos.
+//
+// ⚠️ `updateMany`/`findByIdAndUpdate` NO disparan este hook. Si algún día se
+// cambia el nivel con una de esas operaciones, hay que setear `isVerified` a
+// mano en el mismo update (o usar `save()`).
+userSchema.pre("save", function syncVerificationFields(next) {
+  const level = this.verificationLevel || "none";
+  // Booleano → nivel PRIMERO (para escrituras viejas que solo setean isVerified).
+  // Si alguien marca isVerified=true sin nivel, sube a "blue" (nunca a gold:
+  // el dorado es explícito por script).
+  // ⚠️ Este paso va ANTES de recalcular el booleano: si no, la línea siguiente
+  // lo pisaría con `false` y el `isVerified=true` legacy se perdería.
+  if (this.isVerified === true && level === "none") {
+    this.verificationLevel = "blue";
+  } else {
+    // Nivel → booleano (fuente de verdad). Se recalcula SIEMPRE para que no
+    // quede un `isVerified: true` colgado cuando el nivel es "none".
+    this.isVerified = level !== "none";
+  }
+  next();
+});
 
 const User = mongoose.model("User", userSchema);
 

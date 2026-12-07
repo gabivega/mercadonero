@@ -3,8 +3,6 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import { usePrivy } from "../Utils/authClient";
 import {
   ArrowLeft,
-  BadgeCheck,
-  ShieldCheck,
   Star,
   Store,
   Package,
@@ -22,6 +20,7 @@ import {
 } from "lucide-react";
 import axios from "axios";
 import ProductCard from "../components/ProductCard";
+import VerificationBadge from "../components/VerificationBadge";
 import LoadingSpinner from "../components/LoadingSpinner";
 import genericProfile from "../assets/img/generic-profile.png";
 
@@ -327,11 +326,15 @@ export default function UserProfilePage() {
                 alt={profileName}
                 className="w-28 h-28 rounded-3xl object-cover border-4 border-white dark:border-zinc-700 shadow-xl"
               />
-              {user.isVerified && (
-                <span className="absolute -bottom-1 -right-1 bg-[#3483fa] text-white p-1.5 rounded-xl shadow">
-                  <BadgeCheck size={18} />
-                </span>
-              )}
+              {/* Badge sobre el avatar: usa el nivel real del vendedor
+                  (azul/dorado). Antes era un check azul fijo si `isVerified`. */}
+              <VerificationBadge
+                level={user.verificationLevel}
+                isVerified={user.isVerified}
+                size={18}
+                title="Vendedor verificado"
+                className="absolute -bottom-1 -right-1"
+              />
             </div>
 
             <div className="flex-1 text-center sm:text-left">
@@ -345,11 +348,12 @@ export default function UserProfilePage() {
               )}
 
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mt-3 text-xs">
-                {/* Verificado */}
-                {user.isVerified ? (
-                  <span className="flex items-center gap-1 px-2.5 py-1 bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-full font-bold uppercase tracking-wide">
-                    <ShieldCheck size={13} /> Verificado
-                  </span>
+                {/* Verificado (azul/dorado según el nivel real del vendedor).
+                    Si no hay nivel ni isVerified, cae a "no verificado". */}
+                                {user.verificationLevel && user.verificationLevel !== "none" ? (
+                  <VerificationBadge level={user.verificationLevel} size={13} variant="pill" />
+                ) : user.isVerified ? (
+                  <VerificationBadge isVerified size={13} variant="pill" />
                 ) : (
                   <span className="flex items-center gap-1 px-2.5 py-1 bg-zinc-100 dark:bg-zinc-800 text-zinc-500 rounded-full font-bold uppercase tracking-wide">
                     Usuario no verificado

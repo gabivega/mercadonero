@@ -835,7 +835,7 @@ export const getProducts = async (req, res) => {
             // Populate manual del seller solo de los elegidos (barato).
       products = await Product.populate(pool, {
         path: 'seller',
-        select: 'username name shop isVerified walletAddress accountStatus',
+        select: 'username name shop isVerified verificationLevel walletAddress accountStatus',
       });
         } else {
       // Orden estable: paginamos en Mongo. Traemos SOLO la página + total.
@@ -847,7 +847,7 @@ export const getProducts = async (req, res) => {
       ]);
             products = await Product.populate(pageDocs, {
         path: 'seller',
-        select: 'username name shop isVerified walletAddress accountStatus',
+        select: 'username name shop isVerified verificationLevel walletAddress accountStatus',
       });
       total = count;
     }
@@ -890,15 +890,36 @@ export const getProducts = async (req, res) => {
     }
 
         // `total` real (count de la DB). `hasMore`: hay más por debajo del cap.
-    const totalForResponse = total != null ? total : products.length;
-    const hasMore = startIndex + products.length < totalForResponse;
+        const totalForResponse = total != null ? total : products.length;
+        const hasMore = startIndex + products.length < totalForResponse;
 
-    res.json({
-      products: products || [],
-      total: totalForResponse,
-      hasMore,
-      filters: availableFilters,
-    });
+        res.json({
+          // ═══ NIVEL DE VERIFICACIÓN DEL VENDEDOR (badge azul/dorado) ═══
+          // El catálogo necesita el color del check, pero `Product.sellerIsVerified`
+          // es un SNAPSHOT booleano que se desactualiza cuando cambia el vendedor.
+          // Lo DERIVAMOS en tiempo real desde el `User` ya populado (traemos
+          // `verificationLevel` + `isVerified` en el `select` de arriba).
+          //
+          // Regla: si el populate trajo el usuario, manda su `verificationLevel`
+          // (fuente de verdad). Si el producto viejo no quedó populado, caemos al
+          // snapshot `sellerIsVerified` → "blue" (nunca "gold", que es explícito).
+          //
+          // El front usa `sellerVerificationLevel` para pintar el check; el campo
+          // `sellerIsVerified` se deja intacto para no romper componentes viejos.
+          products: (products || []).map((p) => {
+            const sellerObj = p.seller && typeof p.seller === "object" ? p.seller : null;
+            const level =
+              sellerObj?.verificationLevel ||
+              (sellerObj?.isVerified || p.sellerIsVerified ? "blue" : "none");
+            return {
+              ...p,
+              sellerVerificationLevel: level,
+            };
+          }),
+          total: totalForResponse,
+          hasMore,
+          filters: availableFilters,
+        });
 
   } catch (error) {
     res.status(500).json({ message: "Error", error: error.message || error });
@@ -1063,7 +1084,7 @@ export const getProductById = async (req, res) => {
 
         const product = await Product.findOne(lookup).populate(
       "seller",
-      "username name shop isVerified shopName walletAddress accountStatus",
+      "username name shop isVerified verificationLevel shopName walletAddress accountStatus",
     ); // Traemos data del vendedor
 
         // Validamos que el producto exista, esté activo Y aprobado por moderación.
@@ -1170,6 +1191,24 @@ export const getProductById = async (req, res) => {
         activePoolsCount: 0,
       };
     }
+
+        // ═══ NIVEL DE VERIFICACIÓN DEL VENDEDOR (badge azul/dorado) ═══
+    // Igual que en `getProducts`: derivamos en tiempo real el color del check
+    // desde el `User` ya populado (fuente de verdad `verificationLevel`), sin
+    // confiar en el snapshot `sellerIsVerified`.
+    //   - Si el seller vino populado: manda su `verificationLevel`; si no lo
+    //     tiene (user viejo), `isVerified` → "blue".
+    //   - Si no vino populado: caemos al snapshot → "blue" (nunca "gold").
+    const sellerIsObj = product.seller && typeof product.seller === "object";
+    let verificationLevel = "none";
+    if (sellerIsObj) {
+      verificationLevel =
+        product.seller.verificationLevel ||
+        (product.seller.isVerified ? "blue" : "none");
+    } else if (product.sellerIsVerified) {
+      verificationLevel = "blue";
+    }
+    product.sellerVerificationLevel = verificationLevel;
 
     res.json(product);
   } catch (error) {

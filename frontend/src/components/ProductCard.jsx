@@ -1,5 +1,6 @@
 import { useNavigate, Link } from "react-router-dom";
-import { ShoppingCart, Heart, BadgeCheck, Users } from "lucide-react";
+import { ShoppingCart, Heart, Users } from "lucide-react";
+import VerificationBadge from "./VerificationBadge";
 import { usePrivy } from "../Utils/authClient";
 import { useCartStore } from "../store/useCartStore";
 import { useFavoritesStore } from "../store/useFavoritesStore";
@@ -324,11 +325,15 @@ export default function ProductCard({ product, variant = "grid" }) {
               <br />
             );
           })()}
-          {product.sellerIsVerified && (
-            <span>
-              <BadgeCheck color="#3483FA" size={16} />
-            </span>
-          )}
+                    {/* Badge de verificación del vendedor (azul/dorado).
+                        `sellerVerificationLevel` es la fuente de verdad que manda el
+                        backend en tiempo real; si el producto no lo trae (respuesta
+                        vieja), el badge cae al snapshot `sellerIsVerified` → azul. */}
+                    <VerificationBadge
+                      level={product.sellerVerificationLevel}
+                      isVerified={product.sellerIsVerified}
+                      size={16}
+                    />
         </div>
 
                                 {/* Price Section */}
