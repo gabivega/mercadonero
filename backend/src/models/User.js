@@ -615,7 +615,7 @@ const userSchema = new Schema(
 // ⚠️ `updateMany`/`findByIdAndUpdate` NO disparan este hook. Si algún día se
 // cambia el nivel con una de esas operaciones, hay que setear `isVerified` a
 // mano en el mismo update (o usar `save()`).
-userSchema.pre("save", function syncVerificationFields(next) {
+userSchema.pre("save", function syncVerificationFields() {
   const level = this.verificationLevel || "none";
   // Booleano → nivel PRIMERO (para escrituras viejas que solo setean isVerified).
   // Si alguien marca isVerified=true sin nivel, sube a "blue" (nunca a gold:
@@ -629,7 +629,9 @@ userSchema.pre("save", function syncVerificationFields(next) {
     // quede un `isVerified: true` colgado cuando el nivel es "none".
     this.isVerified = level !== "none";
   }
-  next();
+  // No llamamos next(): Mongoose moderno trata la ausencia de `next` como
+  // hook síncrono y continúa solo. Declarar `next` y no llamarlo (o llamarlo
+  // sin que exista) rompe el save con "next is not a function".
 });
 
 const User = mongoose.model("User", userSchema);
