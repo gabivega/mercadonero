@@ -33,6 +33,10 @@ const CROSSMINT_CHAIN_TO_ID = {
   "polygon-amoy": 80002,
   "base-sepolia": 84532,
   "bsc-testnet": 97,
+  // ── MAINNET ──────────────────────────────────────────────────────────────
+  // Base mainnet: el front (VITE_CROSSMINT_CHAIN="base") manda "base" al pedir
+  // gas antes de firmar. Sin esta entrada, el drip rechazaba la red en mainnet.
+  base: 8453,
 };
 
 /**

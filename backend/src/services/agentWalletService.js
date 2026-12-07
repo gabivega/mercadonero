@@ -39,12 +39,15 @@ const getEnv = () => ({
 });
 
 // Nombre de la red para el SDK de Crossmint. Debe ser el string que Crossmint
-// espera ("base-sepolia", "base", ...), no un chainId. Hoy staging = Base
-// Sepolia, porque es donde está desplegado nuestro escrow y donde la doc
-// usa `stagingFund` para testear.
-const DEFAULT_CHAIN_NAME = "base-sepolia";
+// espera ("base-sepolia", "base", ...), no un chainId. Deriva de NETWORK_ENV:
+//   NETWORK_ENV="mainnet" → "base" (8453)
+//   NETWORK_ENV="testnet" → "base-sepolia" (84532, default)
+// Lo usan las wallets de agentes (Fase A/B) para crear/firmar en la red activa.
+const AGENT_IS_MAINNET =
+  String(process.env.NETWORK_ENV || "testnet").trim().toLowerCase() === "mainnet";
+const DEFAULT_CHAIN_NAME = AGENT_IS_MAINNET ? "base" : "base-sepolia";
 // Chain ID numérico correspondiente (para drip de gas en Fase B).
-const DEFAULT_CHAIN_ID = 84532;
+const DEFAULT_CHAIN_ID = AGENT_IS_MAINNET ? 8453 : 84532;
 
 // ── CLIENTE (lazy, cacheado) ───────────────────────────────────────────────
 // `createCrossmint` devuelve un objeto NUEVO cada vez, así que lo creamos UNA

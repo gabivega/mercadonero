@@ -1,5 +1,5 @@
 import { createPublicClient, http, formatUnits } from "viem";
-import { polygonAmoy, bscTestnet, baseSepolia } from "viem/chains";
+import { polygonAmoy, bscTestnet, baseSepolia, base } from "viem/chains";
 
 // RPC público por red. Replicado de WalletPage.jsx: leemos con un public client
 // de cada chain (INDEPENDIENTE de dónde esté conectada la wallet) para que el
@@ -10,12 +10,15 @@ export const RPC_BY_CHAIN = {
     "https://polygon-amoy-bor-rpc.publicnode.com",
   [bscTestnet.id]: "https://bsc-testnet-rpc.publicnode.com",
   [baseSepolia.id]: "https://sepolia.base.org",
+  // Mainnet Base: saldo del comprador en producción.
+  [base.id]: import.meta.env.VITE_BASE_MAINNET_RPC || "https://mainnet.base.org",
 };
 
 export const VIEM_CHAIN_BY_ID = {
   [polygonAmoy.id]: polygonAmoy,
   [bscTestnet.id]: bscTestnet,
   [baseSepolia.id]: baseSepolia,
+  [base.id]: base,
 };
 
 const publicClientByChain = {};

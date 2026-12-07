@@ -52,6 +52,34 @@ const num = (v, fallback) => {
 export const BSC_TESTNET_CHAIN_ID = 97;
 export const BASE_SEPOLIA_CHAIN_ID = 84532;
 export const POLYGON_AMOY_CHAIN_ID = 80002;
+export const BASE_MAINNET_CHAIN_ID = 8453;
+
+// ════════════════════════════════════════════════════════════════════════════
+// INTERRUPTOR DE AMBIENTE (testnet ↔ mainnet)
+// ────────────────────────────────────────────────────────────────────────────
+// `NETWORK_ENV` es la ÚNICA variable que elegís para pasar de testnet a mainnet:
+//
+//   NETWORK_ENV="testnet"  → red base por defecto = Base Sepolia (84532)
+//   NETWORK_ENV="mainnet"  → red base por defecto = Base mainnet (8453)
+//
+// POR QUÉ EXISTE:
+//   Antes había que tocar VARIAS variables (DEFAULT_CHAIN_ID,
+//   ESCROW_DEFAULT_CHAIN_ID, contratos, tokens, gas drip…) y era fácil dejar
+//   una mezclada (orden en mainnet pero gas drip de testnet, etc.). Con un solo
+//   switch, el backend deriva la red base de ESA decisión.
+//
+// ⚠️ Esto NO inventa configuración: si NETWORK_ENV="mainnet" y falta cualquier
+//   dato (contrato, token, gas drip…), el sistema FALLA FUERTE (ver
+//   getGasDripParams y los chequeos de getConfiguredChains). Mainnet es siempre
+//   una decisión EXPLÍCITA, nunca un default silencioso.
+export const NETWORK_ENV = String(process.env.NETWORK_ENV || "testnet")
+  .trim()
+  .toLowerCase();
+export const IS_MAINNET = NETWORK_ENV === "mainnet";
+// Cadena base según el ambiente. Hoy: Base (BSC/Polygon se suman después).
+const BASE_CHAIN_ID_BY_ENV = IS_MAINNET
+  ? BASE_MAINNET_CHAIN_ID
+  : BASE_SEPOLIA_CHAIN_ID;
 
 // ════════════════════════════════════════════════════════════════════════════
 // PARÁMETROS DEL GAS DRIP, POR RED
@@ -88,6 +116,10 @@ const GAS_DRIP_DEFAULTS = {
   [BSC_TESTNET_CHAIN_ID]: { amount: "0.0002", min: "0.0001", alias: "BSC_TESTNET" },
   [POLYGON_AMOY_CHAIN_ID]: { amount: "0.05", min: "0.03", alias: "POLYGON_AMOY" },
   [BASE_SEPOLIA_CHAIN_ID]: { amount: "0.00002", min: "0.00001", alias: "BASE_SEPOLIA" },
+  // ── MAINNET: SIN defaults a propósito (amount/min = null). Si falta el valor
+  // en el .env, getGasDripParams LANZA (ver regla dura arriba). El monto real
+  // se define en GAS_DRIP_AMOUNT_BASE_MAINNET / GAS_DRIP_MIN_BASE_MAINNET.
+  [BASE_MAINNET_CHAIN_ID]: { amount: null, min: null, alias: "BASE_MAINNET" },
 };
 
 /**
@@ -101,7 +133,7 @@ export function getGasDripParams(chainId) {
   const chain = getChainConfig(chainId);
   const def = GAS_DRIP_DEFAULTS[chain.chainId];
 
-  // 1) Valores explícitos en el .env (tienen prioridad SIEMPRE).
+    // 1) Valores explícitos en el .env (tienen prioridad SIEMPRE).
   const envAmount = def
     ? process.env[`GAS_DRIP_AMOUNT_${def.alias}`]
     : undefined;
@@ -109,14 +141,16 @@ export function getGasDripParams(chainId) {
 
   if (envAmount || envMin) {
     return {
-      amount: envAmount || def.amount,
-      min: envMin || def.min,
+      // En mainnet def.amount es null: si hay envMin pero no envAmount, usamos
+      // el min como amount (un valor explícito > caer al default inexistente).
+      amount: envAmount || def?.amount || envMin,
+      min: envMin || def?.min || envMin,
       source: "env",
     };
   }
 
-  // 2) Sin valores explícitos: solo permitido en TESTNET.
-  if (chain.isTestnet && def) {
+  // 2) Sin valores explícitos: solo permitido en TESTNET (con default definido).
+  if (chain.isTestnet && def?.amount) {
     return { amount: def.amount, min: def.min, source: "testnet-default" };
   }
 
@@ -201,22 +235,46 @@ const ESCROW_CHAINS = {
     nativeSymbol: "POL",
     nativeDecimals: 18,
   },
-  [BASE_SEPOLIA_CHAIN_ID]: {
-    key: "baseSepolia",
-    contractAddress: process.env.ESCROW_CONTRACT_BASE || "",
-    tokenAddress: process.env.ESCROW_TOKEN_BASE || "",
-    tokenSymbol: process.env.ESCROW_TOKEN_SYMBOL_BASE || "ETH",
-    tokenDecimals: num(process.env.ESCROW_TOKEN_DECIMALS_BASE, 18),
-    fundingMode: process.env.ESCROW_FUNDING_MODE_BASE || "native",
-    nativeSymbol: "ETH",
-    nativeDecimals: 18,
-  },
+    [BASE_SEPOLIA_CHAIN_ID]: {
+      key: "baseSepolia",
+      // ⚠️ Base mainnet y Base Sepolia comparten las variables ESCROW_CONTRACT_BASE
+      // / COLLATERAL_CONTRACT_BASE. Para que NO aparezcan ambas redes configuradas
+      // a la vez (y que una lea el contrato de la otra), cada una solo toma esas
+      // variables cuando NETWORK_ENV apunta a SU ambiente. En el otro caso queda
+      // vacía → getConfiguredChains la excluye → no se ofrece en la UI.
+      contractAddress: IS_MAINNET ? "" : process.env.ESCROW_CONTRACT_BASE || "",
+      tokenAddress: IS_MAINNET ? "" : process.env.ESCROW_TOKEN_BASE || "",
+      tokenSymbol: process.env.ESCROW_TOKEN_SYMBOL_BASE || "ETH",
+      tokenDecimals: num(process.env.ESCROW_TOKEN_DECIMALS_BASE, 18),
+      fundingMode: process.env.ESCROW_FUNDING_MODE_BASE || "native",
+      nativeSymbol: "ETH",
+      nativeDecimals: 18,
+    },
+    // ── MAINNET ──────────────────────────────────────────────────────────────
+    // Base mainnet: modo TOKEN (USDC ERC-20, 6 dec). El escrow v3 solo soporta
+    // ERC20 (fundOrderNative se eliminó), así que aquí fundingMode SIEMPRE "token".
+    // Solo toma las variables de contrato cuando NETWORK_ENV="mainnet".
+    [BASE_MAINNET_CHAIN_ID]: {
+      key: "base",
+      contractAddress: IS_MAINNET ? process.env.ESCROW_CONTRACT_BASE || "" : "",
+      tokenAddress: IS_MAINNET ? process.env.ESCROW_TOKEN_BASE || "" : "",
+      tokenSymbol: process.env.ESCROW_TOKEN_SYMBOL_BASE || "USDC",
+      tokenDecimals: num(process.env.ESCROW_TOKEN_DECIMALS_BASE, 6),
+      fundingMode: "token",
+      nativeSymbol: "ETH",
+      nativeDecimals: 18,
+    },
 };
 
-/** Red por defecto del ESCROW de pagos crypto. */
+/**
+ * Red por defecto del ESCROW de pagos crypto.
+ *
+ * Deriva de NETWORK_ENV (Base mainnet en producción, Base Sepolia en testnet).
+ * Se puede overridear con ESCROW_DEFAULT_CHAIN_ID si hiciera falta.
+ */
 export const ESCROW_DEFAULT_CHAIN_ID = num(
   process.env.ESCROW_DEFAULT_CHAIN_ID,
-  POLYGON_AMOY_CHAIN_ID,
+  BASE_CHAIN_ID_BY_ENV,
 );
 
 /**
@@ -276,7 +334,7 @@ function buildChains() {
       nativeCurrency: "tBNB",
     },
 
-    [BASE_SEPOLIA_CHAIN_ID]: {
+        [BASE_SEPOLIA_CHAIN_ID]: {
       chainId: BASE_SEPOLIA_CHAIN_ID,
       key: "baseSepolia",
       name: "Base Sepolia",
@@ -284,10 +342,14 @@ function buildChains() {
       rpc:
         process.env.BASE_SEPOLIA_RPC ||
         "https://sepolia.base.org",
-      contractAddress: process.env.COLLATERAL_CONTRACT_BASE || "",
+      // Solo toma las variables de contrato si el ambiente es testnet (ver nota
+      // en ESCROW_CHAINS: mainnet y sepolia comparten ESCROW/COLLATERAL_*_BASE).
+      contractAddress: IS_MAINNET
+        ? ""
+        : process.env.COLLATERAL_CONTRACT_BASE || "",
       collateralToken: {
         symbol: process.env.COLLATERAL_SYMBOL_BASE || "USDC",
-        address: process.env.COLLATERAL_TOKEN_BASE || "",
+        address: IS_MAINNET ? "" : process.env.COLLATERAL_TOKEN_BASE || "",
         // ⚠️ USDC en Base tiene 6 decimales, NO 18.
         decimals: num(process.env.COLLATERAL_DECIMALS_BASE, 6),
       },
@@ -313,9 +375,32 @@ function buildChains() {
         address: process.env.COLLATERAL_TOKEN_POLYGON || "",
         decimals: num(process.env.COLLATERAL_DECIMALS_POLYGON, 6),
       },
-      explorerUrl: "https://amoy.polygonscan.com",
+            explorerUrl: "https://amoy.polygonscan.com",
       isTestnet: true,
       nativeCurrency: "POL",
+    },
+
+        // ── MAINNET ────────────────────────────────────────────────────────────
+    // Base mainnet (8453). Solo toma las variables de contrato si el ambiente
+    // es mainnet.
+    [BASE_MAINNET_CHAIN_ID]: {
+      chainId: BASE_MAINNET_CHAIN_ID,
+      key: "base",
+      name: "Base",
+      shortName: "Base",
+      rpc: process.env.BASE_MAINNET_RPC || "https://mainnet.base.org",
+      contractAddress: IS_MAINNET
+        ? process.env.COLLATERAL_CONTRACT_BASE || ""
+        : "",
+      collateralToken: {
+        symbol: process.env.COLLATERAL_SYMBOL_BASE || "USDC",
+        address: IS_MAINNET ? process.env.COLLATERAL_TOKEN_BASE || "" : "",
+        // USDC en Base tiene 6 decimales.
+        decimals: num(process.env.COLLATERAL_DECIMALS_BASE, 6),
+      },
+      explorerUrl: "https://basescan.org",
+      isTestnet: false,
+      nativeCurrency: "ETH",
     },
   };
 }
@@ -325,11 +410,13 @@ export const CHAINS = buildChains();
 
 /**
  * Red por defecto del sistema (la que se usa si no se especifica chainId).
- * Mantiene BSC testnet para NO romper el flujo que ya funciona hoy.
+ *
+ * Deriva de NETWORK_ENV: mainnet → Base 8453, testnet → Base Sepolia 84532.
+ * Se mantiene el override por DEFAULT_CHAIN_ID para casos puntuales.
  */
 export const DEFAULT_CHAIN_ID = num(
   process.env.DEFAULT_CHAIN_ID,
-  BSC_TESTNET_CHAIN_ID,
+  BASE_CHAIN_ID_BY_ENV,
 );
 
 /** Lista de todos los chainId soportados. */

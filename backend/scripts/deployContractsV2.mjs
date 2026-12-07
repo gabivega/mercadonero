@@ -38,8 +38,16 @@ const TOKENS = {
     address: process.env.ESCROW_TOKEN_POLYGON || "0x14196F08a4Fa0B66B7331bC40dd6bCd8A1dEeA9F",
     symbol: "USDXM",
   },
-  baseSepolia: {
+    baseSepolia: {
     address: process.env.ESCROW_TOKEN_BASE || "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    symbol: "USDC",
+  },
+  // ── MAINNET ──────────────────────────────────────────────────────────────
+  // Base mainnet: USDC nativo de Base (Circle). 6 decimales. Es el mismo token
+  // que se usa para pagos Y para colateral. Se permite override por env
+  // (ESCROW_TOKEN_BASE_MAINNET) pero el default es el USDC oficial de Base.
+  base: {
+    address: process.env.ESCROW_TOKEN_BASE_MAINNET || "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
     symbol: "USDC",
   },
 };
@@ -55,10 +63,27 @@ const NETWORKS = {
       collateral: "COLLATERAL_CONTRACT_POLYGON",
     },
   },
-  baseSepolia: {
+    baseSepolia: {
     chainId: 84532,
     rpc: process.env.BASE_SEPOLIA_RPC || "https://sepolia.base.org",
     explorer: "https://sepolia.basescan.org",
+    nativeSymbol: "ETH",
+    env: {
+      escrow: "ESCROW_CONTRACT_BASE",
+      collateral: "COLLATERAL_CONTRACT_BASE",
+    },
+  },
+  // ── MAINNET ──────────────────────────────────────────────────────────────
+  // Base mainnet (chainId 8453). Escribe en las MISMAS variables que Base
+  // testnet (ESCROW_CONTRACT_BASE / COLLATERAL_CONTRACT_BASE) A PROPÓSITO: el
+  // .env se cambia de testnet→mainnet de una, no conviven ambas (el backend lee
+  // esas variables para la red "base" según NETWORK_ENV). El archivo
+  // `.env.deploy-base` deja la huella con fecha y admin.
+  // RPC: overridear con BASE_MAINNET_RPC (recomendado nodo propio).
+  base: {
+    chainId: 8453,
+    rpc: process.env.BASE_MAINNET_RPC || "https://mainnet.base.org",
+    explorer: "https://basescan.org",
     nativeSymbol: "ETH",
     env: {
       escrow: "ESCROW_CONTRACT_BASE",

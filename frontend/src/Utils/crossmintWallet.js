@@ -41,7 +41,7 @@ import {
   EVMWallet,
 } from "@crossmint/wallets-sdk";
 import { createPublicClient, http } from "viem";
-import { polygonAmoy, baseSepolia } from "viem/chains";
+import { polygonAmoy, baseSepolia, base } from "viem/chains";
 import {
   onAuthRequired,
   setRecoveryPreference,
@@ -57,8 +57,16 @@ import {
  */
 const CROSSMINT_CALLBACKS = { onAuthRequired };
 
-// Chain por defecto para las wallets EVM. En pruebas usamos polygon-amoy.
-export const CROSSMINT_CHAIN = "polygon-amoy";
+// Chain por defecto para las wallets EVM.
+//
+// ⚠️ Configurable por env para pasar de testnet a mainnet SIN tocar código:
+//   VITE_CROSSMINT_CHAIN="base"          → Base mainnet (producción)
+//   VITE_CROSSMINT_CHAIN="base-sepolia"  → Base Sepolia (testnet, default)
+// El nombre es el que usa el SDK de Crossmint ("base", "base-sepolia", ...).
+// Si no está seteada, cae a base-sepolia (testnet) para no cambiar el ambiente
+// por accidente. En producción se setea VITE_CROSSMINT_CHAIN=base.
+export const CROSSMINT_CHAIN =
+  (import.meta.env.VITE_CROSSMINT_CHAIN || "").trim() || "base-sepolia";
 
 // ── TELÉFONO (validación E.164) ────────────────────────────────────────────
 // Crossmint valida el número recién cuando lo usa (envía un OTP al firmar), NO
@@ -109,9 +117,15 @@ const READ_CONFIG = {
       import.meta.env.VITE_POLYGON_AMOY_RPC ||
       "https://polygon-amoy-bor-rpc.publicnode.com",
   },
-  "base-sepolia": {
+    "base-sepolia": {
     chain: baseSepolia,
     rpc: import.meta.env.VITE_BASE_SEPOLIA_RPC || "https://sepolia.base.org",
+  },
+  // ── MAINNET ──────────────────────────────────────────────────────────────
+  // Base mainnet: lecturas on-chain con RPC explícito (igual que testnet).
+  base: {
+    chain: base,
+    rpc: import.meta.env.VITE_BASE_MAINNET_RPC || "https://mainnet.base.org",
   },
 };
 
@@ -550,8 +564,16 @@ export async function getWalletAddress({ chain = CROSSMINT_CHAIN } = {}) {
  * Redes EVM que la app usa y en las que queremos dejar el device signer
  * registrado para firmar SIN OTP recurrente (colateral + pagos crypto).
  * El nombre es el que usa Crossmint (chain param).
+ *
+ * ⚠️ En MAINNET solo se usa "base": activar el signer en redes de testnet que
+ * no están desplegadas no aporta y pediría OTP de más. Se deriva del default
+ * (CROSSMINT_CHAIN): si es mainnet usamos solo esa; si es testnet dejamos las
+ * dos de prueba por compatibilidad con el flujo actual.
  */
-export const APP_EVM_CHAINS = ["polygon-amoy", "base-sepolia"];
+const IS_MAINNET_FRONT = CROSSMINT_CHAIN === "base" || CROSSMINT_CHAIN === "polygon" || CROSSMINT_CHAIN === "bsc";
+export const APP_EVM_CHAINS = IS_MAINNET_FRONT
+  ? [CROSSMINT_CHAIN]
+  : ["polygon-amoy", "base-sepolia"];
 
 // ── FLAG DE ACTIVACIÓN PERSISTENTE (localStorage) ─────────────────────────
 // `wallet.needsRecovery()` NO es confiable como señal de UI: puede devolver
