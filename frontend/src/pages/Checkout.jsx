@@ -364,9 +364,9 @@ const handleSaveBasicData = async () => {
 };
 
         const handleFinalConfirm = async (methodOverride) => {
-    // Nombre del vendedor LOCAL: `sellerName` se declara mas abajo (linea
-    // ~1448) y, al ser un `const`, no existe en este scope. Sin esto el
-    // resumen de pago mostraba "Vendedor:" vacio.
+    // Nombre del vendedor del resumen. `sellerName` del componente se declara
+    // mas abajo (const -> no existe en este scope). Se deriva de
+    // `sellerProducts`, que SI esta disponible en todo el componente.
     const sellerDisplayName =
       sellerProducts[0]?.seller?.shop?.name ||
       sellerProducts[0]?.sellerName ||
@@ -756,6 +756,12 @@ const step1 = await Swal.fire({
   // La orden SOLO se crea si supera ambas validaciones.
   // ════════════════════════════════════════════════════════════
     const handleCryptoConfirm = async ({ isDark }) => {
+        // Nombre del vendedor para el resumen (ver nota en handleFinalConfirm).
+        const sellerDisplayName =
+          sellerProducts[0]?.seller?.shop?.name ||
+          sellerProducts[0]?.sellerName ||
+          sellerProducts[0]?.seller?.username ||
+          "Vendedor";
         // ── 1ª VALIDACIÓN: wallet Web3 ACTIVADA ──
         // La "billetera activada" de Mercado Nero es la embedded wallet del
         // usuario autenticado (user.wallet.address), igual que en la vista de
