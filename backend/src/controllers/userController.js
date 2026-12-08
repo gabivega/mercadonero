@@ -996,45 +996,13 @@ export const saveWallet = async (req, res) => {
         .json({ success: false, message: "Usuario no encontrado." });
     }
 
-    // 2. Re-vinculacion / idempotencia. La wallet es dato de NEGOCIO (no identidad).
-    //
-    // Antes: si ya tenia wallet, SIEMPRE devolvia la existente sin tocarla. Eso
-    // bloquea la transicion staging->production de Crossmint: el usuario crea su
-    // wallet en production, pero Mongo seguia con la address de staging.
-    //
-    // Ahora distinguimos:
-    //   - Misma address  -> idempotente (no tocamos nada).
-    //   - Distinta address -> RE-VINCULAMOS (actualizamos), con salvaguardas:
-    //        * la nueva address no puede ser de OTRO usuario (indice unico).
-    //        * se loguea el cambio (auditoria).
-    if (user.walletAddress && user.walletAddress === clean) {
+    // 2. Idempotencia: si ya tiene wallet, devolvemos la existente sin tocar nada.
+    if (user.walletAddress) {
       return res.status(200).json({
         success: true,
         alreadyExists: true,
         walletAddress: user.walletAddress,
         message: "El usuario ya tiene una wallet asociada.",
-      });
-    }
-
-    if (user.walletAddress && user.walletAddress !== clean) {
-      // La nueva address no puede pertenecer a otra cuenta.
-      const takenNew = await User.findOne({ walletAddress: clean }).select("_id");
-      if (takenNew && String(takenNew._id) !== String(userId)) {
-        return res.status(409).json({
-          success: false,
-          message: "Esa wallet ya esta asociada a otra cuenta.",
-        });
-      }
-      const previous = user.walletAddress;
-      user.walletAddress = clean;
-      await user.save();
-      console.log(`[saveWallet] Re-vinculando user ${userId}: ${previous} -> ${clean}`);
-      return res.status(200).json({
-        success: true,
-        updated: true,
-        previousWalletAddress: previous,
-        walletAddress: user.walletAddress,
-        message: "Wallet actualizada correctamente.",
       });
     }
 
