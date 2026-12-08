@@ -203,25 +203,29 @@ const ESCROW_CHAINS = {
     //   2) Crossmint no soporta BSC testnet -> probar contra mainnet con montos
     //      propios chicos ANTES de abrir la red.
     //   3) Setear SÓLO `ESCROW_CONTRACT_BSC` con la dirección nueva.
-    contractAddress: "",
+        contractAddress: "",
     // Token FIJO de pago (USDT). Fallback a la var legacy usada en BSC.
-    tokenAddress:
-      process.env.ESCROW_TOKEN_BSC ||
-      process.env.USDT_TOKEN_ADDRESS ||
-      process.env.USDT_TESTNET_ADDRESS ||
-      "",
+    // Vacío en mainnet (BSC testnet no aplica en producción).
+    tokenAddress: IS_MAINNET
+      ? ""
+      : process.env.ESCROW_TOKEN_BSC ||
+        process.env.USDT_TOKEN_ADDRESS ||
+        process.env.USDT_TESTNET_ADDRESS ||
+        "",
     tokenSymbol: process.env.ESCROW_TOKEN_SYMBOL_BSC || "USDT",
     tokenDecimals: num(process.env.ESCROW_TOKEN_DECIMALS_BSC, 18),
     fundingMode: "token",
     nativeSymbol: "tBNB",
     nativeDecimals: 18,
   },
-  [POLYGON_AMOY_CHAIN_ID]: {
+    [POLYGON_AMOY_CHAIN_ID]: {
     key: "polygonAmoy",
-    contractAddress: process.env.ESCROW_CONTRACT_POLYGON || "",
+    // ⚠️ Apagada en MAINNET: Polygon Amoy es testnet. Si NETWORK_ENV="mainnet"
+    // no debe ofrecerse ni consultarse (no queremos pagos de testnet en prod).
+    contractAddress: IS_MAINNET ? "" : process.env.ESCROW_CONTRACT_POLYGON || "",
     // Default: la moneda NATIVA de la red (POL). La stable de prueba (USDXM) no
     // puede pagar gas en la smart wallet Crossmint (paymaster sponsor).
-    tokenAddress: process.env.ESCROW_TOKEN_POLYGON || "",
+    tokenAddress: IS_MAINNET ? "" : process.env.ESCROW_TOKEN_POLYGON || "",
     // ⚠️ `payment.token` del modelo Order es un enum que YA incluye "USDXM":
     //   USDT | USDC | USDXM | DAI | BNB | POL | ETH
     // Por eso el símbolo que definamos acá (vía ESCROW_TOKEN_SYMBOL_POLYGON)
@@ -319,14 +323,16 @@ function buildChains() {
       // porque la cadena caía en `CONTRACT_ADDRESS`, una variable legacy que
       // apuntaba al MISMO contrato vulnerable. Apagar una red no puede
       // depender de recordar vaciar varias variables: una sola tiene que
-      // alcanzar. Si en el futuro se reactiva BSC, se setea SOLO su variable.
-      contractAddress: process.env.COLLATERAL_CONTRACT_BSC || "",
+            // alcanzar. Si en el futuro se reactiva BSC, se setea SOLO su variable.
+      // ⚠️ Vacío en mainnet: BSC testnet no se ofrece en producción.
+      contractAddress: IS_MAINNET ? "" : process.env.COLLATERAL_CONTRACT_BSC || "",
       collateralToken: {
         symbol: process.env.COLLATERAL_SYMBOL_BSC || "USDT",
-        address:
-          process.env.COLLATERAL_TOKEN_BSC ||
-          process.env.USDT_TESTNET_ADDRESS ||
-          "",
+        address: IS_MAINNET
+          ? ""
+          : process.env.COLLATERAL_TOKEN_BSC ||
+            process.env.USDT_TESTNET_ADDRESS ||
+            "",
         decimals: num(process.env.COLLATERAL_DECIMALS_BSC, 18),
       },
       explorerUrl: "https://testnet.bscscan.com",
@@ -368,11 +374,11 @@ function buildChains() {
       rpc:
         process.env.POLYGON_AMOY_RPC ||
         "https://polygon-amoy-bor-rpc.publicnode.com",
-      contractAddress: process.env.COLLATERAL_CONTRACT_POLYGON || "",
+            contractAddress: IS_MAINNET ? "" : process.env.COLLATERAL_CONTRACT_POLYGON || "",
       collateralToken: {
         // ⚠️ En Polygon Amoy el stable de prueba es USDXM (no USDC/USDT mainnet).
         symbol: process.env.COLLATERAL_SYMBOL_POLYGON || "USDXM",
-        address: process.env.COLLATERAL_TOKEN_POLYGON || "",
+        address: IS_MAINNET ? "" : process.env.COLLATERAL_TOKEN_POLYGON || "",
         decimals: num(process.env.COLLATERAL_DECIMALS_POLYGON, 6),
       },
             explorerUrl: "https://amoy.polygonscan.com",

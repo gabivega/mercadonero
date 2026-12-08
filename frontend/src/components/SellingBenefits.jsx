@@ -10,7 +10,10 @@ import {
   Timer,
   Smartphone,
   Lock,
+  Bot
 } from "lucide-react";
+
+
 // ─────────────────────────────────────────────────────────────────────────────
 // SellingBenefits
 //
@@ -29,7 +32,7 @@ const BENEFITS = [
   {
     icon: TrendingUp,
     title: "Cobrá tu venta por adelantado",
-    detail: "Somos el único marketplace que permite recibir el pago por transferencia bancaria antes de despachar. Trabajá con el stock de tu proveedor.",
+    detail: "Somos el único marketplace que permite recibir el pago por transferencia bancaria antes de despachar mientras se protege al comprador. Trabajá con el stock de tu proveedor.",
   },
   {
     icon: Percent,
@@ -51,10 +54,15 @@ const BENEFITS = [
     title: "Billetera Web3 fácil y sin costo",
     detail: "Creas tu billetera gratis y nosotros cubrimos el gas de red. No hace falta saber sobre criptomonedas.",
   },
+  // {
+  //   icon: Smartphone,
+  //   title: "Transacciones protegidas",
+  //   detail: "Todas las transacciones estan protegidas por contratos inteligentes. Protegemos a compradores y vendedores de la misma forma.",
+  // },
   {
-    icon: Smartphone,
-    title: "Transacciones protegidas",
-    detail: "Todas las transacciones estan protegidas por contratos inteligentes. Protegemos a compradores y vendedores de la misma forma.",
+    icon: Bot,
+    title: "Comercio Agentico",
+    detail: "Preparados para que agentes de IA encuentren productos y compren de forma autónoma con total seguridad.",
   },
   {
     icon: Truck,

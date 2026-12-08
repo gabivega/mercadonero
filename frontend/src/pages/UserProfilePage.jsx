@@ -206,7 +206,7 @@ export default function UserProfilePage() {
     .join(" ")
     .trim();
   const profileName =
-    fullName || user.name || user.username || "Usuario";
+     user.username || fullName || user.name || "Usuario";
   // El shop (nombre de tienda del vendedor) se muestra como subtítulo cuando
   // existe; el @username se omite por ser autogenerado.
   // Solo se muestra si el usuario tiene publicaciones activas: si no tiene,
