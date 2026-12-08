@@ -31,10 +31,19 @@ export const CHAINS = {
     explorer: "https://amoy.polygonscan.com",
     nativeSymbol: "POL",
   },
-  84532: {
+    84532: {
     key: "baseSepolia",
     label: "Base Sepolia",
     explorer: "https://sepolia.basescan.org",
+    nativeSymbol: "ETH",
+  },
+  // ── MAINNET ──────────────────────────────────────────────────────────────
+  // Base mainnet (8453): las órdenes de producción se crean acá. Sin esta
+  // entrada, el detalle de una orden mainnet mostraría "Red 8453" sin explorer.
+  8453: {
+    key: "base",
+    label: "Base",
+    explorer: "https://basescan.org",
     nativeSymbol: "ETH",
   },
 };

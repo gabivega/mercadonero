@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { usePrivy } from "../../Utils/authClient";
 import { createPublicClient, http, formatUnits } from 'viem';
-import { polygonAmoy, bscTestnet, baseSepolia } from 'viem/chains';
+import { polygonAmoy, bscTestnet, baseSepolia, base } from 'viem/chains';
 
 import { Wallet, RefreshCcw, ArrowUpRight, ArrowDownLeft, ArrowUpRight as ArrowOut, ExternalLink, Copy, PlusCircle, Sparkles, BadgePercent, ChevronDown, Gift, Users, History, ShieldCheck, HandCoins, Info } from 'lucide-react';
 import axios from 'axios';
@@ -17,6 +17,7 @@ import { isJwtExpiredError, handleUnauthorized } from '../../Utils/axiosAuth';
 import { ensureGas } from '../../Utils/ensureGas';
 import { checkOpRateLimit, registerOp, describeLimit } from '../../Utils/opRateLimit';
 import { OP_POLICY, getOpLimit } from '../../config/opPolicy';
+import { useCollateralOptions } from '../../Utils/useCollateralOptions';
 
 /**
  * Redes soportadas por la billetera, agrupadas por red.
@@ -35,87 +36,91 @@ const RPC_BY_CHAIN = {
     'https://polygon-amoy-bor-rpc.publicnode.com',
   [bscTestnet.id]: 'https://bsc-testnet-rpc.publicnode.com',
   [baseSepolia.id]: 'https://sepolia.base.org',
+  // Base mainnet (producción): saldo del usuario en USDC.
+  [base.id]: import.meta.env.VITE_BASE_MAINNET_RPC || 'https://mainnet.base.org',
+};
+
+// Mapa chainId → objeto chain de viem (para el public client de lecturas).
+const VIEM_CHAIN_BY_ID = {
+  [polygonAmoy.id]: polygonAmoy,
+  [bscTestnet.id]: bscTestnet,
+  [baseSepolia.id]: baseSepolia,
+  [base.id]: base,
 };
 
 /**
- * Solo mostramos STABLECOINS. La plataforma absorbe el gas de todas las
- * transacciones (paymaster), así que el usuario NO necesita ni debe depositar
- * la moneda nativa de la red. Mostrar saldos de POL/tBNB/ETH solo generaba
- * confusión ("no tengo gas, ¿puedo operar?"), así que se ocultaron.
+ * Redes/tokens que la billetera muestra para ver saldo y "enviar".
  *
- * Tokens vigentes (uno por red):
- *   · USDC  → Polygon (testnet hoy usa USDXM; migraremos a USDC)
- *   · USDT  → BSC
- *   · USDC  → Base
+ * ⚠️ ANTES estaba HARDCODEADO a testnet (Polygon Amoy / BSC Testnet / Base
+ * Sepolia con sus tokens de prueba). Eso hacía que, aun cuando el backend y el
+ * .env estaban en MAINNET, la página siguiera mostrando las redes y saldos de
+ * testnet: el usuario veía su wallet "de testnet con saldo de testnet".
  *
- * Si en el futuro se necesitara volver a exponer el saldo nativo, alcanza con
- * reincorporar el token con `native: true` (la lógica de lectura/envío ya lo
- * soporta). Lo dejamos documentado abajo.
+ * Ahora se DERIVA de la config del backend (`/api/config/collateral-options`),
+ * que respeta `NETWORK_ENV`. Así, en mainnet muestra SOLO Base (USDC) y en
+ * testnet lo de antes, sin tocar esta página al cambiar de ambiente.
+ *
+ * Fallback: si la config no cargó (red lenta/error), usamos Base mainnet como
+ * única red, para NO mostrar nunca datos de testnet en un entorno de producción.
  */
-const WALLET_NETWORKS = [
-  {
-    chainId: polygonAmoy.id,
-    chain: polygonAmoy,
-    label: 'Polygon Amoy',
-    explorer: 'https://amoy.polygonscan.com',
-    tokens: [
-      {
-        symbol: 'USDXM',
-        name: 'USDXM (Testnet)',
-        // Token de colateral en Polygon Amoy (respaldado por USDC, 6 dec).
-        address: '0x14196F08a4Fa0B66B7331bC40dd6bCd8A1dEeA9F',
-        decimals: 6,
-        locator: 'usdxm',
-      },
-      // { symbol: 'POL', name: 'Polygon (Testnet)', address: null, native: true, decimals: 18 },
-    ],
-  },
-  {
-    chainId: bscTestnet.id,
-    chain: bscTestnet,
-    label: 'BNB Smart Chain Testnet',
-    explorer: 'https://testnet.bscscan.com',
-    tokens: [
-      {
-        symbol: 'USDT',
-        name: 'USDT (BSC Testnet)',
-        // USDT de prueba en BSC testnet (18 decimales en esta red).
-        address: '0x337610d27c682E347C9cD60BD4b3b107C9d34dDd',
-        decimals: 18,
-      },
-      // { symbol: 'tBNB', name: 'BNB (Testnet)', address: null, native: true, decimals: 18 },
-    ],
-  },
-  {
-    chainId: baseSepolia.id,
-    chain: baseSepolia,
-    label: 'Base Sepolia',
-    explorer: 'https://sepolia.basescan.org',
-    tokens: [
-      {
-        symbol: 'USDC',
-        name: 'USDC (Base Sepolia)',
-        // USDC de Circle en Base Sepolia (6 decimales).
-        address: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
-        decimals: 6,
-      },
-      // { symbol: 'ETH', name: 'Ethereum (Base Sepolia)', address: null, native: true, decimals: 18 },
-    ],
-  },
-];
+function buildWalletNetworks(options) {
+  if (Array.isArray(options) && options.length > 0) {
+    return options
+      .filter((o) => o?.chainId && VIEM_CHAIN_BY_ID[o.chainId] && o?.token?.address)
+            .map((o) => ({
+        chainId: o.chainId,
+        chain: VIEM_CHAIN_BY_ID[o.chainId],
+        // Nombre de chain que espera Crossmint en send()/writeContract()
+        // (p. ej. "base", "base-sepolia"). Viene del backend.
+        chainName: o.chainName,
+        label: o.label || o.shortLabel || `Chain ${o.chainId}`,
+        explorer:
+          o.explorerUrl ||
+          (o.chainId === base.id ? 'https://basescan.org' : ''),
+        tokens: [
+          {
+            symbol: o.token.symbol,
+            name: `${o.token.symbol} (${o.label || o.shortLabel || o.chainId})`,
+            address: o.token.address,
+            decimals: Number(o.token.decimals ?? 6),
+          },
+        ],
+      }));
+  }
+  // Fallback seguro = Base mainnet (USDC). Nunca cae a testnet.
+  return [
+    {
+      chainId: base.id,
+      chain: base,
+      chainName: 'base',
+      label: 'Base',
+      explorer: 'https://basescan.org',
+      tokens: [
+        {
+          symbol: 'USDC',
+          name: 'USDC (Base)',
+          address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+          decimals: 6,
+        },
+      ],
+    },
+  ];
+}
+
+/**
+ * ANTES acá había `WALLET_NETWORKS` HARDCODEADO a testnet (Polygon Amoy / BSC
+ * Testnet / Base Sepolia). Eso era la causa de que, en mainnet, la página
+ * siguiera mostrando las redes/saldos de testnet: el componente NO leía el
+ * ambiente. Hoy las redes se derivan de la config del backend con
+ * `buildWalletNetworks(options)` (ver arriba) dentro del componente.
+ *
+ * También se eliminó `NETWORK_CHAIN_NAME` (mapa chainId→nombre Crossmint de
+ * testnet); ahora el nombre de chain para `send()` se toma del `o.chainName`
+ * que devuelve el backend (respetando NETWORK_ENV). Ver `handleSend`.
+ */
 
 // Clave única de balance por red (evita colisiones de símbolos entre redes).
 const balanceKey = (token) => `${token.chainId}:${token.symbol}`;
-
-// Nombre de chain que usa Crossmint en `send(chain)` por chainId.
-// Nota: Crossmint soporta base-sepolia y polygon-amoy en testnet; BSC testnet
-// puede NO estar soportada por Crossmint (BSC solo existe como mainnet "bsc").
-// Lo dejamos mapeado igual para que, si el SDK lo soporta, funcione.
-const NETWORK_CHAIN_NAME = {
-  [polygonAmoy.id]: 'polygon-amoy',
-  [bscTestnet.id]: 'bsc-testnet',
-  [baseSepolia.id]: 'base-sepolia',
-};
 
 // Public clients por red (cacheados) para lecturas de balance.
 const publicClientByChain = {};
@@ -178,6 +183,12 @@ export default function WalletPage() {
   // Re-sincroniza el usuario desde la BD tras asociar la wallet, para que el
   // store refleje `walletAddress` (y `authClient` recomponga user.wallet).
   const { syncUser } = useSyncUser(setDbUser);
+
+  // Config de redes/tokens desde el BACKEND (respeta NETWORK_ENV: en mainnet
+  // devuelve solo Base/USDC; en testnet, las de prueba). Reemplaza al viejo
+  // WALLET_NETWORKS hardcodeado. Si aún no cargó, `walletNetworks` cae a Base.
+  const { options: collateralOptions } = useCollateralOptions();
+  const walletNetworks = buildWalletNetworks(collateralOptions);
 
             // Vendedor HABILITADO para gestionar garantías (colateral de venta).
   // Requiere las DOS aprobaciones de §5 del AGENTS.md:
@@ -330,7 +341,7 @@ export default function WalletPage() {
       icon: "info",
       title: "Activar billetera para operar",
       html:
-        `<p style="text-align:left;margin:0 0 10px">Vas a habilitar tu billetera para <b>depositar garantías y pagar</b> en las redes soportadas (Polygon Amoy y Base Sepolia).</p>` +
+        `<p style="text-align:left;margin:0 0 10px">Vas a habilitar tu billetera para <b>depositar garantías y pagar</b> en las redes soportadas (${walletNetworks.map((n) => n.label).join(" y ")}).</p>` +
         `<p style="text-align:left;margin:0 0 10px">Te enviaremos un <b>código de verificación por email</b>. Importante: el correo llega desde nuestro proveedor de billetera <b>Crossmint</b> — <b>no es de Mercado Nero</b>. Revisá también spam/promociones.</p>` +
         `<p style="text-align:left;margin:0;font-size:13px;opacity:.75">Este paso se hace <b>una sola vez por dispositivo</b> (y una vez por cada red la primera vez).</p>`,
       showCancelButton: true,
@@ -415,7 +426,7 @@ export default function WalletPage() {
 
       // Recorremos cada red y cada token de esa red, leyendo con el public
       // client de la red correspondiente (la TX firma aparte; esto es lectura).
-      const jobs = WALLET_NETWORKS.flatMap((net) =>
+            const jobs = walletNetworks.flatMap((net) =>
         net.tokens.map(async (token) => {
           const key = balanceKey({ ...token, chainId: net.chainId });
           try {
@@ -481,7 +492,7 @@ export default function WalletPage() {
       // el mismo bloque (varias transfers suelen compartir bloque).
       const tsCache = new Map();
 
-      const jobs = WALLET_NETWORKS.flatMap((net) =>
+            const jobs = walletNetworks.flatMap((net) =>
         net.tokens
           .filter((t) => !t.native && t.address) // sólo ERC-20
           .map(async (token) => {
@@ -850,8 +861,9 @@ export default function WalletPage() {
     if (!selectedToken) return;
     const isDark = document.documentElement.classList.contains("dark");
 
-    // La red donde vive el token: la firma la hace la smart wallet EN esa red.
-    const chainName = NETWORK_CHAIN_NAME[selectedToken.chainId];
+        // La red donde vive el token: la firma la hace la smart wallet EN esa red.
+    // El nombre de chain viene del backend (respeta NETWORK_ENV). Fallback 'base'.
+    const chainName = selectedToken.chainName || selectedToken.chain?.key || 'base';
 
     // ── ANTI-ABUSO (1/2): cuota de frecuencia + monto mínimo ──
     // Los envíos son el flujo de MAYOR riesgo (cualquier user con wallet).
@@ -971,7 +983,7 @@ export default function WalletPage() {
       fetchRewardsSummary();
       // Verificamos si el usuario es vendedor (tiene publicaciones creadas).
       checkSellerByProducts();
-            if (hasWallet) {
+                        if (hasWallet) {
         fetchAllBalances();
         // Movimientos on-chain (ingresos/egresos) de las stablecoins.
         fetchRecentTransfers();
@@ -981,7 +993,9 @@ export default function WalletPage() {
         );
       }
     }
-  }, [authenticated, walletAddress]);
+    // `walletNetworks.length` en deps: cuando la config del backend carga
+    // (pasa de [] al set real), re-leemos balances con las redes correctas.
+  }, [authenticated, walletAddress, walletNetworks.length]);
 
   if (!authenticated) return null;
 
@@ -1107,8 +1121,8 @@ export default function WalletPage() {
               <Copy size={14} className="text-blue-600 dark:text-blue-400" />
             </button>
           </div>
-                              <p className="text-[11px] text-blue-600/70 dark:text-blue-400/70 mt-1">
-            Podés recibir USDXM/USDC (Polygon Amoy), USDT (BSC) y USDC (Base) en esta misma dirección.
+                                                            <p className="text-[11px] text-blue-600/70 dark:text-blue-400/70 mt-1">
+            Podés recibir {walletNetworks.map((n) => `${n.tokens.map(t => t.symbol).join('/')} (${n.label})`).join(', ')} en esta misma dirección.
           </p>
                     <p className="text-[11px] text-blue-600/70 dark:text-blue-400/70 mt-1">
             No necesitás cargar cripto nativo para el gas: las comisiones de red las cubre la plataforma.
@@ -1124,7 +1138,7 @@ export default function WalletPage() {
       </div>    
             {/* Saldos por red: la MISMA address en todas las redes EVM soportadas. */}
       <div className="space-y-5">
-        {WALLET_NETWORKS.map((net) => (
+                {walletNetworks.map((net) => (
           <div key={net.chainId}>
             <div className="flex items-center gap-2 mb-2">
               <span className="text-xs font-black uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
@@ -1144,10 +1158,12 @@ export default function WalletPage() {
             <div className="flex flex-col gap-4">
               {net.tokens.map((token) => {
                 const key = balanceKey({ ...token, chainId: net.chainId });
-                const tokenWithChain = {
+                                const tokenWithChain = {
                   ...token,
                   chainId: net.chainId,
                   chain: net.chain,
+                  // Propagar el nombre de chain para send() en handleSend.
+                  chainName: net.chainName,
                 };
                 return (
                   <div

@@ -9,7 +9,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import LoadingSpinner from "./LoadingSpinner";
-import { bscTestnet, polygonAmoy, baseSepolia } from "viem/chains";
+import { bscTestnet, polygonAmoy, baseSepolia, base } from "viem/chains";
 import {
   getWalletAddress,
   readContract,
@@ -37,6 +37,8 @@ const CHAIN_NAME_BY_ID = {
   [polygonAmoy.id]: "polygon-amoy",
   [baseSepolia.id]: "base-sepolia",
   [bscTestnet.id]: "bsc-testnet",
+  // Base mainnet (producción): el checkout crea la orden con chainId 8453.
+  [base.id]: "base",
 };
 
 // chainId → definición viem (solo para mostrar el nombre legible).
@@ -44,11 +46,12 @@ const VIEM_CHAINS = {
   [bscTestnet.id]: bscTestnet,
   [polygonAmoy.id]: polygonAmoy,
   [baseSepolia.id]: baseSepolia,
+  [base.id]: base,
 };
 
 // Redes donde Crossmint PUEDE firmar. Si la orden está en otra red, no se puede
-// pagar con este flujo (p. ej. BSC testnet).
-const SIGNABLE_CHAIN_IDS = [polygonAmoy.id, baseSepolia.id];
+// pagar con este flujo (p. ej. BSC testnet). Incluye Base mainnet (8453).
+const SIGNABLE_CHAIN_IDS = [polygonAmoy.id, baseSepolia.id, base.id];
 
 const ERC20_READ_ABI = [
   {
@@ -280,9 +283,9 @@ export default function CryptoPaymentModal({
 
   // ── APROBAR + FONDEAR EL ESCROW (FIRMA CROSSMINT) ──
   const handleFund = async () => {
-    if (!canSignHere) {
+        if (!canSignHere) {
       Swal_alert(
-        `Esta red (${viemChain.name}) no es firmable con tu billetera Crossmint. Elegí Polygon Amoy o Base Sepolia.`,
+        `Esta red (${viemChain.name}) no es firmable con tu billetera Crossmint.`,
         "warning",
       );
       return;
@@ -586,9 +589,8 @@ export default function CryptoPaymentModal({
           {!canSignHere && (
             <div className="p-3 rounded-xl text-xs font-medium flex items-start gap-2 bg-amber-50 text-amber-800 dark:bg-amber-950/30 dark:text-amber-400 border border-amber-200 dark:border-amber-900">
               <AlertTriangle size={16} />
-              <span>
-                Esta red no es firmable con tu billetera Crossmint. Elegí Polygon
-                Amoy o Base Sepolia para pagar.
+                            <span>
+                Esta red no es firmable con tu billetera Crossmint.
               </span>
             </div>
           )}
