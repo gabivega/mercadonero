@@ -332,12 +332,16 @@ export const confirmEscrowFunding = async (req, res) => {
     if (order.payment?.status === "funded") {
       return res.status(200).json({ success: true, alreadyFunded: true, message: "El escrow ya estaba marcado como fondeado.", order });
     }
-    if (!["funding", "unpaid"].includes(order.payment?.status)) {
+        if (!["funding", "unpaid"].includes(order.payment?.status)) {
       return res.status(400).json({ success: false, message: `No se puede confirmar el fondeo en este estado de pago: ${order.payment?.status}.` });
     }
-    if (!fundTxHash) {
-      return res.status(400).json({ success: false, message: "Falta el hash de la transacción del fondeo." });
-    }
+    // ⚠️ `fundTxHash` es OPCIONAL: la verificación REAL es on-chain
+    // (`verifyOrderFunded` lee `isFunded` del contrato). Si el frontend sufrió un
+    // timeout de confirmación del SDK (la UserOp se transmitió pero el SDK no la
+    // vio confirmar en ~60s), NO tenemos el hash — pero la tx pudo haberse minado
+    // igual. En ese caso el front consulta `isFunded` on-chain y llama a este
+    // endpoint SIN hash; la verificación de abajo es la que manda. El hash es
+    // solo un dato cosmético para mostrar el explorador, no prueba el pago.
 
     const escrowChainId = order.payment?.chainId ?? ESCROW_DEFAULT_CHAIN_ID;
     const { verifyOrderFunded } = await import("../services/escrowServices.js");
@@ -430,8 +434,10 @@ export const confirmEscrowFunding = async (req, res) => {
 
     const resolvedFundingMode = fundingMode || order.payment?.fundingMode || (escrowInfo.isNative ? "native" : "token");
 
-    order.payment.status = "funded";
-    order.payment.fundTxHash = fundTxHash;
+        order.payment.status = "funded";
+    // Solo sobreescribimos el hash si vino (puede faltar por timeout del SDK;
+    // la verificación on-chain ya probó el fondeo).
+    if (fundTxHash) order.payment.fundTxHash = fundTxHash;
     order.payment.chainId = escrowChainId;
     order.payment.fundingMode = resolvedFundingMode;
     order.payment.escrowTokenAddress = escrowInfo.token || tokenAddress || order.payment.escrowTokenAddress || "";

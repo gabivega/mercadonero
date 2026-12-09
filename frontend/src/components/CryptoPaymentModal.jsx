@@ -16,7 +16,29 @@ import {
   writeContract,
   approveToken,
 } from "../Utils/crossmintWallet";
+import { ensureGas } from "../Utils/ensureGas";
 import { isJwtExpiredError, handleUnauthorized } from "../Utils/axiosAuth";
+
+/**
+ * ¿El error es un TIMEOUT DE CONFIRMACIÓN del SDK de Crossmint?
+ *
+ * El SDK espera máximo ~60s a que la UserOp se mine (`waitForTransaction`).
+ * En Base mainnet, una tx puede tardar más (congestión, bundler). Cuando eso
+ * pasa, el SDK tira "Transaction confirmation timeout" AUNQUE la tx siga en
+ * vuelo y luego se confirme.
+ *
+ * ⚠️ Por eso NO tratamos este error como "falló": la tx pudo haberse minado
+ * igual. El caller debe CONSULTAR EL ESTADO ON-CHAIN (allowance / isFunded)
+ * para saber la verdad, en vez de abortar.
+ */
+function isConfirmationTimeout(err) {
+  const msg = String(err?.message || err?.reason || err || "").toLowerCase();
+  return (
+    msg.includes("confirmation timeout") ||
+    msg.includes("signature confirmation timeout") ||
+    msg.includes("timeout")
+  );
+}
 
 // ─────────────────────────────────────────────────────────────────────────
 // ⚠️ FIRMA CON CROSSMINT (NO Privy)
@@ -144,6 +166,41 @@ async function waitForAllowance({
       if (BigInt(current) >= BigInt(amount)) return true;
     } catch (err) {
       console.warn("waitForAllowance: no se pudo leer allowance:", err);
+    }
+        await new Promise((r) => setTimeout(r, delayMs));
+  }
+  return false;
+}
+
+/**
+ * Espera a que el escrow figure FONDEADO on-chain (`isFunded(orderId)`).
+ *
+ * Por qué: el SDK de Crossmint espera la confirmación de la UserOp con un
+ * timeout (~60s). Si la tx tarda más, tira "confirmation timeout" AUNQUE se
+ * mine igual. En vez de tratar ese timeout como error, consultamos el estado
+ * real del contrato. Si `isFunded` es true, el pago SÍ se concretó.
+ *
+ * Damos margen amplio (tries × delayMs) porque mainnet puede demorar.
+ */
+async function waitForFunded({
+  escrowContractAddress,
+  orderId,
+  chainName,
+  tries = 30,
+  delayMs = 2000,
+}) {
+  for (let i = 0; i < tries; i += 1) {
+    try {
+      const funded = await readContract({
+        address: escrowContractAddress,
+        abi: ESCROW_ABI,
+        functionName: "isFunded",
+        args: [orderId],
+        chain: chainName,
+      });
+      if (funded) return true;
+    } catch (err) {
+      console.warn("waitForFunded: no se pudo leer isFunded:", err);
     }
     await new Promise((r) => setTimeout(r, delayMs));
   }
@@ -363,51 +420,171 @@ export default function CryptoPaymentModal({
         console.warn("No se pudo leer el balance previo:", e);
       }
 
-      // Paso 1: approve del escrow como spender (firma Crossmint).
-      setStatus(`Paso 1/2: Aprobando ${tokenSymbol}...`);
-      await approveToken({
-        tokenAddress,
-        spender: escrowContractAddress,
-        amount: amountWei,
+            // ── GAS PATROCINADO ──
+      // La smart wallet necesita moneda nativa (ETH) para pagar el gas de la
+      // UserOp. La firma es client-side, así que le pedimos al backend que haga
+      // el "drip" de gas ANTES de firmar. Idempotente: si ya tiene gas, no gasta
+      // nada. Sin esto, la tx puede no entrar a la mempool y disparar timeouts.
+      setStatus("Preparando el gas de la transacción...");
+      const gas = await ensureGas({
         chain: chainName,
+        opType: "fund_escrow",
+        getAccessToken,
       });
+      if (!gas.ok) {
+        setStatus("");
+        Swal_alert(
+          gas.rateLimited
+            ? "Límite de gas patrocinado alcanzado. Intentá más tarde."
+            : gas.message || "No se pudo preparar el gas para la transacción.",
+          "warning",
+        );
+        return;
+      }
 
-      // Esperamos el allowance on-chain antes de fundOrder (carrera bundler).
-      setStatus("Esperando confirmación del approve...");
+      // ── PASO 1: APPROVE ──
+      // Firma el approve del token hacia el escrow. El SDK ESPERA la
+      // confirmación con un timeout (~60s). Si la tx tarda más, tira
+      // "confirmation timeout" AUNQUE se mine igual → NO lo tratamos como
+      // error: seguimos a verificar el allowance on-chain.
+      setStatus(`Paso 1/2: Aprobando ${tokenSymbol}...`);
+      let approveTimedOut = false;
+      try {
+        await approveToken({
+          tokenAddress,
+          spender: escrowContractAddress,
+          amount: amountWei,
+          chain: chainName,
+        });
+      } catch (e) {
+        if (isConfirmationTimeout(e)) {
+          // La tx se transmitió pero el SDK no la vio confirmar a tiempo.
+          // Seguimos: el polling de allowance dirá la verdad.
+          approveTimedOut = true;
+          console.warn(
+            "approve: timeout de confirmación del SDK; verificando on-chain el allowance...",
+          );
+        } else {
+          throw e; // error real de firma/red
+        }
+      }
+
+      // Esperamos el allowance on-chain (carrera del bundler + timeouts).
+      // Damos más margen si el SDK ya avisó timeout (la tx puede estar minando).
+      setStatus(
+        approveTimedOut
+          ? "Tu aprobación se está procesando en la red… esto puede demorar."
+          : "Esperando confirmación del approve...",
+      );
       const allowanceReady = await waitForAllowance({
         tokenAddress,
         owner: buyerAddress,
         spender: escrowContractAddress,
         amount: amountWei,
         chainName,
+        tries: approveTimedOut ? 60 : 25, // hasta ~120s si hubo timeout
       });
       if (!allowanceReady) {
-        setStatus("");
+        setStatus(
+          "La aprobación todavía no se reflejó en la red. Estamos esperando; no cierres esta ventana.",
+        );
         Swal_alert(
-          "La aprobación aún no se reflejó on-chain. Reintentá en unos segundos.",
+          "Tu aprobación fue enviada pero la red todavía no la confirma. Esperá unos segundos y volvé a tocar 'Pagar' (no se te cobró dos veces).",
           "warning",
         );
         return;
       }
 
-      // Paso 2: fundOrder (firma Crossmint).
-      setStatus("Paso 2/2: Fondeando el escrow...");
-      const fundTx = await writeContract({
-        address: escrowContractAddress,
-        abi: ESCROW_ABI,
-        functionName: "fundOrder",
-        args: [orderId, buyerAddress, sellerAddress, tokenAddress, amountWei],
-        chain: chainName,
-      });
+      // ── PASO 2: FUND ORDER ──
+      setStatus("Paso 2/2: Fondeando la orden...");
+      let fundTx = null;
+      let fundTimedOut = false;
+      try {
+        fundTx = await writeContract({
+          address: escrowContractAddress,
+          abi: ESCROW_ABI,
+          functionName: "fundOrder",
+          args: [orderId, buyerAddress, sellerAddress, tokenAddress, amountWei],
+          chain: chainName,
+        });
+      } catch (e) {
+        if (isConfirmationTimeout(e)) {
+          fundTimedOut = true;
+          console.warn(
+            "fundOrder: timeout de confirmación del SDK; verificando on-chain isFunded...",
+          );
+        } else {
+          throw e;
+        }
+      }
 
-      setStatus("Fondeo confirmado. Sincronizando con el servidor...");
+      // Verificación on-chain: ¿el escrow quedó fondeado? Si el SDK dio timeout
+      // (o incluso si dio hash), comprobamos `isFunded` para no reportar un
+      // falso error. Polling con margen amplio.
+      setStatus(
+        fundTimedOut
+          ? "Tu pago se está confirmando en la red… esto puede demorar. No cierres."
+          : "Fondeo confirmado. Sincronizando con el servidor...",
+      );
+      const fundedOnChain = await waitForFunded({
+        escrowContractAddress,
+        orderId,
+        chainName,
+        tries: fundTimedOut ? 60 : 10,
+      });
+            if (!fundedOnChain) {
+        // Aún no se ve fondeado on-chain. NO lo damos por fallido en firme:
+        // avisamos que está en proceso y evitamos el rollback (la tx puede
+        // confirmarse después). Marcamos fundedOkRef para no borrar la orden.
+        fundedOkRef.current = true;
+        setStatus(
+          "Tu pago fue enviado y se está confirmando en la red. Te avisaremos cuando se acredite.",
+        );
+        // Último intento: que el backend (que también verifica on-chain) marque
+        // la orden como fondeada si ya lo está. Si todavía no, responde 409 y lo
+        // ignoramos (la acreditación llegará cuando la red confirme).
+        try {
+          const accessTokenLate = await getAccessToken();
+          await axios.post(
+            `${import.meta.env.VITE_SERVER_URL}/api/order/${orderId}/escrow/fund`,
+            {
+              fundTxHash: fundTx?.hash || null,
+              tokenAddress,
+              token: tokenSymbol,
+              fundingMode,
+            },
+            { headers: { Authorization: `Bearer ${accessTokenLate}` } },
+          );
+          // Si el backend logró verificar, ¡está hecho!
+          setStatus("¡Escrow fondeado con éxito!");
+          Swal_alert(
+            "¡Pago en cripto confirmado! El vendedor podrá despachar tu pedido.",
+            "success",
+          );
+          onSuccess?.(order);
+          return;
+        } catch (lateErr) {
+          console.warn(
+            "El backend todavía no pudo verificar el fondeo (en proceso):",
+            lateErr?.message,
+          );
+        }
+        Swal_alert(
+          "Enviamos tu pago y la red lo está procesando. Puede tardar unos minutos. No se te cobrará dos veces; podés seguir el estado en tus órdenes.",
+          "info",
+        );
+        onSuccess?.(order);
+        return;
+      }
+
+      setStatus("¡Escrow fondeado con éxito!");
 
       // Notificar al backend para que verifique on-chain y active la orden.
       const accessToken = await getAccessToken();
       const { data } = await axios.post(
         `${import.meta.env.VITE_SERVER_URL}/api/order/${orderId}/escrow/fund`,
         {
-          fundTxHash: fundTx.hash,
+          fundTxHash: fundTx?.hash || null,
           tokenAddress,
           token: tokenSymbol,
           fundingMode,
@@ -606,7 +783,12 @@ export default function CryptoPaymentModal({
                     : "bg-blue-50 text-blue-800 dark:bg-blue-950/30 dark:text-blue-400 border border-blue-200 dark:border-blue-900"
               }`}
             >
-              {loading && status.startsWith("Paso") ? (
+                            {loading &&
+              (status.startsWith("Paso") ||
+                status.includes("procesando") ||
+                status.includes("confirmando") ||
+                status.includes("Esperando") ||
+                status.includes("Preparando")) ? (
                 <LoadingSpinner size="sm" />
               ) : status.startsWith("Error") ? (
                 <AlertTriangle size={16} />
