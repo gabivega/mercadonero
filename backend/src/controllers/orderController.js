@@ -1514,14 +1514,19 @@ const createOrder = async (req, res) => {
     // ni `collateralChainId`. Es intencionalmente identica a una orden
     // colateralizada de cara al comprador.
     if (collateralBypassed) {
-      newOrder.status = "pending_payment";
+            newOrder.status = "pending_payment";
       // Dejamos registrado en financials que esta orden no exigio garantia,
       // para que la auditoria y el panel admin lo puedan ver (nunca el buyer).
-      newOrder.financials = {
-        ...(newOrder.financials || {}),
-        collateralAmountUsd: 0,
-        collateralBypassed: true,
-      };
+      //
+      // ⚠️ NO reemplazar el subdocumento completo con un spread
+      // (`newOrder.financials = { ...newOrder.financials, ... }`): el spread de
+      // un subdoc de Mongoose pierde la forma con la que el schema castea el
+      // sub-subdoc `rewardsBreakdown`, y `save()` revienta con
+      // "Cast to Object failed for value undefined at rewardsBreakdown".
+      // Asignamos campo por campo sobre el subdoc existente (dot path), que
+      // conserva el cast correcto.
+      newOrder.financials.collateralAmountUsd = 0;
+      newOrder.financials.collateralBypassed = true;
 
       const bypassSaved = await newOrder.save();
       await applyPendingRewards(bypassSaved, pendingRewards);
