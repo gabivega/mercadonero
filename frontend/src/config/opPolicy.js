@@ -46,14 +46,14 @@ export const OP_POLICY = {
     send: { maxPerHour: 2, minUsd: 1 },
 
     // Retiro de colateral (sellers). Cubre el abuso de "mil micro retiros".
-    withdraw_collateral: { maxPerHour: 2, minUsd: 5 },
+    // ⚠️ TEMPORAL PRUEBAS: minUsd en 0 para poder operar con montos de centavos
+    // (productos ficticios, evitar gastar USDC real). Restaurar a 5 en prod.
+    withdraw_collateral: { maxPerHour: 2, minUsd: 0 },
 
     // Depósito de colateral (2 UserOps: approve + deposit → más gas).
-    // Mínimo BAJADO de US$20 a US$5 (punto 15 del pre-lanzamiento): $20 era un
-    // piso demasiado alto para vendedores chicos, que quedaban sin poder
-    // cubrir garantías de órdenes de poco monto. $5 sigue protegiendo el gas
-    // (un depósito cuesta más de gas de lo que vale si fuera un micro-monto).
-    deposit_collateral: { maxPerHour: 5, minUsd: 5 },
+    // ⚠️ TEMPORAL PRUEBAS: minUsd en 0 (antes 5) para congelar montos de
+    // centavos. Restaurar a 5 antes de lanzar (protege el gas del micro-monto).
+    deposit_collateral: { maxPerHour: 5, minUsd: 0 },
 
     // Fondeo de escrow/pool (compra con cripto). Flujo principal de comprador.
     funding: { maxPerHour: 15 },
