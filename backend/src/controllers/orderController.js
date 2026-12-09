@@ -63,6 +63,12 @@ import {
   expireCollateralHoldIfDue,
   COLLATERAL_HOLD_CONFIG,
 } from "../services/collateralHoldService.js";
+// Política de colateral por vendedor (bypass al CREAR la orden). Única fuente
+// de verdad: la usan este controller, el flujo de agentes y el hold service.
+import {
+  sellerBypassesCollateralOnCreate,
+  collateralAmountToLockUsd,
+} from "../services/collateralPolicy.js";
 // Helper centralizado de permisos admin (role en DB | email en ADMIN_EMAILS | ADMIN_PRIVY_ID).
 import { isAdminUser, findAdminUser } from "../middleware/isAdmin.js";
 import { makeCreateCryptoOrder } from "./orderCryptoController.js";
