@@ -489,7 +489,7 @@ const step1 = await Swal.fire({
             <span style="color: #3483fa; font-weight: 900;">$${formatMoney(Math.max(0, finalTotal - rewardsDiscountArs))}</span>
           </p>
           <p style="margin: 8px 0 0 0; font-size: 0.85rem; color: #10b981; display: flex; align-items: center; gap: 4px;">
-            ⚡ <span>Ganás <b>2.5%</b> de cashback en <b>USDT</b> sobre tus productos (se acredita al completar la compra).</span>
+            ⚡ <span>Ganás <b>2.5%</b> de cashback en <b>USD</b> sobre tus productos (se acredita al completar la compra).</span>
           </p>
         </div>
         <p style="margin: 10px 0 0 0; font-size: 0.85rem;">👤 <b>Vendedor:</b> ${escapeHtml(sellerDisplayName)}</p>
@@ -851,7 +851,7 @@ const step1 = await Swal.fire({
       return await Swal.fire({
         html: `
           <div style="text-align: left; font-size: 0.9rem; line-height: 1.5; color: ${isDark ? "#e4e4e7" : "#374151"};">
-            <p style="margin: 0 0 12px 0;">Para pagar esta compra necesitás al menos <b>${usdNeeded.toFixed(2)} USDT</b> (≈ $${formatMoney(finalTotal)} ARS) en alguna de las redes disponibles.</p>
+            <p style="margin: 0 0 12px 0;">Para pagar esta compra necesitás al menos <b>${usdNeeded.toFixed(2)} USD</b> (≈ $${formatMoney(finalTotal)} ARS) en alguna de las redes disponibles.</p>
             <div style="background-color: ${isDark ? "#1e1b4b" : "#eff6ff"}; border: 1px solid ${isDark ? "#312e81" : "#bfdbfe"}; padding: 12px; border-radius: 8px;">
               <p style="margin: 0; font-size: 0.85rem; color: ${isDark ? "#93c5fd" : "#1e40af"};">
                 No encontramos saldo suficiente en tu wallet. Depositá fondos desde <b>Mi Billetera</b> y volvé a este checkout para continuar.

@@ -556,7 +556,7 @@ export default function CryptoPaymentModal({
             { headers: { Authorization: `Bearer ${accessTokenLate}` } },
           );
           // Si el backend logró verificar, ¡está hecho!
-          setStatus("¡Escrow fondeado con éxito!");
+          setStatus("¡Pago realizado con éxito!");
           Swal_alert(
             "¡Pago en cripto confirmado! El vendedor podrá despachar tu pedido.",
             "success",
@@ -577,7 +577,7 @@ export default function CryptoPaymentModal({
         return;
       }
 
-      setStatus("¡Escrow fondeado con éxito!");
+      setStatus("¡Pago realizado con éxito!");
 
       // Notificar al backend para que verifique on-chain y active la orden.
       const accessToken = await getAccessToken();
@@ -594,7 +594,7 @@ export default function CryptoPaymentModal({
 
       if (data.success) {
         fundedOkRef.current = true;
-        setStatus("¡Escrow fondeado con éxito!");
+        setStatus("¡Pago realizado con éxito!");
         Swal_alert(
           "¡Pago en cripto confirmado! El vendedor podrá despachar tu pedido.",
           "success",
