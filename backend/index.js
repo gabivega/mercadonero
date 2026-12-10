@@ -37,6 +37,8 @@ import agentRoutes from './src/routes/agentRoutes.js';
 import solicitudRoutes from './src/routes/solicitudRoutes.js';
 // Discovery para agentes: llms.txt y well-known/ai-plugin.json.
 import { buildLlmsTxt, buildAiPluginManifest } from './src/services/agentDiscoveryService.js';
+// AGENTS.md público (guía para agentes IA). Distinto del AGENTS.md del repo.
+import { buildAgentGuideMd } from './src/services/agentGuideService.js';
 import startOrderCleanup from './src/services/orderCleanup.js';
 import startElitSyncCron from './src/services/elitSyncCron.js';
 import { getSitemap } from './src/controllers/seoController.js';
@@ -144,7 +146,7 @@ try {
   // de prerender montado en '/'. Express evalúa en orden; si el router de
   // prerender se monta primero, captura /sitemap.xml y devuelve la SPA.
 
-  // ─── DISCOVERY PARA AGENTES IA (llms.txt + well-known) ───
+    // ─── DISCOVERY PARA AGENTES IA (llms.txt + well-known) ───
   // Un LLM que llega a mercadonero.com aterriza en la SPA vacia y no sabe
   // que existe /api/agents. Estas dos convenciones (llmstxt.org y
   // well-known) son las que usan hoy los agentes para descubrir APIs.
@@ -154,6 +156,15 @@ try {
   });
   app.get('/.well-known/ai-plugin.json', (req, res) => {
     res.json(buildAiPluginManifest());
+  });
+  // AGENTS.md: guía para agentes en Markdown (convención emergente: un repo o
+  // sitio publica AGENTS.md con las reglas para que un LLM operen en él).
+  // ⚠️ Existe el AGENTS.md del REPO (para desarrolladores); este es distinto:
+  // es el que ve un agente que llega por HTTP. Se sirve desde acá para que el
+  // Content-Type sea text/markdown (un .md estático en dist/ lo devuelve
+  // Nginx como application/octet-stream o lo come el try_files de la SPA).
+  app.get('/AGENTS.md', (req, res) => {
+    res.type('text/markdown; charset=utf-8').send(buildAgentGuideMd());
   });
   // Sitemap dinámico para motores de búsqueda (SEO orgánico)
   app.get('/sitemap.xml', getSitemap);

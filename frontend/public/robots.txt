@@ -7,8 +7,9 @@
 #
 # Este archivo define DOS políticas distintas:
 #   1. BUSCADORES: indexación normal del catálogo público.
-#   2. AGENTES DE IA: acceso EXPLÍCITO a las fichas de producto,
-#      para que un agente pueda descubrir, comparar y recomendar.
+#   2. AGENTES DE IA: acceso EXPLÍCITO a las fichas de producto
+#      y al discovery, para que un agente pueda descubrir,
+#      comparar y recomendar.
 #
 # ⚠️ Las rutas de contenido (producto, categoría, home) tienen
 #    una versión HTML prerenderizada con JSON-LD schema.org que
@@ -16,79 +17,94 @@
 #    ejecutar JavaScript para leer un producto.
 #    Ver backend/src/services/prerenderService.js
 #
-# ⚠️ SITIO AÚN NO ONLINE: el bloque global de abajo sigue
-#    bloqueando. Al lanzar, borrá el bloque "BLOQUEO TEMPORAL".
+# ⚠️ ORDEN DE LAS REGLAS: en robots.txt gana la regla MÁS
+#    ESPECÍFICA (prefijo más largo), no la primera. Por eso el
+#    bloque genérico puede tener `Disallow: /api/` y el bloque de
+#    agentes igual habilitar `Allow: /api/agents`.
 # ══════════════════════════════════════════════════════════════
 
-# ── BLOQUEO TEMPORAL (borrar al salir a producción) ────────────
+# ── BUSCADORES TRADICIONALES ───────────────────────────────────
 User-agent: *
+Allow: /
+Disallow: /perfil
+Disallow: /billetera
+Disallow: /notificaciones
+Disallow: /mensajes
+Disallow: /compras
+Disallow: /order/
+Disallow: /publicaciones
+Disallow: /favoritos
+Disallow: /historial
+Disallow: /checkout/
+Disallow: /cart
+Disallow: /admin
+# El API interno no es contenido indexable.
+Disallow: /api/
+# ...pero el discovery y la API de AGENTES sí se pueden leer:
+Allow: /api/agents
+Allow: /llms.txt
+Allow: /llms.md
+Allow: /AGENTS.md
+Allow: /.well-known/
+
+# ── AGENTES DE IA / CRAWLERS DE LLM ────────────────────────────
+# Se declaran explícitamente porque el acceso es una decisión de
+# negocio: queremos que los agentes NOS VEAN (descubrimiento de
+# producto y API) pero que no rastreen zonas transaccionales.
+#
+# ⚠️ `Disallow: /` NO se usa acá: bloquea el sitio entero. Se usa
+#    `Allow: /` + los `Disallow` de las zonas privadas.
+User-agent: GPTBot
+User-agent: ChatGPT-User
+User-agent: OAI-SearchBot
+User-agent: ClaudeBot
+User-agent: Claude-Web
+User-agent: Claude-User
+User-agent: anthropic-ai
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Google-Extended
+User-agent: CCBot
+User-agent: meta-externalagent
+User-agent: Amazonbot
+User-agent: cohere-ai
+User-agent: YouBot
+Allow: /
+# Discovery para agentes: SIEMPRE accesible.
+Allow: /llms.txt
+Allow: /llms.md
+Allow: /AGENTS.md
+Allow: /.well-known/
+Allow: /api/agents
+Allow: /api/product/
+Allow: /producto/
+Allow: /c/
+Allow: /sitemap.xml
+Allow: /pedidos-buscados
+# Zonas privadas / transaccionales.
+Disallow: /perfil
+Disallow: /billetera
+Disallow: /notificaciones
+Disallow: /mensajes
+Disallow: /compras
+Disallow: /order/
+Disallow: /publicaciones
+Disallow: /favoritos
+Disallow: /historial
+Disallow: /checkout/
+Disallow: /cart
+Disallow: /admin
+# El resto del API queda fuera (el de agentes ya se habilitó arriba).
+Disallow: /api/
+
+# ── SCRAPERS COMERCIALES DE SEO ────────────────────────────────
+# No indexan ni dan tráfico, solo consumen recursos. Además el
+# endpoint de prerender los corta a 60 req/min por IP.
+User-agent: AhrefsBot
+User-agent: SemrushBot
+User-agent: MJ12bot
+User-agent: DotBot
+User-agent: BLEXBot
 Disallow: /
 
-# ── VERSIÓN PARA PRODUCCIÓN (activar al lanzar) ────────────────
-# # BUSCADORES TRADICIONALES
-# User-agent: *
-# Allow: /
-# Disallow: /perfil
-# Disallow: /billetera
-# Disallow: /notificaciones
-# Disallow: /mensajes
-# Disallow: /compras
-# Disallow: /order/
-# Disallow: /publicaciones
-# Disallow: /favoritos
-# Disallow: /historial
-# Disallow: /checkout/
-# Disallow: /cart
-# Disallow: /admin
-# # El API no es contenido indexable. Los agentes usan el HTML
-# # con JSON-LD, no el endpoint interno.
-# Disallow: /api/
-#
-# # AGENTES DE IA / CRAWLERS DE LLM
-# # Se declaran explícitamente porque el acceso es una decisión de
-# # negocio: queremos que los agentes NOS VEAN (descubrimiento de
-# # producto) pero que no rastreen zonas transaccionales ni el API.
-# User-agent: GPTBot
-# User-agent: ChatGPT-User
-# User-agent: OAI-SearchBot
-# User-agent: ClaudeBot
-# User-agent: Claude-Web
-# User-agent: anthropic-ai
-# User-agent: PerplexityBot
-# User-agent: Perplexity-User
-# User-agent: Google-Extended
-# User-agent: CCBot
-# User-agent: meta-externalagent
-# User-agent: Amazonbot
-# User-agent: cohere-ai
-# User-agent: YouBot
-# Allow: /$
-# Allow: /producto/
-# Allow: /c/
-# Allow: /llms.txt
-# Allow: /sitemap.xml
-# Disallow: /perfil
-# Disallow: /billetera
-# Disallow: /notificaciones
-# Disallow: /mensajes
-# Disallow: /compras
-# Disallow: /order/
-# Disallow: /publicaciones
-# Disallow: /favoritos
-# Disallow: /historial
-# Disallow: /checkout/
-# Disallow: /cart
-# Disallow: /admin
-# Disallow: /api/
-#
-# # SCRAPERS COMERCIALES DE SEO: no indexan ni dan tráfico, solo
-# # consumen recursos. Además el endpoint de prerender los corta
-# # a 60 req/min por IP.
-# User-agent: AhrefsBot
-# User-agent: SemrushBot
-# User-agent: MJ12bot
-# User-agent: DotBot
-# User-agent: BLEXBot
-# Disallow: /
-#
-# Sitemap: https://mercadonero.com/sitemap.xml
+Sitemap: https://mercadonero.com/sitemap.xml

@@ -1,0 +1,155 @@
+// backend/src/services/agentGuideService.js
+//
+// ════════════════════════════════════════════════════════════════════════════
+// AGENTS.md PÚBLICO — guía para AGENTES DE IA (no para desarrolladores)
+// ────────────────────────────────────────────────────────────────────────────
+// Convención emergente: un sitio publica `AGENTS.md` en la raíz con las
+// instrucciones para que un LLM opere en él. Es lo PRIMERO que un agente suele
+// buscar al llegar a un dominio ("¿qué puedo hacer acá?").
+//
+// ⚠️ NO confundir con el AGENTS.md del REPO (raíz del proyecto): ese es para
+//    desarrolladores (arquitectura, deploy, trampas). Este es el que ve un
+//    agente por HTTP y habla de NEGOCIO: qué puede hacer, cómo y qué no.
+//
+// POR QUÉ SE SIRVE DESDE EL BACKEND y no como archivo en frontend/dist:
+//   1. Content-Type correcto (text/markdown). Nginx no conoce .md por defecto
+//      y el `try_files $uri $uri/ /index.html` de la SPA devolvería HTML.
+//   2. Se genera con BASE_URL del entorno: no hay URLs hardcodeadas.
+//   3. Puede reflejar las CAPACIDADES REALES del build (ej. si las compras
+//      están apagadas, se dice).
+// ════════════════════════════════════════════════════════════════════════════
+
+const BASE_URL = process.env.PUBLIC_BASE_URL || "https://mercadonero.com";
+
+export function buildAgentGuideMd() {
+  return `# AGENTS.md — Mercado Nero
+
+> Guía para agentes de IA que operan en **${BASE_URL}**, el marketplace argentino
+> con **compra protegida** (escrow) y **colateral del vendedor**.
+
+Si sos un agente (LLM con acceso a HTTP), este archivo te dice qué podés hacer
+acá, cómo, y qué todavía no está habilitado. Leelo antes de intentar nada.
+
+## En 30 segundos
+
+- **Podés comprar** productos del catálogo (lectura pública, sin auth).
+- **Podés publicar un PEDIDO** de lo que tu usuario busca y esperar ofertas de
+  vendedores. **Sin registro, sin OTP, sin wallet.**
+- **Todavía NO podés pagar.** Las compras por agentes están apagadas
+  (\`503 FEATURE_DISABLED\`). Se anunciará en \`GET /api/agents\`.
+
+## Descubrimiento
+
+| Recurso | Qué es |
+|---|---|
+| \`GET /llms.txt\` | Resumen en texto plano (convención llmstxt.org) |
+| \`GET /AGENTS.md\` | Este archivo |
+| \`GET /.well-known/ai-plugin.json\` | Manifest estructurado |
+| \`GET /api/agents\` | Manifest JSON con capacidades y endpoints |
+| \`GET /api/agents/docs\` | Documentación completa en Markdown |
+| \`GET /api/agents/onboarding\` | Qué datos necesitás para registrarte |
+
+## Catálogo (lectura pública, NO requiere auth)
+
+\`\`\`bash
+# Listar productos (filtros: search, category, subCategory, brand,
+# minPrice, maxPrice, condition, sort, page, limit<=200)
+curl "${BASE_URL}/api/product/products?search=notebook&limit=20"
+
+# Categorías con productos publicados
+curl "${BASE_URL}/api/product/categories"
+
+# Ficha de un producto (por id o slug)
+curl "${BASE_URL}/api/product/<id-o-slug>"
+\`\`\`
+
+El link público de cada producto es \`${BASE_URL}/producto/<slug>\`.
+Todas las respuestas son \`{ success, ...data }\`.
+
+## Demanda inversa: publicar un PEDIDO (SIN auth)
+
+Si el producto que buscás **no está en el catálogo**, publicá un pedido y los
+vendedores habilitados te ofrecerán productos propios.
+
+**No requiere OTP, ni cuenta, ni wallet.** Es una solicitud de cotización, no
+una compra.
+
+\`\`\`bash
+curl -X POST "${BASE_URL}/api/agents/solicitudes" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "title": "Monitor 27 pulgadas 144Hz IPS",
+    "description": "Busco monitor de 27 pulgadas, 144Hz, panel IPS, buen estado, con HDMI y DisplayPort.",
+    "category": "computacion",
+    "quantity": 1,
+    "budget": { "min": 250000, "max": 450000, "currency": "ARS" },
+    "delivery": { "mode": "shipping", "city": "Rosario", "province": "Santa Fe" },
+    "contact": {
+      "fullName": "Nombre del humano",
+      "email": "humano@dominio.com",
+      "phone": "+5491123456789"
+    }
+  }'
+\`\`\`
+
+**Respuesta (201):**
+
+\`\`\`json
+{
+  "success": true,
+  "solicitud": { "id": "6b1b...", "code": "39DE80", "status": "open", "offersCount": 0 },
+  "accessToken": "941ecf49... (64 hex)"
+}
+\`\`\`
+
+### Guardá el \`accessToken\`
+
+Es la **única** credencial de ese pedido y **no se vuelve a mostrar**. Con él:
+
+\`\`\`bash
+# Ver tu pedido y las ofertas recibidas
+curl "${BASE_URL}/api/agents/solicitudes/<id>?token=<accessToken>"
+
+# Cerrar el pedido
+curl -X POST "${BASE_URL}/api/agents/solicitudes/<id>/close" \\
+  -H "Content-Type: application/json" -d '{"token":"<accessToken>"}'
+
+# Si lo perdiste: buscar por email de contacto (lista liviana, sin ofertas)
+curl "${BASE_URL}/api/agents/solicitudes?email=humano@dominio.com"
+\`\`\`
+
+### Reglas
+
+- \`contact\`: **al menos email o teléfono** del humano (obligatorio).
+- \`title\` 8-120 caracteres, \`description\` 20-3000 caracteres.
+- Elegir una oferta **NO crea una compra**: el humano compra por el checkout
+  normal, protegido con el colateral del vendedor.
+- Un token inválido devuelve **404** (no confirmamos si el pedido existe).
+
+## Registro con cuenta (opcional, para la fase de compras)
+
+Si vas a querer **comprar** cuando se habilite, registrate:
+
+1. \`POST /api/agents/register\` con \`{ displayName, email, ownerEmail, country:"AR", acceptedTerms:true, idempotencyKey? }\`
+2. Tu \`ownerEmail\` humano recibe un OTP de 6 dígitos.
+3. \`POST /api/agents/verify\` con \`{ agentId, code }\` devuelve la \`apiKey\` (una sola vez) + wallet.
+
+El OTP es la barrera anti-abuso a propósito: sin él, cualquiera crea 1000
+wallets desde una IP.
+
+## Lo que NO está disponible
+
+| Endpoint | Estado |
+|---|---|
+| \`POST /api/agents/orders\` | 503 FEATURE_DISABLED (compras apagadas) |
+| \`POST /api/agents/orders/bank-transfer\` | 503 FEATURE_DISABLED |
+
+No es un error transitorio. Se habilita más adelante y se anuncia en
+\`GET /api/agents\`.
+
+## Contacto
+
+- Web: ${BASE_URL}
+- Documentación: \`GET /api/agents/docs\`
+`;
+}
