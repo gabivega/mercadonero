@@ -41,6 +41,8 @@
 // con bypass OFF) + el contrato. Ver AGENTS.md §6b y §9b.
 // ════════════════════════════════════════════════════════════════════════════
 import Order from "../models/Order.js";
+import { DEFAULT_CHAIN_ID } from "../config/chains.js";
+import { getOrderLock } from "./blockchainServices.js";
 
 // Estados en los que una orden puede tener colateral del vendedor retenido o
 // reservando capacidad. Mismo criterio que `getMyCollateralBreakdown`
