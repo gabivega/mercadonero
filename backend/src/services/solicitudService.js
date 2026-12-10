@@ -37,6 +37,10 @@
 //     `expiresAt` = deadline + 7 días (margen para ofertar y contestar).
 // ════════════════════════════════════════════════════════════════════════════
 
+// `node:crypto` (con prefijo) es OBLIGATORIO: sin el prefijo, Node puede
+// resolver el paquete `crypto` de npm (un shim viejo sin randomBytes) si está
+// instalado como dependencia transitiva. Bug real detectado en este módulo.
+import crypto from "node:crypto";
 import mongoose from "mongoose";
 import Solicitud from "../models/Solicitud.js";
 import Product from "../models/Product.js";
@@ -274,6 +278,19 @@ async function buildSnapshot({ actor, contact }) {
   };
 }
 
+// ── TOKEN DE ACCESO PARA AGENTES ANÓNIMOS ─────────────────────────────────
+// Un agente sin cuenta no tiene identidad estable. Le damos un token aleatorio
+// que devuelve UNA vez al crear el pedido; con él consulta su pedido y sus
+// ofertas. Se guarda hasheado con el MISMO pepper que la API key.
+//
+// ⚠️ Sin `AGENT_API_KEY_PEPPER` configurado caemos a un hash sin pepper: es
+// aceptable porque el token es de alta entropía (32 bytes) y solo da acceso a
+// UN pedido propio (lectura + cierre). En prod el pepper está seteado.
+const hashAccessToken = (token) => {
+  const pepper = process.env.AGENT_API_KEY_PEPPER || "";
+  return crypto.createHash("sha256").update(`${token}${pepper}`).digest("hex");
+};
+
 // ── VISIBILIDAD DEL PRODUCTO OFERTADO ──────────────────────────────────────
 // Misma regla que `sellerCanSellPublicly` de productController (AGENTS.md §5).
 // Se duplica para no arrastrar el controller entero; si cambia la regla, hay
@@ -288,14 +305,21 @@ function sellerCanSellPublicly(seller) {
 /**
  * Crea una solicitud de compra (demanda inversa).
  *
+ * Actores posibles:
+ *  · { kind:"human", userId }           → comprador logueado (JWT Supabase).
+ *  · { kind:"agent", agentId }          → agente con cuenta (OTP).
+ *  · { kind:"agent_anon" }              → agente SIN cuenta ni OTP (etapa de
+ *    captación). No tiene identidad; se le devuelve un `accessToken` para que
+ *    consulte SU pedido y sus ofertas. Ver AGENTS.md §7d.
+ *
  * @param {object} params
- * @param {{kind:'human'|'agent', userId?:string, agentId?:string}} params.actor
- *        Identidad YA verificada por el controller (nunca sacada del body).
- * @param {object} params.body  Payload público (title, description, contact...).
- * @returns {Promise<{ok:true, solicitud:object} | {ok:false, code:string, hint:string, status?:number}>}
+ * @param {object} params.actor   Identidad YA resuelta por el controller.
+ * @param {object} params.body    Payload público (title, description, contact…).
+ * @returns {Promise<{ok:true, solicitud:object, accessToken?:string} | {ok:false, code:string, hint:string, status?:number}>}
  */
 export async function createSolicitud({ actor, body = {} }) {
-  if (!actor || !["human", "agent"].includes(actor.kind)) {
+  const isAnon = actor?.kind === "agent_anon";
+  if (!actor || !["human", "agent", "agent_anon"].includes(actor.kind)) {
     return fail("ACTOR_REQUIRED", "Identidad no válida para crear la solicitud.", {
       status: 401,
     });
@@ -309,29 +333,52 @@ export async function createSolicitud({ actor, body = {} }) {
   const contact = validateContact(body.contact || {});
   if (!contact.ok) return { ...contact, status: 400 };
 
-  // 3) Tope de solicitudes abiertas por comprador (anti-spam).
+  // 3) Tope de solicitudes abiertas.
+  //    · humano  → por userId.
+  //    · agente  → por agentId.
+  //    · anónimo → SIN identidad: no hay a quién contar. El freno pasa a ser el
+  //      rate limit por IP de la ruta (rlOrder) + el tope por email de contacto.
+  //      ⚠️ Es deliberadamente más laxo: en esta etapa queremos ver cuántos
+  //      agentes llegan. Revisar si aparece abuso (ver AGENTS.md §7d).
   const ownerFilter =
     actor.kind === "human"
       ? { author: actor.userId, status: "open" }
-      : { createdByAgent: actor.agentId, status: "open" };
-  const openCount = await Solicitud.countDocuments(ownerFilter);
-  if (openCount >= MAX_OPEN_PER_USER) {
-    return fail(
-      "TOO_MANY_OPEN_SOLICITUDES",
-      `Tenés ${MAX_OPEN_PER_USER} pedidos abiertos. Cerrá alguno antes de publicar otro.`,
-      { status: 429 },
-    );
+      : actor.kind === "agent"
+        ? { createdByAgent: actor.agentId, status: "open" }
+        : contact.data.email
+          ? { "authorSnapshot.email": contact.data.email, status: "open" }
+          : null;
+  if (ownerFilter) {
+    const openCount = await Solicitud.countDocuments(ownerFilter);
+    if (openCount >= MAX_OPEN_PER_USER) {
+      return fail(
+        "TOO_MANY_OPEN_SOLICITUDES",
+        `Tenés ${MAX_OPEN_PER_USER} pedidos abiertos. Cerrá alguno antes de publicar otro.`,
+        { status: 429 },
+      );
+    }
   }
 
   // 4) Snapshot de contacto (perfil para humano, body para agente).
   const snap = await buildSnapshot({ actor, contact: contact.data });
   if (!snap.ok) return { ...snap, status: 404 };
 
-  // 5) Crear el documento. `author` o `createdByAgent` según el actor: el hook
-  //    pre-validate valida que venga EXACTAMENTE uno.
+  // 5) Token de acceso para agentes ANÓNIMOS (se devuelve en claro UNA vez).
+  //    Para humanos/agentes con cuenta NO se emite: ya tienen identidad.
+  let accessToken = "";
+  let accessTokenHash = "";
+  if (isAnon) {
+    accessToken = crypto.randomBytes(32).toString("hex");
+    accessTokenHash = hashAccessToken(accessToken);
+  }
+
+  // 6) Crear el documento. El hook pre-validate valida:
+  //    · author XOR createdByAgent, y
+  //    · si no hay ninguno → debe haber accessTokenHash.
   const doc = new Solicitud({
     author: actor.kind === "human" ? actor.userId : null,
     createdByAgent: actor.kind === "agent" ? actor.agentId : "",
+    accessTokenHash,
     authorSnapshot: snap.data,
     title: content.data.title,
     description: content.data.description,
@@ -356,26 +403,29 @@ export async function createSolicitud({ actor, body = {} }) {
     });
   }
 
-  // 6) Notificación al ADMIN (Telegram, fire-and-forget). El evento se controla
+  // 7) Notificación al ADMIN (Telegram, fire-and-forget). El evento se controla
   // desde el catálogo de telegramService; si está apagado no se envía nada.
+  const whoLabel =
+    actor.kind === "human"
+      ? escapeTg(snap.data.fullName || snap.data.email || "humano")
+      : actor.kind === "agent"
+        ? "AGENTE IA (cuenta verificada)"
+        : "AGENTE IA (anónimo, sin OTP)";
   notifyAdmin("solicitud_created", {
     header: "📣 <b>Nuevo pedido (demanda inversa)</b>",
     lines: [
       `${escapeTg(doc.title)}`,
-      `Publica: ${
-        doc.createdByAgent
-          ? "AGENTE IA"
-          : escapeTg(snap.data.fullName || snap.data.email || "humano")
-      }`,
+      `Publica: ${whoLabel}`,
+      `Contacto: ${escapeTg(snap.data.email || snap.data.phone || "-")}`,
       `Presupuesto: ${
         doc.budget?.max > 0 ? `$ ${doc.budget.max} ${doc.budget.currency}` : "a convenir"
       }`,
       `Vence: ${new Date(doc.deadline).toISOString()}`,
     ],
-    data: { solicitudId: doc._id, isAgent: Boolean(doc.createdByAgent) },
+    data: { solicitudId: doc._id, actorKind: actor.kind },
   }).catch(() => {});
 
-  return { ok: true, solicitud: doc };
+  return { ok: true, solicitud: doc, accessToken };
 }
 
 // ── CREAR OFERTA (vendedor) ────────────────────────────────────────────────
@@ -634,6 +684,102 @@ export async function markOfferClicked({ solicitudId, offerId }) {
     // Nunca romper la navegación del comprador por una métrica.
     return { ok: false };
   }
+}
+
+// ── ACCESO POR TOKEN (agente ANÓNIMO) ──────────────────────────────────────
+// Un agente sin cuenta no puede autenticarse: le dimos un `accessToken` al
+// crear el pedido. Con él puede:
+//   · ver el detalle de SU pedido (incluidas las ofertas recibidas), y
+//   · cerrarlo.
+// ⚠️ El token SOLO da acceso al pedido al que está atado, y solo a lectura +
+// cierre. No sirve para ofertar ni para tocar otros pedidos. Comparación con
+// `crypto.timingSafeEqual` sobre el hash para no filtrar por tiempo.
+function tokenMatches(solicitud, token) {
+  if (!token || !solicitud?.accessTokenHash) return false;
+  const provided = Buffer.from(hashAccessToken(String(token)), "hex");
+  const stored = Buffer.from(String(solicitud.accessTokenHash), "hex");
+  if (provided.length !== stored.length) return false;
+  return crypto.timingSafeEqual(provided, stored);
+}
+
+/**
+ * Detalle de un pedido para un agente anónimo, autenticado por su token.
+ * Devuelve la MISMA forma que `getSolicitudDetail` con `isMine: true`.
+ */
+export async function getSolicitudDetailByToken({ solicitudId, accessToken }) {
+  if (!mongoose.Types.ObjectId.isValid(String(solicitudId || ""))) {
+    return fail("INVALID_ID", "Identificador de solicitud inválido.", { status: 400 });
+  }
+  // `accessTokenHash` tiene `select:false` → hay que pedirlo explícitamente.
+  const doc = await Solicitud.findById(solicitudId)
+    .select("+accessTokenHash")
+    .populate({
+      path: "offers.seller",
+      select: "username name shop verificationLevel isVerified",
+    });
+  // Mismo 404 si no existe o si el token no coincide: no confirmamos la
+  // existencia de un pedido a quien no tiene el token.
+  if (!doc || !tokenMatches(doc, accessToken)) {
+    return fail("SOLICITUD_NOT_FOUND", "La solicitud no existe o el token no es válido.", {
+      status: 404,
+    });
+  }
+
+  const plain = doc.toObject();
+  delete plain.accessTokenHash;
+  plain.isAgent = true;
+  plain.code = shortCode(doc._id);
+  plain.acceptingOffers = doc.isAcceptingOffers();
+  plain.isMine = true;
+  plain.offers = (plain.offers || []).map((o) => {
+    const sellerObj = o.seller && typeof o.seller === "object" ? o.seller : null;
+    return {
+      _id: o._id,
+      message: o.message || "",
+      snapshot: o.snapshot || {},
+      productId: o.product,
+      clickedAt: o.clickedAt || null,
+      selected: Boolean(o.selected),
+      createdAt: o.createdAt,
+      isMine: false, // el agente no es vendedor: ninguna oferta es suya
+      seller: sellerObj
+        ? {
+            shopName: sellerObj.shop?.name || sellerObj.name || sellerObj.username || "",
+            username: sellerObj.username || "",
+            verificationLevel:
+              sellerObj.verificationLevel || (sellerObj.isVerified ? "blue" : "none"),
+          }
+        : null,
+    };
+  });
+
+  return { ok: true, solicitud: plain };
+}
+
+/**
+ * Cierra un pedido con su accessToken (agente anónimo).
+ */
+export async function closeSolicitudByToken({ solicitudId, accessToken, reason }) {
+  if (!mongoose.Types.ObjectId.isValid(String(solicitudId || ""))) {
+    return fail("INVALID_ID", "Identificador de solicitud inválido.", { status: 400 });
+  }
+  const doc = await Solicitud.findById(solicitudId).select("+accessTokenHash");
+  if (!doc || !tokenMatches(doc, accessToken)) {
+    return fail("SOLICITUD_NOT_FOUND", "La solicitud no existe o el token no es válido.", {
+      status: 404,
+    });
+  }
+  doc.status = "closed";
+  doc.closedAt = new Date();
+  doc.closedReason =
+    String(reason || "").trim().slice(0, 300) || "Cerrado por el agente que publicó el pedido.";
+  try {
+    await doc.save();
+  } catch (err) {
+    console.error("[solicitudService.closeSolicitudByToken] Error:", err?.message);
+    return fail("SAVE_FAILED", "No pudimos cerrar la solicitud.", { status: 500 });
+  }
+  return { ok: true, solicitud: doc };
 }
 
 // ── FEED DE VENDEDORES ─────────────────────────────────────────────────────

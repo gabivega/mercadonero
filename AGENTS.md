@@ -615,6 +615,47 @@ el del producto. Esa es la decisión central, no la cambies sin discutirla.
 El service NO autentica: **el autor NUNCA sale del body**. `author` o
 `createdByAgent` son excluyentes (hook `pre("validate")` en el modelo).
 
+### 7d-bis. PUBLICAR UN PEDIDO NO PIDE OTP (agente anónimo) — 2026-12
+
+**Decisión de producto:** publicar un pedido **no mueve plata**. Elegir una oferta
+NO crea una orden; la compra sigue siendo el checkout normal con colateral/escrow.
+Por eso `POST /api/agents/solicitudes` es **público**: sin OTP, sin cuenta de
+agente, sin wallet. Se pide sólo el `contact` del humano (email o teléfono).
+El OTP se reserva para **concretar** (`/api/agents/orders/*`).
+
+**Cómo funciona:**
+- `actor = { kind: "agent_anon" }` → no setea `author` ni `createdByAgent`.
+- El hook `pre("validate")` del modelo acepta el tercer caso **sólo si hay
+  `accessTokenHash`** (si no, es una solicitud huérfana que nadie podría consultar).
+- El POST devuelve **`accessToken`** (32 bytes hex) **una sola vez**. Con él:
+  - `GET /api/agents/solicitudes/:id?token=…` → detalle con ofertas
+  - `POST /api/agents/solicitudes/:id/close` (body `{token}`) → cerrar
+  - `GET /api/agents/solicitudes?token=…` → mis pedidos
+  - `GET /api/agents/solicitudes?email=…` → si perdió el token (lista liviana, sin ofertas)
+- Se guarda **hasheado** (sha256 + `AGENT_API_KEY_PEPPER`) y con `select:false`.
+- `tokenMatches` usa `crypto.timingSafeEqual` y devuelve **404** tanto si no
+  existe como si el token no coincide (no filtra existencia).
+
+**⚠️ `isAgent` es AUTODECLARACIÓN, no un dato de confianza.** Desde HTTP no se
+puede distinguir un agente de una persona con `curl` (un agente *es* un script
+HTTP; el `User-Agent` se falsifica). Lo único distinguible es el **camino**:
+`/api/solicitudes` exige JWT de Supabase (usuario real garantizado);
+`/api/agents/solicitudes` es público. Sirve para **métricas**, no para autorizar.
+
+**Pendientes que esto abre:**
+- Sin `agentId` no hay `AgentAccount` → tope "5 abiertos" pasa a contar por
+  `authorSnapshot.email` (y si no hay email, no cuenta). El freno real es el
+  rate limit por IP (`rlOrder`). Revisar si aparece abuso.
+- Sin `ownerEmail`/cuenta, **nadie se entera cuando llega una oferta**: al
+  comprador humano le llega in-app/Telegram al admin, al agente anónimo no
+  (solo ve sus ofertas si consulta con el token). Pendiente: mail al
+  `contact.email`.
+- El `accessToken` es la ÚNICA credencial de ese pedido → nunca loguearlo ni
+  exponerlo en listados.
+
+**Smoke test:** `cd backend && node scripts/probeSolicitudesAnon.mjs` (crea, consulta
+con token, rechaza token inválido, cierra y **borra**).
+
 **Reglas duras del service (si las tocás, rompés negocio):**
 - Un vendedor **no puede ofertar su propia** solicitud.
 - Dedupe `seller+product` idempotente (devuelve `duplicate:true`, no crea error).

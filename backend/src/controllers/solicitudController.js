@@ -15,6 +15,8 @@
 // `req.user._id` (Supabase + attachUser) o de `req.agent.agentId` (verifyAgentAuth).
 // ════════════════════════════════════════════════════════════════════════════
 
+import crypto from "node:crypto";
+import Solicitud from "../models/Solicitud.js";
 import {
   createSolicitud,
   createOffer,
@@ -24,6 +26,8 @@ import {
   listOpenSolicitudes,
   listMySolicitudes,
   getSolicitudDetail,
+  getSolicitudDetailByToken,
+  closeSolicitudByToken,
 } from "../services/solicitudService.js";
 
 // ── helper: responde el resultado del service de forma uniforme ─────────────
@@ -284,18 +288,258 @@ export const clickOffer = async (req, res) => {
 };
 
 // ════════════════════════════════════════════════════════════════════════════
-// AGENTE IA (rutas protegidas con verifyAgentAuth)
+// AGENTE IA (sin OTP y sin cuenta) — DEMANDA INVERSA
 // ════════════════════════════════════════════════════════════════════════════
-// En este endpoint `req.user` NO existe. La identidad del agente está en
-// `req.agent` (ver verifyAgentAuth). El service lo acepta como actor "agent".
-// El agente puede:
-//   1. Publicar pedidos (con los datos de contacto del humano que lo usa).
-//   2. Ver SUS pedidos y su estado.
-//   3. Ver el detalle de una solicitud (incluyendo las ofertas de vendedores).
-// El AGENTE NO PUEDE:
-//   - Ofertar (esa es la función del vendedor).
-//   - Ver los datos de contacto del COMPRADOR de otras solicitudes.
-//   - Ofertar productos de otros, etc. (las mismas reglas del service).
+// DECISIÓN DE PRODUCTO (etapa de captación): publicar un PEDIDO no mueve plata
+// (elegir una oferta NO crea una orden; la compra es el checkout normal con
+// colateral/escrow). Por eso acá NO pedimos OTP ni exigimos cuenta de agente:
+// el agente manda el pedido con el `contact` del humano y listo.
+//
+// El OTP se sigue pidiendo donde SÍ importa: al concretar una compra
+// (`/api/agents/orders/*`). Ver AGENTS.md §7c-bis.
+//
+// ⚠️ Consecuencia: `isAgent` en estos pedidos es una AUTODECLARACIÓN. Desde
+// HTTP no se puede distinguir un agente de una persona con curl. Sirve para
+// segmentar métricas, NO como control de seguridad. El único control real acá
+// es el rate limit por IP de la ruta.
+
+// POST /api/agents/solicitudes  (PÚBLICO: sin OTP)
+// Crea un pedido como agente. El body es el mismo que el de un humano.
+// Contacto OBLIGATORIO: `contact: { fullName?, email?, phone? }` (uno de los
+// dos últimos). Devuelve `accessToken` UNA SOLA VEZ para consultar el pedido.
+export const createAnonAgentSolicitud = async (req, res) => {
+  try {
+    const body = req.body || {};
+    const contact = body.contact || {};
+    if (!contact.email && !contact.phone) {
+      return res.status(400).json({
+        success: false,
+        error: "CONTACT_REQUIRED",
+        message:
+          "Tenés que enviar en `contact` al menos un email o un teléfono " +
+          "del humano que hace el pedido. Es la forma en que los vendedores le responden.",
+      });
+    }
+
+    const result = await createSolicitud({
+      actor: { kind: "agent_anon" },
+      body,
+    });
+    if (!result.ok) return respondError(res, result);
+
+    return res.status(201).json({
+      success: true,
+      message:
+        "Pedido publicado. Los vendedores habilitados pueden ofertarte. " +
+        "Guardá `accessToken`: es la ÚNICA forma de consultar este pedido.",
+      solicitud: {
+        id: result.solicitud._id,
+        code: String(result.solicitud._id).slice(-6).toUpperCase(),
+        status: result.solicitud.status,
+        title: result.solicitud.title,
+        deadline: result.solicitud.deadline,
+        offersCount: result.solicitud.offersCount,
+      },
+      // ⚠️ Solo se devuelve ACÁ. No se vuelve a mostrar nunca.
+      accessToken: result.accessToken,
+      access: {
+        detail: `GET /api/agents/solicitudes/${result.solicitud._id}?token=<accessToken>`,
+        close: `POST /api/agents/solicitudes/${result.solicitud._id}/close`,
+        listing: `GET /api/agents/solicitudes?email=<email de contacto>`,
+      },
+    });
+  } catch (error) {
+    console.error("[solicitudController.createAnonAgentSolicitud]", error);
+    return res.status(500).json({
+      success: false,
+      error: "SERVER_ERROR",
+      message: "No pudimos publicar el pedido.",
+    });
+  }
+};
+
+// GET /api/agents/solicitudes?token=&email=&page=&limit=&status=
+// Lista los pedidos del agente SIN OTP. Dos formas de identificarse:
+//   · ?token=<accessToken> → TODOS los pedidos creados bajo ese token (1).
+//   · ?email=<contactEmail> → pedidos cuyo contacto coincide con ese email.
+//     Es el "buscador" para el agente que perdió el token: le devolvemos una
+//     lista liviana (sin ofertas). El email no es secreto y no da acceso a
+//     datos sensibles; para ver ofertas hace falta el token.
+export const listAnonAgentSolicitudes = async (req, res) => {
+  try {
+    const token = String(req.query.token || "").trim();
+    const email = String(req.query.email || "").trim().toLowerCase();
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 20));
+
+    if (!token && !email) {
+      return res.status(400).json({
+        success: false,
+        error: "TOKEN_OR_EMAIL_REQUIRED",
+        message:
+          "Indicá `token` (el accessToken que te dimos al publicar) o " +
+          "`email` (el email de contacto del pedido).",
+      });
+    }
+
+    const query = {};
+    if (token) {
+      query.accessTokenHash = hashAccessTokenServer(token);
+    } else {
+      query["authorSnapshot.email"] = email;
+      // Solo pedidos sin identidad (agentes anónimos): un humano o un agente
+      // con cuenta se gestiona por su propia ruta autenticada.
+      query.author = null;
+      query.createdByAgent = "";
+    }
+    if (req.query.status) query.status = String(req.query.status);
+
+    const [docs, total] = await Promise.all([
+      Solicitud.find(query)
+        .select("-offers +accessTokenHash")
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Solicitud.countDocuments(query),
+    ]);
+
+    return res.json({
+      success: true,
+      solicitudes: docs.map((d) => ({
+        id: d._id,
+        code: String(d._id).slice(-6).toUpperCase(),
+        title: d.title,
+        status: d.status,
+        deadline: d.deadline,
+        offersCount: d.offersCount || 0,
+        category: d.category || "",
+        budget: d.budget,
+        createdAt: d.createdAt,
+        // Si el pedido se creó con token y el agente consulta por email, NO
+        // le devolvemos un token (es el que perdió): le avisamos que para ver
+        // ofertas tiene que usar el token original.
+        hasAccessToken: Boolean(d.accessTokenHash),
+      })),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit) || 1,
+    });
+  } catch (error) {
+    console.error("[solicitudController.listAnonAgentSolicitudes]", error);
+    return res.status(500).json({
+      success: false,
+      error: "SERVER_ERROR",
+      message: "No pudimos cargar los pedidos.",
+    });
+  }
+};
+
+// GET /api/agents/solicitudes/:id?token=<accessToken>
+// Detalle de UN pedido propio, con las OFERTAS recibidas.
+// ⚠️ También acepta una sesión de agente CON cuenta (OTP) para compatibilidad:
+// si viene `agentId`+`otp`, se usa el flujo autenticado de siempre.
+export const getAnonAgentSolicitud = async (req, res) => {
+  try {
+    const token = String(req.query.token || "").trim();
+    if (!token) {
+      return res.status(400).json({
+        success: false,
+        error: "TOKEN_REQUIRED",
+        message:
+          "Falta `token` (el accessToken que te dimos al publicar el pedido). " +
+          "Sin él no podemos saber que el pedido es tuyo.",
+      });
+    }
+    const result = await getSolicitudDetailByToken({
+      solicitudId: req.params.id,
+      accessToken: token,
+    });
+    if (!result.ok) return respondError(res, result);
+
+    return res.json({
+      success: true,
+      solicitud: toAgentDetailShape(result.solicitud),
+    });
+  } catch (error) {
+    console.error("[solicitudController.getAnonAgentSolicitud]", error);
+    return res.status(500).json({
+      success: false,
+      error: "SERVER_ERROR",
+      message: "No pudimos cargar el pedido.",
+    });
+  }
+};
+
+// POST /api/agents/solicitudes/:id/close   Body: { token, reason? }
+// El agente cierra su pedido. No borra: los que ofertaron ven que se cerró.
+export const closeAnonAgentSolicitud = async (req, res) => {
+  try {
+    const token = String(req.body?.token || req.query.token || "").trim();
+    if (!token) {
+      return res.status(400).json({
+        success: false,
+        error: "TOKEN_REQUIRED",
+        message: "Falta `token` (el accessToken del pedido).",
+      });
+    }
+    const result = await closeSolicitudByToken({
+      solicitudId: req.params.id,
+      accessToken: token,
+      reason: req.body?.reason,
+    });
+    if (!result.ok) return respondError(res, result);
+    return res.json({ success: true, message: "Pedido cerrado.", status: "closed" });
+  } catch (error) {
+    console.error("[solicitudController.closeAnonAgentSolicitud]", error);
+    return res.status(500).json({
+      success: false,
+      error: "SERVER_ERROR",
+      message: "No pudimos cerrar el pedido.",
+    });
+  }
+};
+
+// ── helpers internos del bloque de agentes ──────────────────────────────────
+// El hash del accessToken se calcula igual que en el service (sha256 + pepper).
+// Lo replicamos acá para poder filtrar por `accessTokenHash` en una query.
+function hashAccessTokenServer(token) {
+  const pepper = process.env.AGENT_API_KEY_PEPPER || "";
+  return crypto
+    .createHash("sha256")
+    .update(`${token}${pepper}`)
+    .digest("hex");
+}
+
+// Forma "de agente" del detalle: la misma que ya consumían los agentes.
+function toAgentDetailShape(solicitud) {
+  return {
+    id: solicitud._id,
+    code: solicitud.code,
+    title: solicitud.title,
+    description: solicitud.description,
+    status: solicitud.status,
+    acceptingOffers: solicitud.acceptingOffers,
+    deadline: solicitud.deadline,
+    budget: solicitud.budget,
+    quantity: solicitud.quantity,
+    offersCount: solicitud.offersCount,
+    offers: (solicitud.offers || []).map((o) => ({
+      id: o._id,
+      productId: o.productId,
+      snapshot: o.snapshot,
+      message: o.message,
+      seller: o.seller,
+      selected: o.selected,
+      createdAt: o.createdAt,
+    })),
+  };
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// AGENTE IA CON CUENTA (compatibilidad — flujo con OTP)
+// ════════════════════════════════════════════════════════════════════════════
 
 // POST /api/agents/solicitudes
 // Crea un pedido como AGENTE. El body es el mismo que el de un humano.

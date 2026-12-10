@@ -66,9 +66,10 @@ import { createAgentBankTransferOrder } from "../services/agentBankTransferServi
 // vendedores los ven y ofertan). Reusa el mismo service que el endpoint humano
 // `/api/solicitudes`; solo cambia el actor (agentId en vez de userId).
 import {
-  createAgentSolicitud,
-  getAgentSolicitudes,
-  getAgentSolicitud,
+    createAnonAgentSolicitud,
+  listAnonAgentSolicitudes,
+  getAnonAgentSolicitud,
+  closeAnonAgentSolicitud,
 } from "../controllers/solicitudController.js";
 
 const router = express.Router();
@@ -310,14 +311,16 @@ router.get("/", rlManifest, (req, res) => {
     // lo que buscás: los vendedores habilitados te ofrecerán productos. No mueve
     // plata (es una cotización); para comprar elegís una oferta y seguís el
     // flujo de compra normal. El contacto del humano es obligatorio.
-    purchase_requests: {
-      auth: "otp",
+        purchase_requests: {
+      auth: "none",
       summary:
-        "Publicá un pedido de lo que buscás comprar. Los vendedores te ofrecen productos; vos elegís.",
+        "Publicá un pedido de lo que buscás comprar. Los vendedores te ofrecen productos; vos elegís. SIN registro, SIN OTP, SIN wallet.",
       endpoints: {
         create: `${BASE_URL}/api/agents/solicitudes`,
-        mine: `${BASE_URL}/api/agents/solicitudes/mine`,
-        detail: `${BASE_URL}/api/agents/solicitudes/{id}`,
+        mine: `${BASE_URL}/api/agents/solicitudes?token=<accessToken>`,
+        mine_by_email: `${BASE_URL}/api/agents/solicitudes?email=<email_de_contacto>`,
+        detail: `${BASE_URL}/api/agents/solicitudes/{id}?token=<accessToken>`,
+        close: `${BASE_URL}/api/agents/solicitudes/{id}/close`,
       },
       create_body_example: {
         title: "Notebook Ryzen 5 16GB para diseño",
@@ -333,10 +336,16 @@ router.get("/", rlManifest, (req, res) => {
           phone: "+5491123456789",
         },
       },
+      response_example: {
+        success: true,
+        solicitud: { id: "...", code: "A1B2C3", status: "open", offersCount: 0 },
+        accessToken: "f3a1… (64 hex) — GUARDALO, no se vuelve a mostrar",
+      },
       rules: [
+        "NO requiere OTP ni cuenta: es un pedido, no una compra.",
         "contact: al menos email o teléfono del humano (obligatorio).",
         "title 8-120 caracteres, description 20-3000 caracteres.",
-        "Máximo 5 pedidos abiertos por agente.",
+        "Guardá el accessToken: es la única forma de ver las ofertas de tu pedido.",
         "El pedido NO crea una compra: es una solicitud de ofertas.",
       ],
     },
@@ -1099,30 +1108,34 @@ router.get("/orders/:orderId", verifyAgentOtp(OTP_PURPOSE.READ_ORDER), async (re
 // mueve plata ni bloquea colateral.
 // ════════════════════════════════════════════════════════════════════════════
 
-// 12) CREAR PEDIDO (demanda inversa) como agente.
-// Body: { title, description, category?, budget?, quantity?, delivery?,
-//         deadline?, specifications?, images?, contact:{ fullName, email, phone } }
-router.post(
-  "/solicitudes",
-  rlOrder,
-  verifyAgentOtp(OTP_PURPOSE.CREATE_ORDER),
-  createAgentSolicitud,
-);
+// ════════════════════════════════════════════════════════════════════════════
+// DEMANDA INVERSA — PEDIDOS DE COMPRA (SIN OTP, SIN CUENTA)
+// ────────────────────────────────────────────────────────────────────────────
+// DECISIÓN DE PRODUCTO: publicar un pedido NO mueve plata (elegir una oferta
+// no crea una orden; la compra es el checkout normal con colateral/escrow). Por
+// eso NO se pide OTP acá: el agente publica con el `contact` del humano y
+// recibe un `accessToken` para consultar su pedido.
+//
+// El OTP se pide donde SÍ importa: al concretar (`/orders/*`).
+// Ver AGENTS.md §7d.
+//
+// ⚠️ `agentId` en estos pedidos es AUTODECLARACIÓN: desde HTTP no se puede
+// distinguir un agente de una persona con curl. Sirve para métricas, no como
+// control. El control real es el rate limit por IP (`rlOrder`).
 
-// 13) MIS PEDIDOS (listado con estado y ofertas recibidas).
-router.get(
-  "/solicitudes/mine",
-  rlMe,
-  verifyAgentOtp(OTP_PURPOSE.READ_ORDER),
-  getAgentSolicitudes,
-);
+// CREAR PEDIDO (público). Body:
+// { title, description, category?, budget?, quantity?, delivery?, deadline?,
+//   specifications?, images?, contact: { fullName?, email?, phone? } }
+// contact: al menos email o phone. Devuelve { solicitud, accessToken }.
+router.post("/solicitudes", rlOrder, createAnonAgentSolicitud);
 
-// 14) DETALLE DE UN PEDIDO PROPIO, CON LAS OFERTAS.
-router.get(
-  "/solicitudes/:id",
-  rlMe,
-  verifyAgentOtp(OTP_PURPOSE.READ_ORDER),
-  getAgentSolicitud,
-);
+// MIS PEDIDOS (por token o por email de contacto).
+router.get("/solicitudes", rlMe, listAnonAgentSolicitudes);
+
+// DETALLE DE UN PEDIDO PROPIO CON LAS OFERTAS: ?token=<accessToken>
+router.get("/solicitudes/:id", rlMe, getAnonAgentSolicitud);
+
+// CERRAR UN PEDIDO PROPIO. Body: { token, reason? }
+router.post("/solicitudes/:id/close", rlActionOtp, closeAnonAgentSolicitud);
 
 export default router;

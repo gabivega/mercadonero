@@ -114,11 +114,27 @@ const solicitudSchema = new Schema(
       index: true,
     },
     // Cuando la solicitud la crea un agente, acá va su agentId (string).
+    // ⚠️ Un agente ANÓNIMO (sin cuenta, ver accessToken abajo) deja este campo
+    // VACÍO a propósito: no tiene identidad de AgentAccount.
     createdByAgent: {
       type: String,
       trim: true,
       default: "",
       index: true,
+    },
+    // ── TOKEN DE ACCESO (pedidos de agentes ANÓNIMOS) ────────────────────
+    // Un agente que publica SIN OTP y SIN cuenta no tiene identidad, así que no
+    // puede identificarse en `/mine` ni en el detalle. Le devolvemos un token
+    // aleatorio UNA SOLA VEZ en el POST; con él consulta SU pedido (y ve las
+    // ofertas) sin volver a autenticarse. Se guarda hasheado (sha256 + pepper),
+    // igual que la API key: si la DB se filtra no se pueden leer tokens válidos.
+    // `select: false` para que nunca salga en un .find() accidental.
+    accessTokenHash: {
+      type: String,
+      default: "",
+      select: false,
+      index: true,
+      sparse: true,
     },
     // Snapshot de contacto (nombre/email/teléfono/zona). En el caso humano el
     // controller lo arma desde el perfil; en el de agente lo manda el agente.
@@ -222,14 +238,30 @@ solicitudSchema.index({ status: 1, expiresAt: 1 });
 // ════════════════════════════════════════════════════════════════════════════
 // HOOKS Y MÉTODOS
 // ════════════════════════════════════════════════════════════════════════════
-// Exigir EXACTAMENTE uno de { author, createdByAgent } (mismo contrato que
-// Order.buyer). Si vinieran los dos, la solicitud "es" de dos identidades.
+// Identidad del autor: HUMANO (author) XOR AGENTE CON CUENTA (createdByAgent).
+// ⚠️ CAMBIO (demanda inversa, etapa de captación): se permite una TERCERA
+// forma, el AGENTE ANÓNIMO: ninguno de los dos campos seteado, pero con
+// `accessTokenHash` presente (fue creada por un agente sin OTP ni cuenta).
+// Por qué: publicar un pedido NO mueve plata (elegir una oferta no crea una
+// orden; la compra es el checkout normal con colateral/escrow). El OTP se pide
+// donde sí importa: al concretar. Sin esto el agente tiene que tener una
+// cuenta + inbox para algo que es información pública.
+//
+// Reglas:
+//   · author y createdByAgent son EXCLUYENTES.
+//   · Si no hay ninguno, DEBE haber un accessTokenHash (si no, es una
+//     solicitud huérfana: nadie podría consultar sus ofertas).
 solicitudSchema.pre("validate", function () {
   const hasAuthor = Boolean(this.author);
   const hasAgent = Boolean(this.createdByAgent);
-  if (hasAuthor === hasAgent) {
+  if (hasAuthor && hasAgent) {
     throw new Error(
-      "Solicitud requiere exactamente uno de { author, createdByAgent }.",
+      "Solicitud no puede tener author y createdByAgent a la vez.",
+    );
+  }
+  if (!hasAuthor && !hasAgent && !this.accessTokenHash) {
+    throw new Error(
+      "Solicitud requiere autor humano, agente con cuenta, o accessTokenHash (agente anónimo).",
     );
   }
 });
