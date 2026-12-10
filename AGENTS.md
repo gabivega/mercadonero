@@ -587,6 +587,65 @@ producción. Ver `PENDIENTES_FINAL.TXT`.
 - Índices nuevos a crear en cada entorno nuevo: correr `node scripts/fixAgentIndexes.mjs` y
   Mongoose crea `agentId_1` (GasDrip) y `createdByAgent_1` (Order) al arrancar (`autoIndex`).
 
+### 7d. DEMANDA INVERSA (SOLICITUDES) — compradores publican, vendedores ofertan
+
+> **Si cambias esto, actualizá esta sección.** Es la feature más nueva del repo.
+
+**Qué es:** un comprador (humano o **agente IA**) publica un PEDIDO de lo que
+quiere comprar (título, descripción, presupuesto, zona, plazo). Los vendedores
+habilitados ven el feed y **ofertan un LINK A UN PRODUCTO PROPIO**. El comprador
+elige una oferta y compra el producto por el **checkout normal** (colateral +
+escrow). **No hay precio libre ni subasta**: la oferta es un link; el precio es
+el del producto. Esa es la decisión central, no la cambies sin discutirla.
+
+| Archivo | Rol |
+|---|---|
+| `models/Solicitud.js` | Modelo. **Ya existía** (statuses open/fulfilled/closed/expired/removed, `offers[]`, `visibility`). |
+| `services/solicitudService.js` | TODA la regla de negocio (validación, topes, visibilidad del producto, notificaciones, plazos). |
+| `controllers/solicitudController.js` | Delgado: arma `actor` desde `req.user`/`req.agent`, traduce a `{success,...}`. |
+| `routes/solicitudRoutes.js` | `/api/solicitudes` (humano: JWT Supabase). |
+| `routes/agentRoutes.js` | `/api/agents/solicitudes*` (agente: OTP). Reusa el MISMO controller. |
+| `frontend/src/Utils/solicitudesApi.js` | Cliente (`authFetch`). |
+| `frontend/src/pages/Solicitudes.jsx` | Feed "Pedidos buscados" (`/pedidos-buscados`). |
+| `frontend/src/pages/SolicitudDetail.jsx` | Detalle + form de oferta / gestión del dueño. |
+| `frontend/src/pages/dashboard/MySolicitudes.jsx` | `/mis-pedidos`: publicar + seguir mis pedidos. |
+| `frontend/src/Utils/featureFlags.js` | `SOLICITUDES_ENABLED` (default `true`) gatea menú y avisos. |
+
+**El `actor` normalizado:** `{kind:"human", userId}` o `{kind:"agent", agentId}`.
+El service NO autentica: **el autor NUNCA sale del body**. `author` o
+`createdByAgent` son excluyentes (hook `pre("validate")` en el modelo).
+
+**Reglas duras del service (si las tocás, rompés negocio):**
+- Un vendedor **no puede ofertar su propia** solicitud.
+- Dedupe `seller+product` idempotente (devuelve `duplicate:true`, no crea error).
+- Topes: 50 ofertas/solicitud, 3 por vendedor, 5 solicitudes abiertas por comprador.
+- Plazo por defecto: `SOLICITUD_DEFAULT_DEADLINE_DAYS` (14) + 7 días de margen.
+- Contacto: **al menos email o teléfono** (sin eso, un vendedor no puede cerrar la venta).
+- El comprador **no** crea una orden al elegir: solo marca `fulfilled`. La compra sigue
+  siendo el checkout con protección. **No agregues un "comprar desde acá".**
+
+**Visibilidad:** `listOpenSolicitudes` exige `status:"open"` + `visibility:"public"` y
+descarta las que ya vencieron. El detalle exige: abierta → público; cerrada/vencida →
+solo autor, agente dueño, admin o quien ofertó.
+
+**`isMine`:** el backend marca la solicitud y cada oferta con `isMine` según el que mira
+(evita comparar ObjectIds en el front). La UI lo usa para mostrar "Elegir esta oferta" y
+"Cerrar pedido" **solo al dueño**.
+
+**Conexión con el resto del sistema (no lo olvides):**
+- Ofertar pasa por la **misma** regla `sellerCanSellPublicly` (accountStatus + shop
+  active + approved) y exige wallet si es producto de pago. Copiada en el service; si
+  cambia `productController`, hay que tocar los dos.
+- Notificación in-app al comprador (`type:"general"`, porque `solicitud_offer` no está
+  en el enum de `Notification`) + `notifyAdmin` a Telegram (`solicitud_created`,
+  `solicitud_offer`).
+
+**Smoke test:** `cd backend && node scripts/probeSolicitudes.mjs` (crea y **borra** una
+solicitud de prueba; valida el XOR, el contacto obligatorio, el feed y que no se filtre
+`createdByAgent`).
+
+---
+
 ## 8. Frontend
 
 - Auth: importá siempre desde `Utils/authClient` (NO existe `@privy-io/...`, fue desinstalado).

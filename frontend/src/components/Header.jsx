@@ -1,4 +1,4 @@
-import { SOCIAL_SELLING_ENABLED } from "../Utils/featureFlags";
+import { SOCIAL_SELLING_ENABLED, SOLICITUDES_ENABLED } from "../Utils/featureFlags";
 import React, { useState, useEffect } from "react";
 import {
   ShoppingCart,
@@ -183,6 +183,10 @@ export default function Header() {
     { label: "Mis órdenes", path: "/mis-ordenes", icon: List },
     { label: "Vender", path: "/vender", icon: Plus },
     { label: "Mis publicaciones", path: "/publicaciones", icon: LayoutDashboard },
+    // Demanda inversa: pedidos que publiqué como comprador (y ofertas recibidas).
+    ...(SOLICITUDES_ENABLED
+      ? [{ label: "Mis pedidos", path: "/mis-pedidos", icon: List }]
+      : []),
     { label: "Admin", path: "/admin", icon: LayoutDashboard, adminOnly: true },
   ];
 
@@ -558,7 +562,7 @@ export default function Header() {
                         {item}
                       </NavLink>
                     ))}
-                  {SOCIAL_SELLING_ENABLED && (
+                                    {SOCIAL_SELLING_ENABLED && (
                   <Link
                     to="/compras-grupales"
                     onClick={() => setIsMobileMenuOpen(false)}
@@ -567,6 +571,17 @@ export default function Header() {
                     {/* <Users size={20} /> */}
                     Compras Grupales
                   </Link>
+                  )}
+                  {/* DEMANDA INVERSA: pedidos de compra abiertos a vendedores.
+                      Se controla con SOLICITUDES_ENABLED (Utils/featureFlags). */}
+                  {SOLICITUDES_ENABLED && (
+                    <Link
+                      to="/pedidos-buscados"
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      className="flex items-center gap-2 font-medium transition-colors duration-200 w-full py-3 text-lg border-b border-gray-100 dark:border-zinc-800 text-gray-900 dark:text-white"
+                    >
+                      Pedidos buscados
+                    </Link>
                   )}
                 </nav>
 

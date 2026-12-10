@@ -54,6 +54,11 @@ import ProveedorPanel from "./pages/dashboard/ProveedorPanel";
 import PickupLocations from "./pages/dashboard/PickupLocations";
 import AuthTest from "./pages/AuthTest";
 import WalletTest from "./pages/WalletTest";
+// DEMANDA INVERSA: pedidos de compra abiertos (feed de vendedores + detalle)
+// y la página del comprador para publicar/seguir sus pedidos.
+import Solicitudes from "./pages/Solicitudes";
+import SolicitudDetail from "./pages/SolicitudDetail";
+import MySolicitudes from "./pages/dashboard/MySolicitudes";
 import CrossmintOtpModal from "./components/CrossmintOtpModal";
 
 export default function App() {
@@ -111,6 +116,11 @@ export default function App() {
             <Route path="/arrepentimiento" element={<Contacto />} />
             <Route path="/equipo" element={<Team />} />
             <Route path="/agentic-commerce" element={<AgenticCommerce />} />
+            {/* DEMANDA INVERSA: feed público de pedidos que buscan comprar.
+                Se controla con SOLICITUDES_ENABLED (Utils/featureFlags): si
+                está false, la página muestra un aviso, no un blanco. */}
+            <Route path="/pedidos-buscados" element={<Solicitudes />} />
+            <Route path="/pedidos-buscados/:id" element={<SolicitudDetail />} />
             <Route path="referidos" element={<Referrals />} />
             <Route element={<DashboardLayout />}>
               <Route path="perfil" element={<Profile />} />
@@ -126,6 +136,9 @@ export default function App() {
                             <Route path="historial" element={<History />} />
               {/* <Route path="posts" element={<Posts />} /> */} {/* Deshabilitado: sección social post-lanzamiento */}
               <Route path="mis-ordenes" element={<MyOrders />} />
+              {/* Pedidos de COMPRA (demanda inversa) que publiqué. Distinto de
+                  "mis-ordenes" (órdenes de compra ya cerradas). */}
+              <Route path="mis-pedidos" element={<MySolicitudes />} />
               <Route path="referidos" element={<Referrals />} />
               {/* Agrega historial y posts de la misma forma */}
             </Route>
