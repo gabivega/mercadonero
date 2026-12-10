@@ -32,6 +32,9 @@ import contactRoutes from './src/routes/contactRoutes.js';
 import prerenderRoutes from './src/routes/prerenderRoutes.js';
 // API DE AGENTES IA (Fase A: registro + wallet). Ver AGENTS.md §7c.
 import agentRoutes from './src/routes/agentRoutes.js';
+// DEMANDA INVERSA: pedidos de compra abiertos que ven los vendedores
+// (ver modelos/Solicitud.js). Humano por JWT; agente por API key en /api/agents.
+import solicitudRoutes from './src/routes/solicitudRoutes.js';
 // Discovery para agentes: llms.txt y well-known/ai-plugin.json.
 import { buildLlmsTxt, buildAiPluginManifest } from './src/services/agentDiscoveryService.js';
 import startOrderCleanup from './src/services/orderCleanup.js';
@@ -126,6 +129,10 @@ try {
   // Contacto y Botón de Arrepentimiento (footer). Público (sin auth) con
   // rate limit en memoria; el mensaje se envía al admin por mail + Telegram.
   app.use('/api/contact', contactRoutes);
+  // SOLICITUDES (demanda inversa): pedidos de compra abiertos a vendedores.
+  // Mismo lugar que el resto de la API autenticada (antes de '/api/agents' y
+  // del prerender de '/', por orden de rutas de Express).
+  app.use('/api/solicitudes', solicitudRoutes);
   // AGENTES IA — registro autónomo (Fase A: solo registro y wallet).
   // Montado acá, ANTES del prerender en '/', por orden de rutas.
   app.use('/api/agents', agentRoutes);

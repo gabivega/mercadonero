@@ -78,6 +78,14 @@ export const EVENT_CATALOG = {
   // `order_paid` (flujo humano común) cuando el escrow queda fondeado.
   agent_order_created: { label: "Orden creada por un agente IA", default: true, group: "Agentes IA" },
 
+  // ── Demanda inversa (pedidos de compra) ──
+  // ⚠️ IMPORTANTE: `notifyAdmin` DESCARTA los eventos que no están en este
+  // catálogo (isEventEnabled devuelve false para una clave desconocida). Si se
+  // usa un evento nuevo sin agregarlo acá, la notificación se pierde en
+  // silencio (no es un error visible).
+  solicitud_created: { label: "Pedido de compra publicado (demanda inversa)", default: true, group: "Demanda inversa" },
+  solicitud_offer: { label: "Oferta recibida en un pedido", default: true, group: "Demanda inversa" },
+
 
   // ── Publicaciones ──
   product_created: { label: "Publicación pendiente de aprobación (nueva o editada)", default: true, group: "Publicaciones" },

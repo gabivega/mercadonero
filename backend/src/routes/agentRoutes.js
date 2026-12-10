@@ -62,6 +62,14 @@ import {
 // Va por un service separado, pero devuelve un ítem compatible con
 // getAgentOrder (misma colección Order) para que el GET /orders/:id sirva.
 import { createAgentBankTransferOrder } from "../services/agentBankTransferService.js";
+// DEMANDA INVERSA: el agente también puede PUBLICAR pedidos de compra (los
+// vendedores los ven y ofertan). Reusa el mismo service que el endpoint humano
+// `/api/solicitudes`; solo cambia el actor (agentId en vez de userId).
+import {
+  createAgentSolicitud,
+  getAgentSolicitudes,
+  getAgentSolicitud,
+} from "../controllers/solicitudController.js";
 
 const router = express.Router();
 
@@ -212,6 +220,10 @@ router.get("/", rlManifest, (req, res) => {
       // ⚠️ CONSULTA DE CATÁLOGO = la ÚNICA capacidad de negocio de esta etapa.
       // Son lecturas PÚBLICAS de /api/product/*: no requieren API key ni OTP.
       "browse_catalog",
+      // DEMANDA INVERSA: el agente publica un PEDIDO de compra y los vendedores
+      // le ofrecen productos. No mueve plata: es como pedir una cotización.
+      "create_purchase_request",
+      "get_purchase_requests",
       ...(AGENT_TRANSFER_PURCHASES_ENABLED ? ["create_bank_transfer_order", "get_order"] : []),
     ],
     not_yet: {
@@ -293,6 +305,41 @@ router.get("/", rlManifest, (req, res) => {
           reason:
             "La compra por agentes se habilita DESPUÉS del lanzamiento. Esta etapa es de consulta: leé el bloque `catalog`.",
         },
+        // ── PEDIDOS DE COMPRA (demanda inversa) ──
+    // Si no encontrás el producto exacto en el catálogo, publicá un PEDIDO con
+    // lo que buscás: los vendedores habilitados te ofrecerán productos. No mueve
+    // plata (es una cotización); para comprar elegís una oferta y seguís el
+    // flujo de compra normal. El contacto del humano es obligatorio.
+    purchase_requests: {
+      auth: "otp",
+      summary:
+        "Publicá un pedido de lo que buscás comprar. Los vendedores te ofrecen productos; vos elegís.",
+      endpoints: {
+        create: `${BASE_URL}/api/agents/solicitudes`,
+        mine: `${BASE_URL}/api/agents/solicitudes/mine`,
+        detail: `${BASE_URL}/api/agents/solicitudes/{id}`,
+      },
+      create_body_example: {
+        title: "Notebook Ryzen 5 16GB para diseño",
+        description:
+          "Busco una notebook usada en buen estado, Ryzen 5, mínimo 16GB de RAM, batería funcional.",
+        category: "computacion",
+        quantity: 1,
+        budget: { min: 500000, max: 900000, currency: "ARS" },
+        delivery: { mode: "shipping", city: "Rosario", province: "Santa Fe" },
+        contact: {
+          fullName: "Nombre del humano",
+          email: "comprador@mail.com",
+          phone: "+5491123456789",
+        },
+      },
+      rules: [
+        "contact: al menos email o teléfono del humano (obligatorio).",
+        "title 8-120 caracteres, description 20-3000 caracteres.",
+        "Máximo 5 pedidos abiertos por agente.",
+        "El pedido NO crea una compra: es una solicitud de ofertas.",
+      ],
+    },
     wallet: {
       provider: "Crossmint",
       chain: AGENT_CHAIN_NAME,
@@ -1032,9 +1079,50 @@ router.get("/orders/:orderId", verifyAgentOtp(OTP_PURPOSE.READ_ORDER), async (re
     }
     return res.json({ success: true, ...result.order });
   } catch (error) {
-    console.error("[agentRoutes] GET /orders/:id error:", error?.message || error);
+        console.error("[agentRoutes] GET /orders/:id error:", error?.message || error);
     return sendError(res, 500, "INTERNAL_ERROR", "Error consultando la orden.");
   }
 });
+
+// ════════════════════════════════════════════════════════════════════════════
+// DEMANDA INVERSA (SOLICITUDES) — el agente PUBLICA un pedido de compra
+// ────────────────────────────────────────────────────────────────────────────
+// Un agente no "navega" y compra al azar: sabe exactamente qué necesita su
+// humano. Esta feature le permite publicar un pedido con los requisitos y que
+// los vendedores habilitados se postulen ofreciendo un producto.
+//
+// ⚠️ El contacto (email o teléfono del humano) es OBLIGATORIO: sin eso ningún
+// vendedor puede cerrar la venta y el pedido no sirve. El service lo valida y
+// el controller lo exige con un error explícito.
+//
+// La lectura de sus pedidos usa el OTP de "leer orden": es una lectura, no
+// mueve plata ni bloquea colateral.
+// ════════════════════════════════════════════════════════════════════════════
+
+// 12) CREAR PEDIDO (demanda inversa) como agente.
+// Body: { title, description, category?, budget?, quantity?, delivery?,
+//         deadline?, specifications?, images?, contact:{ fullName, email, phone } }
+router.post(
+  "/solicitudes",
+  rlOrder,
+  verifyAgentOtp(OTP_PURPOSE.CREATE_ORDER),
+  createAgentSolicitud,
+);
+
+// 13) MIS PEDIDOS (listado con estado y ofertas recibidas).
+router.get(
+  "/solicitudes/mine",
+  rlMe,
+  verifyAgentOtp(OTP_PURPOSE.READ_ORDER),
+  getAgentSolicitudes,
+);
+
+// 14) DETALLE DE UN PEDIDO PROPIO, CON LAS OFERTAS.
+router.get(
+  "/solicitudes/:id",
+  rlMe,
+  verifyAgentOtp(OTP_PURPOSE.READ_ORDER),
+  getAgentSolicitud,
+);
 
 export default router;
