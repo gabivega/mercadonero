@@ -94,6 +94,23 @@ async function main() {
       : "FUGA ❌",
   );
 
+  // ── 7) isMine con el AGENTE dueño (regresión) ───────────────────────────
+  // El controller de agente usa `isMine` para saber si el pedido es suyo. Antes
+  // comparaba `createdByAgent`, que el service BORRA → el agente nunca
+  // reconocía su propio pedido cerrado. Validamos el dato en el origen.
+  const ownDetail = await getSolicitudDetail({
+    solicitudId: String(created.solicitud._id),
+    actor: { kind: "agent", agentId: tmpAgentId },
+  });
+  log(
+    "7) agente dueño ve isMine=true →",
+    ownDetail.ok && ownDetail.solicitud.isMine === true ? "OK ✅" : "FALLA ❌",
+  );
+  log(
+    "   agente ajeno ve isMine=false →",
+    otherAgent.ok && otherAgent.solicitud.isMine === false ? "OK ✅" : "FALLA ❌",
+  );
+
   // ── Limpieza: borramos lo que creamos en esta prueba ────────────────────
   const del = await Solicitud.deleteMany({ createdByAgent: tmpAgentId });
   log(`🧹 limpieza: borradas ${del.deletedCount} solicitudes de prueba`);

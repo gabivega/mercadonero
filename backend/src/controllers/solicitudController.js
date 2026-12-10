@@ -1,4 +1,5 @@
 // backend/src/controllers/solicitudController.js
+
 //
 // ════════════════════════════════════════════════════════════════════════════
 // CONTROLLER: SOLICITUDES (DEMANDA INVERSA)
@@ -419,12 +420,13 @@ export const getAgentSolicitud = async (req, res) => {
     });
     if (!result.ok) return respondError(res, result);
 
-    // Solo el agente dueño puede ver ESTE detalle con ofertas; si no es el
-    // dueño, el service ya devolvió error (salvo que la solicitud esté abierta,
-    // en cuyo caso igual aplica la regla pública). Aseguramos privacidad:
-    // si la solicitud no es del agente, devolvemos los datos sin autorSnapshot.
+    // ⚠️ `getSolicitudDetail` NO devuelve `createdByAgent`: el service lo
+    // borra a propósito para no filtrar el id interno y expone `isMine` (que
+    // el service calculó contra el actor). Antes comparábamos
+    // `solicitud.createdByAgent` —siempre `undefined`— y el agente NUNCA
+    // reconocía su propio pedido cerrado (respondía 404). Usamos `isMine`.
     const solicitud = result.solicitud;
-    const isOwn = String(solicitud.createdByAgent) === req.agent.agentId;
+    const isOwn = Boolean(solicitud.isMine);
     if (!isOwn && solicitud.status !== "open") {
       return res.status(404).json({
         success: false,
