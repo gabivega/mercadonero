@@ -92,9 +92,9 @@ export default function SolicitudDetail() {
   const [error, setError] = useState("");
 
   // ── Formulario de oferta (vendedor) ──────────────────────────────────────
-  const [myProducts, setMyProducts] = useState([]);
-  const [loadingProducts, setLoadingProducts] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState("");
+  // Etiqueta legible del producto elegido (viene del select o de la URL pegada).
+  const [selectedProductLabel, setSelectedProductLabel] = useState("");
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [ofertaMsg, setOfertaMsg] = useState("");
@@ -123,15 +123,33 @@ export default function SolicitudDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  // Productos del vendedor logueado (selector de oferta). Solo si es vendedor
-  // habilitado. Filtramos a los visibles: el backend exige exactamente eso.
+  // ── SELECTOR DE PRODUCTO (dos modos) ─────────────────────────────────────
+  // Un vendedor puede tener MILES de publicaciones (import masivo de un
+  // proveedor). Un <select> con todo no sirve: no se puede scrollear ni buscar
+  // cómodo. Solución:
+  //   · Modo BUSCADOR (default): escribe y se consulta my-products (server-side
+  //     con ?search=, que YA existe y está paginado).
+  //   · Modo PEGAR URL: pega el link público (/producto/<slug> o /product/<id>)
+  //     y lo resolvemos a un producto PROPIO. Es el atajo para quien ya sabe
+  //     qué quiere ofrecer.
+  const [pickMode, setPickMode] = useState("search"); // "search" | "url"
+  const [productQuery, setProductQuery] = useState("");
+  const [productResults, setProductResults] = useState([]);
+  const [searchingProducts, setSearchingProducts] = useState(false);
+  const [urlInput, setUrlInput] = useState("");
+  const [urlError, setUrlError] = useState("");
+  const [resolvingUrl, setResolvingUrl] = useState(false);
+
+  // Busca productos del vendedor con debounce (300ms). Cancelable: si la
+  // consulta vieja vuelve tarde, no pisa los resultados de la nueva.
   useEffect(() => {
-    if (!isSeller) return;
+    if (!isSeller || pickMode !== "search") return;
     let cancelled = false;
-    (async () => {
-      setLoadingProducts(true);
+    const t = setTimeout(async () => {
+      setSearchingProducts(true);
       try {
-        const params = new URLSearchParams({ page: "1", limit: "100" });
+        const params = new URLSearchParams({ page: "1", limit: "20" });
+        if (productQuery.trim()) params.set("search", productQuery.trim());
         const res = await authFetch(
           `${import.meta.env.VITE_SERVER_URL}/api/product/my-products?${params.toString()}`,
           {},
@@ -139,21 +157,80 @@ export default function SolicitudDetail() {
         );
         const data = await res.json().catch(() => ({}));
         if (cancelled) return;
-        setMyProducts(
+        // Solo productos VISIBLES: el service de oferta exige exactamente eso.
+        setProductResults(
           (data.products || []).filter(
             (p) => p.status === "active" && p.moderation?.status === "approved",
           ),
         );
       } catch {
-        if (!cancelled) setMyProducts([]);
+        if (!cancelled) setProductResults([]);
       } finally {
-        if (!cancelled) setLoadingProducts(false);
+        if (!cancelled) setSearchingProducts(false);
       }
-    })();
+    }, 300);
     return () => {
       cancelled = true;
+      clearTimeout(t);
     };
-  }, [isSeller, getAccessToken]);
+  }, [isSeller, pickMode, productQuery, getAccessToken]);
+
+  // Resuelve una URL pegada a un producto.
+  // Acepta: https://mercadonero.com/producto/<slug>, /product/<id>, o el
+  // id/slug pelado. Usa el endpoint PÚBLICO /api/product/{idOrSlug} (resuelve
+  // por id o por slug).
+  //
+  // ⚠️ Ese endpoint NO valida dueño (es público). Por eso acá solo mostramos
+  // el producto si el que mira es vendedor habilitado, y el backend revalida
+  // la propiedad en `createOffer` (si es de otro → PRODUCT_NOT_YOURS). Es una
+  // comodidad de UX, no una barrera de seguridad.
+  const resolveUrl = async () => {
+    setUrlError("");
+    const raw = urlInput.trim();
+    if (!raw) {
+      setUrlError("Pegá el link del producto.");
+      return;
+    }
+    // Extraemos el segmento final del path (funciona con URL completa o parcial).
+    const cleaned = raw.split(/[?#]/)[0].replace(/\/+$/, "");
+    const segments = cleaned.split("/").filter(Boolean);
+    const idOrSlug = decodeURIComponent(segments[segments.length - 1] || "");
+    if (!idOrSlug) {
+      setUrlError("No pudimos leer el link. Pegá la URL completa del producto.");
+      return;
+    }
+    setResolvingUrl(true);
+    try {
+      const res = await authFetch(
+        `${import.meta.env.VITE_SERVER_URL}/api/product/${encodeURIComponent(idOrSlug)}`,
+        {},
+        getAccessToken,
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        setUrlError(
+          "No encontramos ese producto. Verificá que sea tuyo y esté publicado.",
+        );
+        return;
+      }
+      const p = data.product;
+      const visible = p.status === "active" && p.moderation?.status === "approved";
+      if (!visible) {
+        setUrlError(
+          "Ese producto tuyo no está publicado/aprobado, así que no se puede ofertar todavía.",
+        );
+        return;
+      }
+      // El backend recalcula la propiedad igual; si el producto es de otro,
+      // createOffer responde PRODUCT_NOT_YOURS. Acá solo informamos antes.
+      setSelectedProductId(p._id);
+      setSelectedProductLabel(`${p.name} — ${fmtMoney(p.price, p.currency)}`);
+    } catch (e) {
+      setUrlError(e.message || "No pudimos verificar el producto.");
+    } finally {
+      setResolvingUrl(false);
+    }
+  };
 
   // `isMine` (solicitud y ofertas) viene del backend: no comparamos ids acá.
   const isOwner = Boolean(solicitud?.isMine);
@@ -470,29 +547,146 @@ export default function SolicitudDetail() {
                 ) : (
                   <form onSubmit={handleEnviarOferta} className="space-y-3">
                     <div>
-                      <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-300 mb-1">
-                        Tu producto
-                      </label>
-                      {loadingProducts ? (
-                        <p className="text-xs text-zinc-400">Cargando tus productos...</p>
-                      ) : myProducts.length === 0 ? (
-                        <p className="text-xs text-amber-600">
-                          No tenés productos visibles. Publicá y esperá la aprobación
-                          para ofertar.
-                        </p>
-                      ) : (
-                        <select
-                          value={selectedProductId}
-                          onChange={(e) => setSelectedProductId(e.target.value)}
-                          className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm"
-                        >
-                          <option value="">Elegí un producto…</option>
-                          {myProducts.map((p) => (
-                            <option key={p._id} value={p._id}>
-                              {p.name} — {fmtMoney(p.price, p.currency)}
-                            </option>
-                          ))}
-                        </select>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                          Tu producto
+                        </label>
+                        {/* Switch de modo: buscar (default) vs pegar URL. */}
+                        <div className="flex rounded-full border border-zinc-200 dark:border-zinc-700 overflow-hidden text-[10px] font-semibold">
+                          <button
+                            type="button"
+                            onClick={() => setPickMode("search")}
+                            className={`px-2.5 py-1 ${
+                              pickMode === "search"
+                                ? "bg-[#FB6002] text-white"
+                                : "text-zinc-500"
+                            }`}
+                          >
+                            Buscar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPickMode("url")}
+                            className={`px-2.5 py-1 ${
+                              pickMode === "url"
+                                ? "bg-[#FB6002] text-white"
+                                : "text-zinc-500"
+                            }`}
+                          >
+                            Pegar link
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* ── Producto ya elegido: se muestra arriba del modo. ── */}
+                      {selectedProductId && (
+                        <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-xs text-emerald-700">
+                          <span className="truncate flex items-center gap-1">
+                            <CheckCircle2 size={13} className="shrink-0" />
+                            {selectedProductLabel || "Producto seleccionado"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedProductId("");
+                              setSelectedProductLabel("");
+                            }}
+                            className="shrink-0 font-semibold hover:underline"
+                          >
+                            Cambiar
+                          </button>
+                        </div>
+                      )}
+
+                      {/* ── MODO BUSCADOR ── */}
+                      {pickMode === "search" && (
+                        <div className="space-y-2">
+                          <input
+                            value={productQuery}
+                            onChange={(e) => setProductQuery(e.target.value)}
+                            placeholder="Buscá en tus publicaciones: nombre, marca, SKU…"
+                            className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400"
+                          />
+                          <div className="max-h-56 overflow-y-auto rounded-lg border border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-100 dark:divide-zinc-800">
+                            {searchingProducts ? (
+                              <p className="px-3 py-2 text-xs text-zinc-400">
+                                Buscando…
+                              </p>
+                            ) : productResults.length === 0 ? (
+                              <p className="px-3 py-2 text-xs text-zinc-400">
+                                {productQuery.trim()
+                                  ? "No encontramos publicaciones con ese término."
+                                  : "No tenés publicaciones visibles para ofertar."}
+                              </p>
+                            ) : (
+                              productResults.map((p) => {
+                                const active = p._id === selectedProductId;
+                                return (
+                                  <button
+                                    key={p._id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedProductId(p._id);
+                                      setSelectedProductLabel(
+                                        `${p.name} — ${fmtMoney(p.price, p.currency)}`,
+                                      );
+                                    }}
+                                    className={`w-full flex items-center gap-2 px-3 py-2 text-left text-xs hover:bg-zinc-50 dark:hover:bg-zinc-800 ${
+                                      active ? "bg-emerald-50 dark:bg-emerald-900/20" : ""
+                                    }`}
+                                  >
+                                    {active && (
+                                      <CheckCircle2
+                                        size={13}
+                                        className="shrink-0 text-emerald-600"
+                                      />
+                                    )}
+                                    <span className="flex-1 min-w-0 truncate text-zinc-800 dark:text-zinc-200">
+                                      {p.name}
+                                    </span>
+                                    <span className="shrink-0 font-semibold text-zinc-600 dark:text-zinc-300">
+                                      {fmtMoney(p.price, p.currency)}
+                                    </span>
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                          <p className="text-[10px] text-zinc-400">
+                            Se muestran hasta 20 resultados. Refiná la búsqueda o usá
+                            “Pegar link”.
+                          </p>
+                        </div>
+                      )}
+
+                      {/* ── MODO PEGAR LINK ── */}
+                      {pickMode === "url" && (
+                        <div className="space-y-2">
+                          <input
+                            value={urlInput}
+                            onChange={(e) => {
+                              setUrlInput(e.target.value);
+                              setUrlError("");
+                            }}
+                            placeholder="https://mercadonero.com/producto/tu-producto"
+                            className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400"
+                          />
+                          <button
+                            type="button"
+                            onClick={resolveUrl}
+                            disabled={resolvingUrl}
+                            className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 px-3 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50"
+                          >
+                            {resolvingUrl ? "Verificando…" : "Verificar producto"}
+                          </button>
+                          {urlError && (
+                            <p className="text-[11px] text-red-600">{urlError}</p>
+                          )}
+                          <p className="text-[10px] text-zinc-400">
+                            Pegá el link de una publicación TUYA y publicada. Es el
+                            atajo cuando sabés exactamente qué ofrecer.
+                          </p>
+                        </div>
                       )}
                     </div>
 
@@ -506,7 +700,7 @@ export default function SolicitudDetail() {
                         maxLength={600}
                         rows={3}
                         placeholder="Ej: tengo stock disponible y envío a tu zona."
-                        className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm resize-none"
+                        className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 resize-none"
                       />
                     </div>
 

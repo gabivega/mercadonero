@@ -264,7 +264,7 @@ export default function MySolicitudes() {
               onChange={(e) => setField("title", e.target.value)}
               maxLength={120}
               placeholder="Ej: Notebook Ryzen 5 16GB para diseño"
-              className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400"
             />
           </div>
 
@@ -272,14 +272,14 @@ export default function MySolicitudes() {
             <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-300 mb-1">
               Contanos más (detalles, marca, estado, medidas…)
             </label>
-            <textarea
-              value={form.description}
-              onChange={(e) => setField("description", e.target.value)}
-              rows={4}
-              maxLength={3000}
-              placeholder="Quiero una notebook usada en buen estado, con al menos 16GB de RAM y batería que rinda."
-              className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm resize-none"
-            />
+                      <textarea
+                        value={form.description}
+                        onChange={(e) => setField("description", e.target.value)}
+                        rows={4}
+                        maxLength={3000}
+                        placeholder="Quiero una notebook usada en buen estado, con al menos 16GB de RAM y batería que rinda."
+                        className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 resize-none"
+                      />
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -290,11 +290,23 @@ export default function MySolicitudes() {
               <select
                 value={form.category}
                 onChange={(e) => setField("category", e.target.value)}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm"
+                // ⚠️ El <select> necesita color de TEXTO explícito: las
+                // <option> del dropdown nativo las pinta el sistema operativo y,
+                // sin `text-*`, heredaban un color claro sobre el fondo blanco
+                // (categorías ilegibles). Con `text-zinc-900 dark:text-zinc-100`
+                // se leen en ambos temas. Los <option> también lo llevan: en
+                // Windows el color del option es independiente del select.
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100"
               >
-                <option value="">Sin categoría</option>
+                <option value="" className="text-zinc-900 bg-white dark:text-zinc-100 dark:bg-zinc-800">
+                  Sin categoría
+                </option>
                 {LAUNCH_CATEGORIES.map((c) => (
-                  <option key={c.slug} value={c.slug}>
+                  <option
+                    key={c.slug}
+                    value={c.slug}
+                    className="text-zinc-900 bg-white dark:text-zinc-100 dark:bg-zinc-800"
+                  >
                     {c.name}
                   </option>
                 ))}
@@ -310,7 +322,7 @@ export default function MySolicitudes() {
                 max={999}
                 value={form.quantity}
                 onChange={(e) => setField("quantity", e.target.value)}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400"
               />
             </div>
             <div>
@@ -320,10 +332,14 @@ export default function MySolicitudes() {
               <select
                 value={form.budgetCurrency}
                 onChange={(e) => setField("budgetCurrency", e.target.value)}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100"
               >
-                <option value="ARS">ARS</option>
-                <option value="USD">USD</option>
+                <option value="ARS" className="text-zinc-900 bg-white dark:text-zinc-100 dark:bg-zinc-800">
+                  ARS
+                </option>
+                <option value="USD" className="text-zinc-900 bg-white dark:text-zinc-100 dark:bg-zinc-800">
+                  USD
+                </option>
               </select>
             </div>
           </div>
@@ -339,7 +355,7 @@ export default function MySolicitudes() {
                 value={form.budgetMin}
                 onChange={(e) => setField("budgetMin", e.target.value)}
                 placeholder="0"
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400"
               />
             </div>
             <div>
@@ -352,7 +368,7 @@ export default function MySolicitudes() {
                 value={form.budgetMax}
                 onChange={(e) => setField("budgetMax", e.target.value)}
                 placeholder="0"
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400"
               />
             </div>
           </div>
@@ -366,7 +382,7 @@ export default function MySolicitudes() {
                 value={form.city}
                 onChange={(e) => setField("city", e.target.value)}
                 placeholder="Rosario"
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400"
               />
             </div>
             <div>
@@ -377,7 +393,7 @@ export default function MySolicitudes() {
                 value={form.province}
                 onChange={(e) => setField("province", e.target.value)}
                 placeholder="Santa Fe"
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400"
               />
             </div>
           </div>
@@ -392,7 +408,7 @@ export default function MySolicitudes() {
                 value={form.contactEmail}
                 onChange={(e) => setField("contactEmail", e.target.value)}
                 placeholder="comprador@mail.com"
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400"
               />
             </div>
             <div>
@@ -403,7 +419,7 @@ export default function MySolicitudes() {
                 value={form.contactPhone}
                 onChange={(e) => setField("contactPhone", e.target.value)}
                 placeholder="+54 9 11 1234-5678"
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400"
               />
             </div>
           </div>

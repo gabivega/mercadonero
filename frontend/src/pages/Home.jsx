@@ -2,6 +2,9 @@ import React, { useMemo } from "react";
 import ProductCarousel from "../components/ProductCarousel";
 import BannerCarousel from "../components/BannerCarousel";
 import HowToBuy from "../components/HowToBuy";
+// DEMANDA INVERSA: carrusel de pedidos abiertos ("lo que la gente busca").
+// Se auto-oculta si no hay pedidos o si SOLICITUDES_ENABLED está apagada.
+import SolicitudesCarousel from "../components/SolicitudesCarousel";
 // Lista MANUAL de destacados (ids de Mongo). Ver el archivo para instrucciones.
 // Si está vacía, el carousel se auto-oculta (no rompe el Home).
 import { featuredProductIds, FEATURED_LIMIT } from "../config/featuredProducts";
@@ -45,11 +48,17 @@ export default function Home() {
             {/* "Novedades": recientes del catálogo real (no un JSON estático).
           `random` hace que cada carga muestre una selección distinta. Sin
           "Explorar todo" porque `recently-added` NO es una categoría real. */}
-      <ProductCarousel
+            <ProductCarousel
         title="Novedades"
         sectionId="recently-added"
         random
       />
+
+      {/* ── PEDIDOS BUSCADOS (demanda inversa) ──
+          Va justo después de Novedades: el comprador ya vio el stock; acá ve
+          lo que la plataforma NO tiene todavía y que un vendedor podría ofrecer.
+          Se auto-oculta si no hay pedidos abiertos. */}
+      <SolicitudesCarousel />
 
       {/* ── CAROUSELS TEMÁTICOS ──
           Cada uno se auto-oculta si no tiene productos (ProductCarousel hace
