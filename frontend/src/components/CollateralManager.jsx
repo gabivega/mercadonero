@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { usePrivy } from "../Utils/authClient";
 import { useUserStore } from "../store/useUserStore";
 import {
@@ -816,13 +816,27 @@ export default function CollateralManager() {
       return;
     }
 
-    // ── GAS PATROCINADO: garantizar gas nativo antes de firmar ──
+        // ── GAS PATROCINADO: garantizar gas nativo antes de firmar ──
+    // Pasamos `amountUsd` para que el guard P0 del backend sepa cuánto se
+    // intenta retirar e informe si hay órdenes abiertas sin garantía respaldada.
     const gas = await ensureGas({
       chain: network.chainName,
       opType: "withdraw_collateral",
+      amountUsd: Number(withdrawAmount),
       getAccessToken,
     });
     if (!gas.ok) {
+      // Bloqueo de negocio (P0): no se puede retirar garantía con órdenes
+      // abiertas sin respaldo on-chain. Mensaje claro y NO se firma.
+      if (gas.blocked) {
+        Swal.fire({
+          icon: "error",
+          title: "No podés retirar esta garantía",
+          text: gas.message,
+          confirmButtonColor: "#F26722",
+        });
+        return;
+      }
       Toast.fire({ icon: "warning", title: gas.message });
       return;
     }
@@ -893,9 +907,32 @@ export default function CollateralManager() {
   // ⚠️ `network?.sendable`: mientras carga la config `network` es null y estas
   // líneas se evalúan ANTES del early return de render (como todo el cuerpo).
   const canSign = Boolean(network?.sendable);
-  const disabled = loading || !walletAddress || contractMissing || !canSign;
+    const disabled = loading || !walletAddress || contractMissing || !canSign;
   const withdrawDisabled =
     disabled || loadingBalances || balances.available === "0.00";
+
+  // ── COLATERAL COMPROMETIDO EN DB (respaldo de "En Órdenes Activas") ──
+  // El número grande sale de `lockedCollateral` on-chain. Pero si una orden no
+  // tiene lock on-chain (bypass / hold sin depositar / desincronización), el
+  // contrato reporta 0 y el panel mostraba "00,00" aunque hubiera órdenes
+  // abiertas que SÍ comprometen garantía según la DB (bug P1-bis). Calculamos
+  // acá el total comprometido en DB con el MISMO criterio que la tabla de
+  // abajo (totalUsd + shippingCostUsd por orden) y mostramos el MAYOR de los
+  // dos, para que el vendedor nunca vea 0 retenido con órdenes abiertas.
+  const committedInDb = useMemo(() => {
+    return holdingOrders.reduce((acc, order) => {
+      const productsUsd = Number(order.financials?.totalUsd) || 0;
+      const shippingUsd = Number(order.financials?.shippingCostUsd) || 0;
+      const lockedUsd = productsUsd + shippingUsd;
+      const collateralUsd = lockedUsd > 0 ? lockedUsd : Number(order.totalAmount) || 0;
+      return acc + collateralUsd;
+    }, 0);
+  }, [holdingOrders]);
+
+  const lockedOnChain = Number(balances.locked) || 0;
+  // Mostramos el mayor: lo realmente bloqueado on-chain o lo comprometido en DB.
+  const lockedDisplay = Math.max(lockedOnChain, committedInDb);
+  const hasUnbackedCommitment = committedInDb - lockedOnChain > 0.01;
 
   // ── Estados de carga / error de la config de colateral ──
   // Mientras el backend responde no sabemos en qué contrato operar, así que NO
@@ -1059,7 +1096,7 @@ export default function CollateralManager() {
                   <Loader2 className="h-5 w-5 animate-spin text-blue-500" />
                   <span className="text-sm font-medium">Sincronizando...</span>
                 </span>
-              ) : (
+                            ) : (
                 <>
                   {balances.available}{" "}
                   <span className="text-sm font-normal">
@@ -1082,7 +1119,7 @@ export default function CollateralManager() {
                 </span>
               ) : (
                 <>
-                  {balances.locked}{" "}
+                  {lockedDisplay.toFixed(2)}{" "}
                   <span className="text-sm font-normal">
                     {COLLATERAL_TOKEN_SYMBOL}
                   </span>
@@ -1102,7 +1139,7 @@ export default function CollateralManager() {
                   <span className="text-sm font-medium">Sincronizando...</span>
                 </span>
               ) : (
-                <>
+                                <>
                   {balances.total}{" "}
                   <span className="text-sm font-normal">
                     {COLLATERAL_TOKEN_SYMBOL}
@@ -1112,6 +1149,19 @@ export default function CollateralManager() {
             </div>
           </div>
         </div>
+
+        {/* Aviso P0/P1-bis: hay órdenes abiertas cuya garantía comprometida
+            (DB) NO está respaldada por un lock on-chain. En ese caso el retiro
+            queda bloqueado por el backend hasta completar/cancelar esas
+            órdenes. Se explica al vendedor para que no parezca un error. */}
+        {!loadingBalances && hasUnbackedCommitment && (
+          <div className="mt-3 p-3 rounded-lg text-xs font-medium bg-amber-50 text-amber-800 dark:bg-amber-950/30 dark:text-amber-400 border border-amber-200 dark:border-amber-900">
+            ⚠️ Tenés <b>{committedInDb.toFixed(2)} {COLLATERAL_TOKEN_SYMBOL}</b> comprometidos
+            por órdenes abiertas en tu cuenta de garantía, pero solo{" "}
+            <b>{lockedOnChain.toFixed(2)} {COLLATERAL_TOKEN_SYMBOL}</b> está bloqueado on-chain.
+            Mientras esas órdenes sigan abiertas, el retiro de la garantía queda restringido.
+          </div>
+        )}
       </div>
 
       {/* SECCIÓN: ÓRDENES CON GARANTÍA RETENIDA

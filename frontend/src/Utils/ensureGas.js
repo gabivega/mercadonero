@@ -22,17 +22,20 @@ import axios from "axios";
  * @param {object} opts
  * @param {string} opts.chain   - nombre Crossmint: "polygon-amoy" | "base-sepolia" | "bsc-testnet"
  * @param {string} [opts.opType] - "send" | "withdraw_collateral" | "deposit_collateral" | ...
+ * @param {number} [opts.amountUsd] - monto de la operación (opcional). Para
+ *   `withdraw_collateral` el backend lo usa en el guard P0 para informar cuánto
+ *   se intenta retirar cuando hay órdenes abiertas sin respaldo.
  * @param {() => Promise<string>} opts.getAccessToken - getter del JWT de la sesión
- * @returns {Promise<{ ok: boolean, delivered?: boolean, message: string, rateLimited?: boolean }>}
+ * @returns {Promise<{ ok: boolean, delivered?: boolean, message: string, rateLimited?: boolean, blocked?: boolean, code?: string }>}
  */
-export async function ensureGas({ chain, opType, getAccessToken } = {}) {
+export async function ensureGas({ chain, opType, amountUsd, getAccessToken } = {}) {
   if (!chain) return { ok: false, message: "Falta la red para preparar el gas." };
 
   try {
     const token = getAccessToken ? await getAccessToken() : null;
     const { data } = await axios.post(
       `${import.meta.env.VITE_SERVER_URL}/api/gas/ensure`,
-      { chain, opType },
+      { chain, opType, amountUsd },
       token ? { headers: { Authorization: `Bearer ${token}` } } : {},
     );
 
@@ -48,6 +51,19 @@ export async function ensureGas({ chain, opType, getAccessToken } = {}) {
     const status = err?.response?.status;
     const apiMsg = err?.response?.data?.message;
     const rateLimited = status === 429 || Boolean(err?.response?.data?.rateLimited);
+    // 409 = el guard P0 bloqueó la operación (retiro con órdenes abiertas sin
+    // garantía respaldada, o no se pudo verificar). NO es un fallo de gas: es
+    // un bloqueo de negocio; lo devolvemos con su mensaje y código propios.
+    const blocked = status === 409 || Boolean(err?.response?.data?.code);
+
+    if (blocked) {
+      return {
+      ok: false,
+        blocked: true,
+        code: err?.response?.data?.code || "COLLATERAL_WITHDRAW_BLOCKED",
+        message: apiMsg || "No podés realizar esta operación en este momento.",
+    };
+  }
 
     // Si es un 429 (límite de drips diario), devolvemos un mensaje claro.
     return {
@@ -59,5 +75,6 @@ export async function ensureGas({ chain, opType, getAccessToken } = {}) {
           ? "Superaste el límite diario de operaciones con gas patrocinado. Intentá más tarde."
           : "No pudimos preparar el gas para la operación. Intentá nuevamente."),
     };
-  }
 }
+}
+

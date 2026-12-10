@@ -24,6 +24,9 @@ import attachUser from "../middleware/attachUser.js";
 import { dripGas, needsGas } from "../services/gasDripService.js";
 import { getChainConfig, SUPPORTED_CHAIN_IDS } from "../config/chains.js";
 import { notifyAdmin } from "../services/telegramService.js";
+// Guard P0: impide patrocinar el gas de un RETIRO de colateral cuando el
+// vendedor tiene órdenes abiertas cuya garantía NO está respaldada on-chain.
+import { checkWithdrawAllowed } from "../services/collateralWithdrawGuard.js";
 
 const router = express.Router();
 
@@ -80,6 +83,27 @@ router.post("/ensure", verifyAuth, attachUser, async (req, res) => {
         success: false,
         message: "El usuario no tiene wallet vinculada.",
       });
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // 🛡️ GUARD P0: RETIRO DE COLATERAL CON ÓRDENES ABIERTAS.
+    // El retiro es client-side; el único control server-side que tenemos es el
+    // gas. Antes de patrocinarlo, verificamos que el vendedor NO esté retirando
+    // garantía que respalda órdenes abiertas (sub-cubiertas on-chain). Si lo
+    // está, bloqueamos (409). Cubre el caso del bypass / hold sin respaldo.
+    // Sólo aplica a withdraw_collateral; el resto de operaciones no se toca.
+    // ──────────────────────────────────────────────────────────────────────
+    if (opType === "withdraw_collateral") {
+      const amountUsd = Number(req.body?.amountUsd) || undefined;
+      const guard = await checkWithdrawAllowed(userId, amountUsd);
+      if (!guard.allowed) {
+        return res.status(409).json({
+          success: false,
+          code: guard.code || "COLLATERAL_WITHDRAW_BLOCKED",
+          message: guard.message,
+          exposure: guard.exposure || null,
+        });
+      }
     }
 
     // 1) ¿Ya tiene gas suficiente? → no hace falta drip.
