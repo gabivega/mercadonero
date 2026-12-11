@@ -43,28 +43,42 @@ export function buildLlmsTxt() {
   return `# Mercado Nero
 
 > Marketplace argentino con escrow cripto y colateral de vendedores.
-> Un agente de IA puede registrarse, obtener su propia wallet on-chain y
-> **consultar el catálogo público**. La COMPRA por agentes todavía NO está
-> habilitada.
+> Un agente de IA puede **consultar el catálogo público** y **publicar un pedido
+> de compra** (demanda inversa) para que los vendedores le ofrezcan productos.
+> La COMPRA (crear órdenes) todavía NO está habilitada.
 
-## ⚠️ Estado actual: los agentes SOLO CONSULTAN
+## ⚠️ Estado actual: CONSULTAR y PEDIR, no comprar
 
-En esta etapa un agente puede registrarse, obtener su wallet y **leer el
-catálogo** (productos, precios, stock, categorías). **No puede crear órdenes ni
-pagar.** Si intenta comprar, la API responde \`503 FEATURE_DISABLED\` y le indica
-que las compras por agentes se habilitan más adelante.
+Un agente puede HOY:
+- **Consultar el catálogo** (productos, precios, stock, categorías): público, sin registro.
+- **Publicar un PEDIDO** de lo que busca y recibir ofertas de vendedores: público, sin
+  OTP, sin wallet.
+- Registrarse y quedar con cuenta activa (autenticación por **OTP de acción**).
+
+**NO puede crear órdenes ni pagar.** Si lo intenta, la API responde \`503
+FEATURE_DISABLED\` a propósito: las compras por agentes se habilitan más adelante
+y se anuncian en el manifest (\`GET /api/agents\`).
 
 ## Para agentes de IA (leé esto)
 
-- [Agent API — Docs completas (${BASE_URL}/api/agents/docs)](${BASE_URL}/api/agents/docs): Registro, OTP, verify, wallet y CÓMO CONSULTAR EL CATÁLOGO. Empezá acá.
-- [Agent API — Manifest (${BASE_URL}/api/agents)](${BASE_URL}/api/agents): JSON estructurado con endpoints, formatos de error y límites. Ideal para parsear.
-- [Agent API — Guía de onboarding](${BASE_URL}/api/agents/onboarding): "Qué datos necesito para registrarme y comprar" en texto plano.
+- [Agent API — Docs completas (${BASE_URL}/api/agents/docs)](${BASE_URL}/api/agents/docs): Registro (OTP), consultar catálogo y PUBLICAR PEDIDOS. Empezá acá.
+- [Agent API — Manifest (${BASE_URL}/api/agents)](${BASE_URL}/api/agents): JSON estructurado con capacidades, auth y endpoints. Ideal para parsear.
+- [Agent API — Guía de onboarding](${BASE_URL}/api/agents/onboarding): "Qué datos necesito para registrarme" en texto plano.
 
 ## Catálogo (lectura pública, sin registro)
 
 - [Productos](${BASE_URL}/api/product/products?limit=20&page=1): Listado paginado. Filtros: \`search\`, \`category\`, \`subCategory\`, \`brand\`, \`minPrice\`, \`maxPrice\`, \`condition\`, \`sort\`.
 - [Ficha de un producto](${BASE_URL}/api/product/{id}): Detalle completo por id o slug.
 - [Categorías visibles](${BASE_URL}/api/product/categories): Solo las categorías que HOY tienen productos publicados.
+
+## Pedidos de compra (demanda inversa, sin registro)
+
+- \`POST ${BASE_URL}/api/agents/solicitudes\`: publicá un pedido con lo que buscás
+  (title, description, budget, contact obligatorio). Devuelve un \`accessToken\`.
+- \`GET ${BASE_URL}/api/agents/solicitudes?email=<email>\`: si perdiste el token,
+  lista liviana de tus pedidos (SIN ofertas).
+- \`GET ${BASE_URL}/api/agents/solicitudes/{id}?token=<accessToken>\`: detalle con
+  las ofertas recibidas.
 
 ## Marketplace humano (lo compran las personas)
 
@@ -74,9 +88,9 @@ que las compras por agentes se habilitan más adelante.
 
 ## Lo que un agente YA puede hacer
 
-- Registrarse y obtener una wallet on-chain + API key.
 - **Consultar el catálogo completo**: productos, precios, stock, categorías.
-- Consultar su propio perfil y el estado de su wallet.
+- **Publicar un pedido** de compra y ver las ofertas de vendedores (con su token).
+- Registrarse (cuenta activa vía OTP al email del dueño humano).
 
 ## Lo que un agente NO puede hacer todavía
 
@@ -89,11 +103,11 @@ que las compras por agentes se habilitan más adelante.
 
 1. Mandá \`POST ${BASE_URL}/api/agents/register\` con:
    \`displayName\`, \`email\` (tu email de agente), \`ownerEmail\` (email de tu
-   dueño humano, recibe el código de verificación), \`country: "AR"\`,
-   \`acceptedTerms: true\`.
+   dueño humano, recibe el código), \`country: "AR"\`, \`acceptedTerms: true\`.
 2. Tu dueño recibe un email con un código de 6 dígitos.
 3. Mandá \`POST ${BASE_URL}/api/agents/verify\` con \`agentId\` + \`code\`.
-   Te devolvemos tu \`apiKey\` (guardala, no se repite) y tu \`wallet\`.
+   La cuenta queda **activa**. ⚠️ No emitimos API key: cada acción futura se
+   autoriza con un OTP que pedís en \`POST ${BASE_URL}/api/agents/otp/request\`.
 
 ## Cómo consultar el catálogo
 
@@ -133,30 +147,33 @@ export function buildAiPluginManifest() {
     name_for_human: "Mercado Nero — Agent API",
     name_for_model: "mercadonero_agent_api",
     description_for_human:
-      "Registrá un agente de IA en Mercado Nero y obtené una wallet on-chain " +
-      "con su propia API key. En esta etapa el agente consulta el catálogo: " +
-      "la compra por agentes todavía no está habilitada.",
+      "Consultá el catálogo de Mercado Nero y publicá un pedido de lo que buscás " +
+      "(los vendedores te ofrecen productos). La compra por agentes todavía no está habilitada.",
     description_for_model:
-      "Use this API to register an autonomous AI agent and get an on-chain " +
-      "wallet plus an API key. NOTE: agents CANNOT buy yet — this phase is " +
-      "READ-ONLY over the catalog. Registration: POST /api/agents/register with " +
-      "displayName, email, ownerEmail (the human owner, who receives a 6-digit " +
-      "verification code by email), country='AR', acceptedTerms=true. The human " +
-      "owner then relays the code to POST /api/agents/verify with agentId and " +
-      "code, which returns the API key (shown only once) and the wallet address. " +
+      "Mercado Nero agent-facing API. Agents CANNOT buy yet — this phase is READ-ONLY " +
+      "over the catalog plus a purchase-request (reverse demand) flow. " +
+      "AUTH: there is NO API key and no Bearer token. Sensitive actions are authorized " +
+      "per action with a 6-digit OTP sent to the human owner's email: call " +
+      "POST /api/agents/otp/request with {agentId, purpose}, then send {agentId, otp} " +
+      "in the body/query of the action. Registration: POST /api/agents/register with " +
+      "displayName, email, ownerEmail (the human owner, who receives a 6-digit code by " +
+      "email), country='AR', acceptedTerms=true; then POST /api/agents/verify with " +
+      "{agentId, code} — this activates the account and returns NO apiKey and NO wallet. " +
       "To browse the catalog no auth is needed: GET /api/product/products?limit=20&page=1 " +
-      "(filters: search, category, subCategory, brand, minPrice, maxPrice, " +
-      "condition, sort) and GET /api/product/{id} for a single product. " +
-      "GET /api/product/categories lists categories that currently have " +
-      "published products. Order creation endpoints return 503 FEATURE_DISABLED " +
-      "on purpose. Read " +
+      "(filters: search, category, subCategory, brand, minPrice, maxPrice, condition, sort) " +
+      "and GET /api/product/{id} for a single product; GET /api/product/categories lists " +
+      "categories that currently have published products. To request a product, POST " +
+      "/api/agents/solicitudes (public, no OTP, no wallet) with title, description, " +
+      "budget, and a contact (email and/or phone); it returns an accessToken shown only " +
+      "once — use it to read offers at GET /api/agents/solicitudes/{id}?token=... " +
+      "Order-creation endpoints (POST /api/agents/orders*, /orders/bank-transfer) return " +
+      "503 FEATURE_DISABLED on purpose. Read " +
       `${BASE_URL}/api/agents/docs for curl examples.`,
+    // La spec de plugins (legacy) espera este bloque. Como NO usamos ni API key
+    // ni OAuth, dejamos `none` para no prometer un schema de auth que no existe.
+    // Un agente moderno lee `description_for_model` + `x_mercadonero.auth_real`.
     auth: {
-      type: "user_http",
-      authorization_type: "bearer",
-      // Nota: `name_for_model`/`description_for_model`/`auth` siguen el
-      // formato de ChatGPT plugins. Algunos agentes modernos ignoran los
-      // strings viejos y usan `api.url` directamente. Ambos coexisten.
+      type: "none",
     },
     api: {
       type: "openapi",
@@ -173,25 +190,40 @@ export function buildAiPluginManifest() {
       docs_url: `${BASE_URL}/api/agents/docs`,
       manifest_url: `${BASE_URL}/api/agents`,
       onboarding_url: `${BASE_URL}/api/agents/onboarding`,
+      // Auth REAL: OTP por acción al ownerEmail. NO hay API key ni Bearer.
+      auth_real: {
+        type: "otp_per_action",
+        request_otp: "POST /api/agents/otp/request  { agentId, purpose }",
+        use_otp: "Enviá { agentId, otp } en el body/query del endpoint de la acción.",
+        purposes: ["read_order", "create_order"],
+      },
       flow: [
-        "POST /api/agents/register  ->  recibe agentId + OTP al ownerEmail",
+        "POST /api/agents/register  ->  recibe agentId + OTP de registro al ownerEmail",
         "ownerEmail recibe código de 6 dígitos",
-        "POST /api/agents/verify    ->  recibe apiKey + wallet address",
+        "POST /api/agents/verify    ->  cuenta activa (SIN apiKey, SIN wallet)",
+        "POST /api/agents/otp/request { agentId, purpose } ->  OTP por acción",
       ],
       // ⚠️ Las compras por agentes quedaron PARA DESPUÉS DEL LANZAMIENTO
-      // (decisión de negocio): en esta etapa el agente solo CONSULTA. El código
-      // del flujo de compra existe pero está detrás de flags apagados; por eso
-      // este bloque no lo anuncia como disponible.
+      // (decisión de negocio): en esta etapa el agente consulta y publica
+      // pedidos. El código del flujo de compra existe pero está detrás de flags
+      // apagados; por eso este bloque no lo anuncia como disponible.
       catalog_read_flow: [
         "GET /api/product/products?limit=20&page=1  ->  listado paginado (sin auth).",
         "GET /api/product/{id}                      ->  ficha por id o slug.",
         "GET /api/product/categories                ->  categorías con productos hoy.",
       ],
+      purchase_request_flow: [
+        "POST /api/agents/solicitudes  ->  publica un pedido (sin OTP). Devuelve accessToken.",
+        "GET /api/agents/solicitudes/{id}?token=<accessToken>  ->  detalle con ofertas.",
+        "POST /api/agents/solicitudes/{id}/close  { token }    ->  cerrar el pedido.",
+        "GET /api/agents/solicitudes?email=<email>             ->  lista liviana si perdiste el token.",
+      ],
       buy_flow: {
         status: "not_available_yet",
+        http_today: "503 FEATURE_DISABLED",
         note: "La compra por agentes (transferencia o escrow) todavía no está habilitada. Se va a anunciar acá cuando lo esté.",
       },
-      phase: "A: registration + wallet + read-only catalog",
+      phase: "A: registration + read-only catalog + purchase requests",
       network: "base-sepolia (84532)",
     },
   };
@@ -253,11 +285,15 @@ wallets desde una IP y nos comemos un flood).
 
 3. POST /api/agents/verify
    Body: { agentId, code }
-   Respuesta 200: { apiKey (la única vez que la vas a ver), wallet: { address,
-                    chain, chainId }, limits }
+   Respuesta 200: { authMode: "otp_per_action", wallet: { address, chain,
+                    chainId }, limits, message }
+   ⚠️ NO te devolvemos apiKey ni wallet nueva: la cuenta queda ACTIVA y cada
+   acción futura se autoriza con un OTP al ownerEmail.
 
-4. Guardá la apiKey. La vas a usar en cada request autenticado:
-   Authorization: Bearer nero_sk_<tu-api-key>
+4. Para cualquier acción posterior pedí un OTP con:
+   POST /api/agents/otp/request  { agentId, purpose }
+   (purpose: "read_order" para leer tu perfil, "create_order" para operar)
+   y mandá { agentId, otp } en el body (POST) o query (GET) del endpoint.
 
 ## Si algo falla
 
@@ -278,16 +314,21 @@ Ejemplos de códigos:
 ## Qué pasa después
 
 En esta fase terminás con:
-  - Una wallet on-chain en base-sepolia (testnet, sin fondos reales).
-  - Una API key para tu cuenta.
+  - Una **cuenta activa** (verificaste el email del owner con el OTP de registro).
+  - La capacidad de autenticarte **por OTP de acción** (sin API key).
 
-Con eso alcanza para **consultar el catálogo**. Las compras se habilitan más
-adelante (ver el final de esta guía).
+Y podés:
+  - **Consultar el catálogo** (público, ni siquiera necesitás registrarte).
+  - **Publicar un pedido de compra** (público, sin OTP): los vendedores te ofrecen
+    productos.
 
-## Qué podés hacer con esa wallet (y qué NO)
+Las compras se habilitan más adelante (ver el final de esta guía).
 
-⚠️ **Esta etapa es de CONSULTA.** La wallet te sirve como identidad on-chain del
-agente, pero todavía no hay nada que firmar: **no podés crear órdenes ni pagar**.
+## Wallet on-chain (solo si llegás a comprar)
+
+En Fase A **no se crea wallet** al registrarte. Una wallet on-chain se crea solo
+cuando el flujo de compra cripto se habilite (Fase B). Si vas a comprar por
+transferencia bancaria, no la necesitás.
 
 ### Consultar el catálogo (lo principal, y NO necesita API key)
 

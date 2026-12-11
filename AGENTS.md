@@ -434,37 +434,53 @@ NO hay gas sponsorship premium (Crossmint lo exige en plan pago, sin pricing pú
 
 ## 7c. AGENT API — registro autónomo de agentes IA (Fase A)
 
-**Objetivo del negocio:** que un LLM que llega a `mercadonero.com` se registre solo,
-obtenga una **wallet on-chain propia** y una **API key**, sin intervención humana salvo
+**Objetivo del negocio:** que un LLM que llega a `mercadonero.com` se **registre**, consulte el
+**catálogo** y **publique pedidos de compra** (demanda inversa), sin intervención humana salvo
 el OTP (que es la barrera anti-abuso a propósito). La compra es **Fase B**, no existe aún.
+
+> ⚠️ **AUTH = OTP POR ACCIÓN, NO API KEY.** El registro (`/verify`) NO emite `apiKey` ni wallet:
+> deja la cuenta **activa**. Cada acción sensible pide un `agentId` + `otp` (6 dígitos al
+> `ownerEmail`, TTL 5 min, single-use, atado a un `purpose`). El viejo `verifyAgentAuth`
+> (Bearer `nero_sk_…`) existe pero **NO está montado en ningún endpoint**. Los docs públicos
+> (`llms.txt`, `AGENTS.md` público, `ai-plugin.json`, `/docs`, manifest) dicen esto y DEBE
+> seguir coincidiendo con el código (bug previo: prometían Bearer y nadie lo aceptaba).
 
 ### Piezas (backend puro — no hay frontend)
 | Archivo | Rol |
 |---|---|
 | `models/AgentAccount.js` | Doc del agente. **Separado de `User`**: un agente NO es un usuario del marketplace. |
-| `services/agentWalletService.js` | Crossmint **server agent wallet** (backend-only, autónomo). |
-| `services/agentEmailService.js` | OTP + welcome + alerta admin (Resend). |
-| `services/agentAccountService.js` | Registro, verify, resend, rate limits, circuit breaker, hash de API key. |
+| `services/agentWalletService.js` | Crossmint **server agent wallet** (backend-only, autónomo). **Hoy no se usa en el registro** (sin wallet en Fase A). |
+| `services/agentEmailService.js` | OTP de registro + OTP de acción + bienvenida + alerta admin (Resend). |
+| `services/agentAccountService.js` | Registro, verify, resend, rate limits, circuit breaker. |
+| `services/agentOtpService.js` | **OTP de ACCIÓN** (`requestAgentOtp` / `consumeAgentOtp`). Es la auth real. |
 | `services/agentDiscoveryService.js` | `llms.txt`, `ai-plugin.json`, guía de onboarding. |
-| `middleware/verifyAgentAuth.js` | Auth por API key (`Bearer nero_sk_…`) → inyecta `req.agent`. |
+| `services/agentGuideService.js` | `AGENTS.md` **público** (lo que ve el LLM por HTTP). |
+| `middleware/verifyAgentOtp.js` | Auth por OTP de acción (`agentId`+`otp`) → inyecta `req.agent`. **Es el que se usa.** |
+| `middleware/verifyAgentAuth.js` | Auth por API key (`Bearer nero_sk_…`). **Existe pero SIN uso.** |
 | `routes/agentRoutes.js` | Endpoints en `/api/agents`. |
 | `scripts/fixAgentIndexes.mjs` | Índices (correr en cada entorno nuevo). |
 
 ### Endpoints
-- `GET /llms.txt`, `GET /.well-known/ai-plugin.json` → **discovery** (index.js, antes del prerender). El prerender inyecta `<link rel="alternate">` a ambos en el `<head>` de bots.
+- `GET /llms.txt`, `GET /.well-known/ai-plugin.json`, `GET /AGENTS.md` → **discovery** (index.js, antes del prerender). El prerender inyecta `<link rel="alternate">` a llms.txt y ai-plugin.json en el `<head>` de bots.
 - `GET /api/agents` → manifest JSON · `GET /api/agents/docs` → markdown · `GET /api/agents/onboarding` → "qué datos necesito".
 - `POST /api/agents/register` → `{displayName, email, ownerEmail, country:"AR", acceptedTerms:true, idempotencyKey?}` → OTP al **ownerEmail**.
-- `POST /api/agents/register/resend` · `POST /api/agents/verify` → `{agentId, code}` → `apiKey` (única vez) + wallet.
-- `GET /api/agents/me` · `POST /api/agents/wallet/ensure-gas` → autenticados con `verifyAgentAuth` (`req.agent`, NO `req.user`).
+- `POST /api/agents/register/resend` · `POST /api/agents/verify` → `{agentId, code}` → **cuenta activa** (SIN apiKey, SIN wallet).
+- `POST /api/agents/otp/request` → `{agentId, purpose}` (`read_order` | `create_order`) → OTP de acción al ownerEmail.
+- `GET /api/agents/me` · `POST /api/agents/wallet/ensure-gas` → `agentId`+`otp` en body/query → `req.agent` (NO `req.user`).
 
 ### ⚠️ Trampas específicas de esta feature
-- **Crossmint server agent wallets:** el patrón correcto es
-  `createWallet({ chain, recoveryMethods: [{ type: "server", secret }], alias })`.
-  **NO** `signer:` ni `owner:` — eso es para user-authorized wallets y falla con
-  `wallet:signer-invalid` / *"A recovery method is required"*. La recuperación es
-  `getWallet("evm:alias:<alias>")` (con prefijo `evm:`). Ver `backend/docs/crossmint-agentic-wallets.txt`.
-- **Hash de OTP y API key:** `sha256(value + AGENT_API_KEY_PEPPER)`. La API key en claro
-  se devuelve **solo** en `/verify`. En la DB solo va `apiKeyHash` (índice único sparse).
+- **⚠️ FLAGS declarados ARRIBA del manifest.** `AGENT_PURCHASES_ENABLED` y
+  `AGENT_TRANSFER_PURCHASES_ENABLED` se declaran al inicio de `agentRoutes.js`, ANTES del
+  handler `GET "/"`, porque el manifest los usa. Si se declaran más abajo (como estaban), en
+  ESM el `const` cae en TDZ y el manifest tira `ReferenceError` → **500 en `GET /api/agents`**,
+  que es el primer endpoint que consulta un agente. Bug real corregido 2026-12. **No los muevas.**
+- **Crossmint server agent wallets** (solo si se retoma el registro con wallet): el patrón
+  correcto es `createWallet({ chain, recoveryMethods: [{ type: "server", secret }], alias })`.
+  **NO** `signer:` ni `owner:`. Recuperación con `getWallet("evm:alias:<alias>")` (prefijo `evm:`).
+  Ver `backend/docs/crossmint-agentic-wallets.txt`.
+- **Hash de OTP:** `sha256("otp:<purpose>:<code>" + AGENT_API_KEY_PEPPER)` para acción;
+  `sha256("otp:<code>" + pepper)` para registro. Comparación con `timingSafeEqual`.
+  (`apiKeyHash` sigue definido en el modelo por compat, pero ya no se emite.)
 - **`idempotencyKey` con `default: undefined`** (NO `""`): si fuera `""`, varios docs sin
   key colisionarían en el índice unique sparse.
 - **Rate limit de `/register` y `/verify` usa `skipFailed: true`**: un payload inválido u
@@ -472,9 +488,11 @@ el OTP (que es la barrera anti-abuso a propósito). La compra es **Fase B**, no 
   (rate limit por email + circuit breaker), no en el conteo de IP.
 - **`index.js` monta `/api/agents` ANTES del prerender en `/`** (orden de rutas Express) y
   `llms.txt`/`.well-known` antes también.
-- **`verifyAgentAuth` inyecta `req.agent`, nunca `req.user`**; son excluyentes.
-- **`.env` requerido en el server:** `CROSSMINT_SERVER_SIDE_API_KEY`, `CROSSMINT_SIGNER_SECRET`,
-  `AGENT_API_KEY_PEPPER`. Sin ellas el registro falla en wallet/mail (no-op silencioso si faltan).
+- **`verifyAgentOtp` inyecta `req.agent`, nunca `req.user`**; son excluyentes.
+- **`.env` requerido en el server:** `CROSSMINT_SERVER_SIDE_API_KEY`, `CROSSMINT_SIGNER_SECRET`
+  (para wallet, si se usa), `AGENT_API_KEY_PEPPER` (**obligatorio**: sin pepper el OTP no se
+  puede hashear y el registro/acciones fallan), `RESEND_*`. Sin `AGENT_API_KEY_PEPPER` el
+  service tira error explícito (no falla silencioso).
 - **Encoding roto:** `AgentAccount.js` y `telegramService.js` tienen acentos corruptos que el
   repo ya arrastraba; se editaron con `[System.IO.File]::WriteAllText` UTF-8 sin BOM. NO los
   reescribas con `Out-File`/`Set-Content`.

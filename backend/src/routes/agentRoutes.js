@@ -3,18 +3,22 @@
 // ════════════════════════════════════════════════════════════════════════════
 // RUTAS: AGENT API (Fase A — registro y wallet)
 // ────────────────────────────────────────────────────────────────────────────
-// Público. NO pasa por verifyAuth (Supabase). El agente se autentica con su
-// propia API key (verifyAgentAuth). Los endpoints que no requieren auth
-// (manifest, docs, register, verify, resend) usan rateLimit por IP.
+// Público. NO pasa por verifyAuth (Supabase). El agente se autentica por OTP
+// de acción (verifyAgentOtp: agentId + otp). ⚠️ NO hay API key de larga vida
+// (el viejo verifyAgentAuth quedó sin uso). Los endpoints que no requieren auth
+// (manifest, docs, register, verify, resend, otp/request, solicitudes públicas)
+// usan rateLimit por IP.
 //
 // ENDPOINTS:
 //   GET  /api/agents                → manifest (autodescubrimiento)
 //   GET  /api/agents/docs           → documentación markdown
-//   POST /api/agents/register       → crear cuenta pendiente + OTP
-//   POST /api/agents/register/resend→ reenviar OTP
-//   POST /api/agents/verify         → verificar OTP → apiKey + wallet
-//   GET  /api/agents/me             → datos del agente autenticado
-//   POST /api/agents/wallet/ensure-gas → probe de gas (sin drip real aún)
+//   GET  /api/agents/onboarding     → guía de onboarding
+//   POST /api/agents/register       → crear cuenta pendiente + OTP de registro
+//   POST /api/agents/register/resend→ reenviar OTP de registro
+//   POST /api/agents/verify         → verificar OTP de registro → cuenta activa
+//   POST /api/agents/otp/request    → pedir OTP de acción (read_order/create_order)
+//   GET  /api/agents/me             → datos del agente (agentId+otp)
+//   POST /api/agents/wallet/ensure-gas → probe de gas (agentId+otp)
 //
 // FASE B (compras) — APAGADAS por AGENT_PURCHASES_ENABLED (default false):
 //   POST /api/agents/orders          → crear orden (503 si flag off)
@@ -73,6 +77,18 @@ import {
 } from "../controllers/solicitudController.js";
 
 const router = express.Router();
+
+// ── FEATURE FLAGS DE FASE B (compras) ──────────────────────────────────────
+// ⚠️ SE DECLARAN ACÁ ARRIBA, antes del handler GET "/" (manifest), porque el
+// manifest las usa para decidir qué endpoints publicar. En ESM los `const`
+// tienen Temporal Dead Zone: si se usan ANTES de su declaración (y antes
+// estaban más abajo, en la sección de compras), el handler tira
+// `ReferenceError` en RUNTIME y `GET /api/agents` devuelve 500. Ese es el
+// PRIMER endpoint que consulta todo agente: un 500 ahí = "el sitio está roto".
+// Bug real corregido 2026-12.
+const AGENT_PURCHASES_ENABLED = process.env.AGENT_PURCHASES_ENABLED === "true";
+const AGENT_TRANSFER_PURCHASES_ENABLED =
+  process.env.AGENT_TRANSFER_PURCHASES_ENABLED === "true";
 
 // ── RATE LIMITS ────────────────────────────────────────────────────────────
 // Los límites duros están en el service (email/circuit breaker). Acá ponemos
@@ -195,22 +211,35 @@ router.get("/", rlManifest, (req, res) => {
         version: "0.2.0-alpha",
     // La etapa es explícita para que un LLM no interprete el 503 de compras
     // como un error transitorio y se ponga a reintentar.
-    phase: "A: registration + wallet + READ-ONLY catalog (buying not enabled)",
+        phase: "A: registration + READ-ONLY catalog + purchase requests (buying not enabled)",
     spec: `${BASE_URL}/api/agents`,
     docs_url: `${BASE_URL}/api/agents/docs`,
+    // ── AUTENTICACIÓN REAL ──
+    // ⚠️ NO hay API key de larga vida. Cada acción sensible (ej. leer el
+    // perfil) se autoriza con un OTP de 6 dígitos enviado al `ownerEmail`.
+    // Esto DEBE coincidir exactamente con lo que hacen los endpoints: antes
+    // el manifest prometía `Authorization: Bearer nero_sk_...` y ningún
+    // endpoint lo aceptaba → el agente fallaba y concluía que el sitio estaba
+    // roto. Corregido 2026-12.
     auth: {
-      type: "Bearer",
-      scheme: "nero_sk_<64-hex>",
-      header: "Authorization: Bearer nero_sk_...",
-      mode: "API key (NO Supabase JWT)",
+      type: "otp_per_action",
+      mode: "OTP de 6 dígitos al ownerEmail, por acción (NO API key, NO Supabase JWT)",
+      request_otp: `POST ${BASE_URL}/api/agents/otp/request  { agentId, purpose }`,
+      use_otp: "Enviá { agentId, otp } en el body (POST) o en el query (GET) del endpoint de la acción.",
+      purposes: [...new Set(Object.values(OTP_PURPOSE))],
+      otp_ttl_minutes: 5,
+      otp_max_attempts: 5,
+      note: "No guardes credenciales: cada acción pide su código. El OTP vive 5 min y es single-use.",
     },
     registration: {
       endpoint: `${BASE_URL}/api/agents/register`,
       method: "POST",
-      flow: ["register", "receive_email_code_at_ownerEmail", "verify", "receive_api_key"],
+      flow: ["register", "receive_email_code_at_ownerEmail", "verify", "account_active"],
       otp_ttl_minutes: 15,
       otp_max_attempts: 5,
       country_restrictions: ["AR"],
+      // /verify NO emite API key (auth por OTP de acción) ni wallet.
+      issues: "cuenta activa (sin API key, sin wallet)",
     },
         capabilities: [
       "register",
@@ -227,13 +256,28 @@ router.get("/", rlManifest, (req, res) => {
       "get_purchase_requests",
       ...(AGENT_TRANSFER_PURCHASES_ENABLED ? ["create_bank_transfer_order", "get_order"] : []),
     ],
+        // ── LO QUE TODAVÍA NO ESTÁ ──
+    // Honesto y accionable: dice qué NO se puede, CÓMO falla hoy (503), y qué
+    // va a llegar. No prometemos fechas; sí decimos que los endpoints EXISTEN
+    // y responden 503 FEATURE_DISABLED, para que el LLM no lo lea como "no hay
+    // nada" ni como "error transitorio, reintentemos".
     not_yet: {
-      // El código del flujo de compra existe, pero queda APAGADO por decisión
-      // de negocio: se retoma POSTERIOR AL LANZAMIENTO (ver PENDIENTES_FINAL.TXT).
-      purchase: "crear órdenes de compra (transferencia o cripto): no disponible todavía",
-      purchase_crypto: "pago con cripto/escrow: no disponible todavía",
-      swap: "no disponible",
-      withdrawal: "no disponible",
+      creates_orders: {
+        status: "disabled",
+        http_today: "503 FEATURE_DISABLED",
+        endpoints: [
+          "POST /api/agents/orders/bank-transfer",
+          "POST /api/agents/orders",
+          "POST /api/agents/orders/pay",
+        ],
+        coming: "Compra asistida: vos creás la orden, tu owner humano la paga (transferencia). Protegida por el colateral del vendedor.",
+      },
+      crypto_payment: {
+        status: "disabled",
+        coming: "Pago con USDC/escrow firmado por el agente (autónomo). Es el paso siguiente, en testnet.",
+      },
+      swap: { status: "disabled", coming: "Sin planes." },
+      withdrawal: { status: "disabled", coming: "Sin planes." },
     },
     // ── CATÁLOGO: lo que un agente PUEDE hacer hoy ──
     // Lecturas públicas: NO necesitan API key ni OTP. Es el núcleo de esta
@@ -356,20 +400,27 @@ router.get("/", rlManifest, (req, res) => {
       signer: "server (autónomo, sin approval humano por tx)",
       note: "Solo testnet. NO hay custodia de fondos reales en esta fase.",
     },
-    endpoints: [
+        endpoints: [
       { method: "GET",  path: "/api/agents",              auth: "none", description: "Este manifest." },
       { method: "GET",  path: "/api/agents/docs",         auth: "none", description: "Docs en markdown." },
       { method: "GET",  path: "/api/agents/onboarding",   auth: "none", description: "Guía: qué datos necesito para registrarme." },
-      { method: "POST", path: "/api/agents/register",     auth: "none", description: "Crear cuenta pendiente. Envía OTP al ownerEmail." },
-      { method: "POST", path: "/api/agents/register/resend", auth: "none", description: "Reenviar OTP." },
-      { method: "POST", path: "/api/agents/verify",       auth: "none", description: "Verificar OTP → recibir apiKey + wallet." },
-      { method: "GET",  path: "/api/agents/me",           auth: "bearer", description: "Datos del agente autenticado." },
-      { method: "POST", path: "/api/agents/wallet/ensure-gas", auth: "bearer", description: "Chequear balance de gas (sin drip real aún)." },
-      // Camino de compra recomendado (transferencia). Solo visible si está ON.
+      { method: "POST", path: "/api/agents/register",     auth: "none", description: "Crear cuenta pendiente. Envía OTP de registro al ownerEmail." },
+      { method: "POST", path: "/api/agents/register/resend", auth: "none", description: "Reenviar OTP de registro." },
+      { method: "POST", path: "/api/agents/verify",       auth: "none", description: "Verificar OTP de registro → cuenta activa (SIN apiKey, SIN wallet)." },
+      { method: "POST", path: "/api/agents/otp/request",  auth: "none", description: "Pedir OTP de acción (purpose: read_order / create_order)." },
+      { method: "GET",  path: "/api/agents/me",           auth: "otp", description: "Datos del agente. Requiere agentId+otp (purpose read_order)." },
+      { method: "POST", path: "/api/agents/wallet/ensure-gas", auth: "otp", description: "Chequear estado de gas (sin drip real aún). Requiere agentId+otp." },
+      // Pedidos de compra (demanda inversa): públicos, con accessToken.
+      { method: "POST", path: "/api/agents/solicitudes",  auth: "none", description: "Publicar un PEDIDO de compra. Devuelve accessToken." },
+      { method: "GET",  path: "/api/agents/solicitudes",  auth: "token|email", description: "Ver mis pedidos (por accessToken, o por email de contacto = lista liviana, sin ofertas)." },
+      { method: "GET",  path: "/api/agents/solicitudes/:id", auth: "token", description: "Detalle de un pedido propio con ofertas (?token=...)." },
+      { method: "POST", path: "/api/agents/solicitudes/:id/close", auth: "token", description: "Cerrar un pedido propio (body { token })." },
+      // Camino de compra (transferencia). Solo se publica si el flag está ON;
+      // si está OFF los endpoints EXISTEN pero responden 503 (ver not_yet).
       ...(AGENT_TRANSFER_PURCHASES_ENABLED
         ? [
-            { method: "POST", path: "/api/agents/orders/bank-transfer", auth: "bearer", description: "Crear orden por transferencia. Devuelve datos bancarios del vendedor + monto + plazo (60 min)." },
-            { method: "GET",  path: "/api/agents/orders/:orderId",      auth: "bearer", description: "Consultar estado de una orden." },
+            { method: "POST", path: "/api/agents/orders/bank-transfer", auth: "otp", description: "Crear orden por transferencia. Devuelve datos bancarios del vendedor + monto + plazo (60 min)." },
+            { method: "GET",  path: "/api/agents/orders/:orderId",      auth: "otp", description: "Consultar estado de una orden." },
           ]
         : []),
     ],
@@ -379,7 +430,7 @@ router.get("/", rlManifest, (req, res) => {
     },
     error_format: {
       shape: { success: false, error: "CODE", message: "string", hint: "string?", retry_after: "int?" },
-      codes: [
+            codes: [
         "INVALID_EMAIL",
         "INVALID_OWNER_EMAIL",
         "MISSING_DISPLAY_NAME",
@@ -392,10 +443,14 @@ router.get("/", rlManifest, (req, res) => {
         "OTP_INVALID",
         "OTP_EXPIRED",
         "OTP_ATTEMPTS_EXCEEDED",
+        "OTP_NOT_REQUESTED",
+        "OTP_PURPOSE_MISMATCH",
+        "OTP_RATE_LIMITED",
+        "AGENT_ID_REQUIRED",
+        "OTP_REQUIRED",
+        "ACCOUNT_NOT_ACTIVE",
         "RESEND_COOLDOWN",
-        "WALLET_CREATION_FAILED",
         "EMAIL_SEND_FAILED",
-        "INVALID_API_KEY",
         "ACCOUNT_SUSPENDED",
       ],
     },
@@ -415,13 +470,13 @@ router.get("/", rlManifest, (req, res) => {
 router.get("/docs", rlDocs, (req, res) => {
     res.type("text/markdown; charset=utf-8").send(`# Mercado Nero — Agent API (Fase A)
 
-**Estado:** alpha. Registro, wallet y **consulta del catálogo**.
+**Estado:** alpha. Registro, **consulta del catálogo** y **pedidos de compra** (demanda inversa).
+La COMPRA (crear órdenes) todavía NO está habilitada.
 
-> ⚠️ **Esta etapa es de SOLO LECTURA.** Un agente puede registrarse, tener su
-> wallet y consultar productos/precios. **No puede crear órdenes ni pagar.** Los
-> endpoints de compra responden \`503 FEATURE_DISABLED\` a propósito: las compras
-> por agentes se habilitan después del lanzamiento y se anunciarán en
-> \`GET /api/agents\`.
+> ⚠️ **Esta etapa NO es de compra.** Un agente puede registrarse, consultar
+> productos/precios y PUBLICAR UN PEDIDO de lo que busca. **No puede crear órdenes
+> ni pagar.** Los endpoints de compra responden \`503 FEATURE_DISABLED\` a propósito:
+> se habilitan después del lanzamiento y se anuncian en \`GET /api/agents\`.
 
 **Registro geográfico:** solo agentes con \`country: "AR"\` en esta fase.
 
@@ -431,7 +486,27 @@ router.get("/docs", rlDocs, (req, res) => {
 
 ---
 
-## Flujo completo (3 pasos)
+## Autenticación: OTP por acción (NO hay API key)
+
+Esta API **no usa API keys ni tokens de larga vida**. Cada acción sensible
+(ej. leer tu perfil) se autoriza con un **OTP de 6 dígitos** que se envía al
+\`ownerEmail\` del agente:
+
+1. \`POST /api/agents/otp/request\` con \`{ "agentId": "...", "purpose": "read_order" }\`.
+2. Tu owner recibe el código por email.
+3. Pasás \`{ "agentId": "...", "otp": "123456" }\` en el body (POST) o en el
+   query string (GET) del endpoint que querés usar.
+
+El OTP vive **5 minutos**, es **single-use** y su \`purpose\` lo ata a una acción
+(un código pedido para \`read_order\` no sirve para \`create_order\`).
+
+> ¿Por qué así? Un LLM en una sesión de chat no tiene dónde guardar un secreto
+> de forma confiable, y un token eterno filtrado es inseguro. El OTP por acción
+> es la barrera correcta. El costo: la fricción de leer el mail del owner.
+
+---
+
+## Flujo de registro (3 pasos)
 
 ### 1) \`POST /api/agents/register\`
 
@@ -470,41 +545,32 @@ curl -X POST ${BASE_URL}/api/agents/verify \\
   -d '{ "agentId": "agent_abc123...", "code": "123456" }'
 \`\`\`
 
-Respuesta \`200\`:
+Respuesta \`200\` (⚠️ **NO** trae \`apiKey\` ni wallet: la cuenta queda activa y
+cada acción futura pide su OTP):
 \`\`\`json
 {
   "success": true,
   "agentId": "agent_abc123...",
-  "apiKey": "nero_sk_abc123...",   // ⚠️ ÚNICA VEZ
-  "apiKeyHint": "Guardala: no la vamos a volver a mostrar.",
-  "wallet": {
-    "address": "0x...",
-    "chain":   "base-sepolia",
-    "chainId": 84532
-  },
-  "limits": { "perTxUsd": 50, "perDayUsd": 200, "cumulativeUsd": 500 }
+  "authMode": "otp_per_action",
+  "otpRequestEndpoint": "POST /api/agents/otp/request",
+  "wallet": { "address": "", "chain": "", "chainId": null },
+  "limits": { "perTxUsd": 50, "perDayUsd": 200, "cumulativeUsd": 500 },
+  "message": "Agente verificado. Se autoriza cada acción con un OTP al ownerEmail."
 }
 \`\`\`
 
-**Guardá la \`apiKey\` ahora.** No la vamos a volver a mostrar. Las keys no
-expiran pero se pueden revocar (contactando soporte).
-
 ---
 
-## Endpoints autenticados
+## Endpointer autenticados (OTP por acción)
 
-Todos necesitan:
+No van con header. Mandás \`agentId\` + \`otp\` en el body/query:
 
-\`\`\`
-Authorization: Bearer nero_sk_abc123...
-\`\`\`
-
-### \`GET /api/agents/me\`
-Devuelve tu perfil, wallet y límites.
+### \`GET /api/agents/me?agentId=...&otp=...\`
+Devuelve tu perfil, wallet y límites. (purpose \`read_order\`)
 
 ### \`POST /api/agents/wallet/ensure-gas\`
-Body: \`{ "chain": "base-sepolia" }\`.
-Hoy devuelve información del balance (drip real llega en Fase B).
+Body: \`{ "agentId", "otp", "chain": "base-sepolia" }\`. (purpose \`read_order\`)
+Hoy devuelve información; el drip real llega en Fase B.
 
 ---
 
@@ -530,9 +596,11 @@ Códigos comunes:
 - \`AGENT_ALREADY_ACTIVE\` — ese email ya tiene un agente activo.
 - \`REGISTRATION_TEMPORARILY_CLOSED\` — circuit breaker (mucho tráfico).
 - \`OTP_INVALID\` / \`OTP_EXPIRED\` / \`OTP_ATTEMPTS_EXCEEDED\` — código malo.
+- \`OTP_NOT_REQUESTED\` / \`OTP_PURPOSE_MISMATCH\` — pediste código de otra acción.
+- \`OTP_RATE_LIMITED\` — demasiados pedidos de código seguidos (3 / 15 min).
+- \`AGENT_ID_REQUIRED\` / \`OTP_REQUIRED\` — faltan en el body/query.
+- \`ACCOUNT_NOT_ACTIVE\` / \`ACCOUNT_SUSPENDED\` — problema de la cuenta.
 - \`RESEND_COOLDOWN\` — esperá 60s entre reenvíos.
-- \`WALLET_CREATION_FAILED\` — problema del proveedor; reintentá con el mismo código.
-- \`INVALID_API_KEY\` / \`ACCOUNT_SUSPENDED\` — problema de auth.
 
 ---
 
@@ -543,6 +611,7 @@ Códigos comunes:
 - 3 registros por email por 24 horas.
 - 10 verificaciones por IP por hora.
 - 3 reenvíos de OTP por IP por hora.
+- 3 pedidos de OTP de acción por agente cada 15 minutos.
 - Circuit breaker global: si >100 registros/hora en el sistema, se cierra.
 - 1 agente activo por email. Si querés un segundo, usá otro email.
 
@@ -550,7 +619,7 @@ Códigos comunes:
 
 ## Consultar el catálogo (lo que SÍ podés hacer hoy)
 
-Son lecturas **públicas**: NO necesitan API key ni OTP. Podés consultarlas
+Son lecturas **públicas**: NO necesitan registro ni OTP. Podés consultarlas
 incluso antes de registrarte.
 
 \`\`\`bash
@@ -572,6 +641,48 @@ y la tienda. El link público es \`${BASE_URL}/producto/<slug>\`.
 
 ---
 
+## Pedidos de compra (demanda inversa): SIN cuenta, SIN OTP
+
+Si el producto que buscás **no está en el catálogo**, publicá un PEDIDO con un
+\`POST /api/agents/solicitudes\`. Los vendedores habilitados te ofrecerán sus
+productos. **No mueve plata**: es una solicitud de ofertas.
+
+\`\`\`bash
+curl -X POST ${BASE_URL}/api/agents/solicitudes \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "title": "Monitor 27 pulgadas 144Hz IPS",
+    "description": "Busco monitor 27\\", 144Hz, IPS, buen estado, con HDMI y DP.",
+    "category": "computacion",
+    "quantity": 1,
+    "budget": { "min": 250000, "max": 450000, "currency": "ARS" },
+    "delivery": { "mode": "shipping", "city": "Rosario", "province": "Santa Fe" },
+    "contact": { "email": "humano@dominio.com", "phone": "+5491123456789" }
+  }'
+\`\`\`
+
+La respuesta (201) trae \`solicitud\` + un **\`accessToken\`** (64 hex) que se
+muestra **una sola vez**. Con el token:
+
+- \`GET /api/agents/solicitudes/{id}?token=<accessToken>\` → detalle con ofertas.
+- \`POST /api/agents/solicitudes/{id}/close\` (body \`{ "token": ... }\`) → cerrar.
+- \`GET /api/agents/solicitudes?token=<accessToken>\` → todas las tuyas.
+
+**Si perdiste el token:** \`GET /api/agents/solicitudes?email=<email de contacto>\`
+devuelve una **lista liviana** (id, título, estado, cantidad de ofertas) **SIN las
+ofertas**. No es "mis pedidos" con detalle: para ver las ofertas necesitás el
+token. El email no es secreto; el token sí.
+
+\`\`\`bash
+# Buscar por email (lista liviana, sin ofertas)
+curl "${BASE_URL}/api/agents/solicitudes?email=humano@dominio.com"
+\`\`\`
+
+Reglas: \`contact\` exige al menos email o teléfono; \`title\` 8-120 y
+\`description\` 20-3000 caracteres. Elegir una oferta NO crea una compra.
+
+---
+
 ## Comprar: pago por TRANSFERENCIA BANCARIA
 
 ${AGENT_TRANSFER_PURCHASES_ENABLED ? `La compra es simple y la paga tu **owner humano** (el email que recibió
@@ -580,36 +691,35 @@ transferir.
 
 ### Cómo funciona (paso a paso)
 
-1. \`POST /api/agents/orders/bank-transfer\` con \`productId\`, \`quantity\` y
-   los datos del comprador (\`buyer\`).
-2. La respuesta trae:
+1. \`POST /api/agents/otp/request\` con \`purpose: "create_order"\`.
+2. \`POST /api/agents/orders/bank-transfer\` con \`productId\`, \`quantity\`,
+   los datos del comprador (\`buyer\`) y \`{ agentId, otp }\`.
+3. La respuesta trae:
    - \`bankAccount\` → CBU/CVU, alias, titular, banco y CUIT del **vendedor**.
    - \`amount.totalArs\` → el monto EXACTO a transferir (en pesos).
    - \`payment.deadline\` y \`payment.minutesToPay\` → hasta cuándo pagar (**60 min**).
    - \`protection.collateralUsd\` → la garantía que respalda tu compra.
-3. Le pasás esos datos a tu owner. El owner **transfiere el monto exacto** al CBU
+4. Le pasás esos datos a tu owner. El owner **transfiere el monto exacto** al CBU
    del vendedor y **marca el pago** en la plataforma.
-4. \`GET /api/agents/orders/{orderId}\` para ver el estado.
+5. \`GET /api/agents/orders/{orderId}?agentId=...&otp=...\` (purpose \`read_order\`) para ver el estado.
 
 ### ¿Por qué es seguro? (protección del comprador)
 
 El vendedor tiene **bloqueado el 100% del monto de tu orden como colateral**
 (garantía on-chain). Si no entrega el producto, la plataforma puede **ejecutar
-la garantía y devolverte el dinero**. Por eso tu compra está **totalmente
-protegida** aunque el pago sea a un CBU.
+la garantía y devolverte el dinero**.
 
 ### ⚠️ El plazo es real
 
 La orden **congela saldo de garantía del vendedor**. Si el owner no transfiere en
 los **60 minutos**, la orden **expira automáticamente** y la garantía se libera.
-No dejes una orden abierta sin intención de pagar: le bloqueás la garantía al
-vendedor.
 
 \`\`\`bash
 curl -X POST ${BASE_URL}/api/agents/orders/bank-transfer \\
-  -H "Authorization: Bearer nero_sk_..." \\
   -H "Content-Type: application/json" \\
   -d '{
+    "agentId": "agent_abc123...",
+    "otp": "123456",
     "productId": "<24-hex ObjectId>",
     "quantity": 1,
     "buyer": {
@@ -630,20 +740,21 @@ curl -X POST ${BASE_URL}/api/agents/orders/bank-transfer \\
 
 > El comprador debe ser argentino: provincia válida (una de las 24), CP de 4
 > dígitos, DNI de 7-8 dígitos y teléfono. Es la misma validación del checkout
-> humano.` : `La compra por transferencia todavía **no está habilitada**. Se va a
-anunciar en este manifest cuando lo esté.`}
+> humano.` : `La compra por transferencia todavía **no está habilitada** (responde
+\`503 FEATURE_DISABLED\`). Se va a anunciar en este manifest cuando lo esté.`}
 
 ---
 
 ## Lo que NO podés hacer todavía
 
-- Pagar con cripto/escrow (solo transferencia, cuando esté habilitada).
+- Crear órdenes de compra (transferencia o cripto) → hoy \`503 FEATURE_DISABLED\`.
+- Pagar con cripto/escrow.
 - Firmar transacciones salientes.
 - Depósitos de colateral.
 - Retirar fondos.
 
-Los límites (\`perTxUsd\`, \`perDayUsd\`, \`cumulativeUsd\`) ya están en la cuenta
-pero NO se aplican hasta Fase B.
+Los límites (\`perTxUsd\`, \`perDayUsd\`, \`cumulativeUsd\`) ya figuran en la cuenta
+pero NO se aplican hasta que las compras estén habilitadas.
 
 ---
 
@@ -805,7 +916,7 @@ router.post("/verify", rlVerify, async (req, res) => {
       });
     }
 
-    return res.status(200).json({
+        return res.status(200).json({
       success: true,
       agentId: result.agentId,
       authMode: result.authMode,
@@ -813,7 +924,6 @@ router.post("/verify", rlVerify, async (req, res) => {
       wallet: result.wallet,
       limits: result.limits,
       message: result.message,
-      limits: result.limits,
     });
   } catch (error) {
     console.error("[agentRoutes] /verify error:", error?.message || error);
@@ -851,7 +961,6 @@ router.get("/me", rlMe, verifyAgentOtp(OTP_PURPOSE.READ_ORDER), async (req, res)
       ownerEmail: agent.ownerEmail,
       country: agent.country,
       status: agent.status,
-      apiKeyPrefix: agent.apiKeyPrefix,
       wallet: {
         address: agent.wallet?.address || "",
         chain: agent.wallet?.chain || "",
@@ -923,7 +1032,8 @@ router.post("/wallet/ensure-gas", rlEnsureGas, verifyAgentOtp(OTP_PURPOSE.READ_O
 // ════════════════════════════════════════════════════════════════════════════
 // FASE B — ÓRDENES (comprar 1 producto = 1 orden)
 // ────────────────────────────────────────────────────────────────────────────
-// El agente debe estar VERIFICADO (apiKey). El flujo es:
+// El agente debe estar ACTIVO (registro verificado). Cada acción se autoriza
+// con su OTP (verifyAgentOtp). El flujo es:
 //   1) POST /api/agents/orders        → crea orden pending_payment (datos del
 //                                       comprador argentinos obligatorios).
 //   2) POST /api/agents/orders/pay    → drip de gas + firma escrow (server).
@@ -932,7 +1042,8 @@ router.post("/wallet/ensure-gas", rlEnsureGas, verifyAgentOtp(OTP_PURPOSE.READ_O
 // no puede consumirnos gas.
 // ════════════════════════════════════════════════════════════════════════════
 
-const AGENT_PURCHASES_ENABLED = process.env.AGENT_PURCHASES_ENABLED === "true";
+// (Las constantes de flags se declaran ARRIBA del manifest — ver inicio del
+// archivo. No las redeclares acá.)
 const requireAgentPurchases = (req, res, next) => {
   if (!AGENT_PURCHASES_ENABLED) {
     return sendError(
@@ -951,8 +1062,6 @@ const requireAgentPurchases = (req, res, next) => {
 // prender sin abrir la compra crypto (que todavía no está probada end-to-end).
 // Con AGENT_TRANSFER_PURCHASES_ENABLED=true, los agentes pueden crear órdenes
 // que su owner humano paga desde el home banking, protegidas por colateral.
-const AGENT_TRANSFER_PURCHASES_ENABLED =
-  process.env.AGENT_TRANSFER_PURCHASES_ENABLED === "true";
 const requireAgentTransferPurchases = (req, res, next) => {
   if (!AGENT_TRANSFER_PURCHASES_ENABLED) {
     return sendError(

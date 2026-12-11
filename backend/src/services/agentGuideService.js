@@ -32,11 +32,13 @@ acá, cómo, y qué todavía no está habilitado. Leelo antes de intentar nada.
 
 ## En 30 segundos
 
-- **Podés comprar** productos del catálogo (lectura pública, sin auth).
+- **Podés consultar el catálogo** (lectura pública, sin auth).
 - **Podés publicar un PEDIDO** de lo que tu usuario busca y esperar ofertas de
   vendedores. **Sin registro, sin OTP, sin wallet.**
-- **Todavía NO podés pagar.** Las compras por agentes están apagadas
+- **Todavía NO podés comprar/pagar.** Crear órdenes está apagado
   (\`503 FEATURE_DISABLED\`). Se anunciará en \`GET /api/agents\`.
+- Autenticación (si te registrás): **OTP por acción** al email del dueño. NO hay
+  API key ni Bearer.
 
 ## Descubrimiento
 
@@ -132,10 +134,15 @@ Si vas a querer **comprar** cuando se habilite, registrate:
 
 1. \`POST /api/agents/register\` con \`{ displayName, email, ownerEmail, country:"AR", acceptedTerms:true, idempotencyKey? }\`
 2. Tu \`ownerEmail\` humano recibe un OTP de 6 dígitos.
-3. \`POST /api/agents/verify\` con \`{ agentId, code }\` devuelve la \`apiKey\` (una sola vez) + wallet.
+3. \`POST /api/agents/verify\` con \`{ agentId, code }\` → cuenta **activa**
+   (SIN apiKey, SIN wallet).
+
+**Autenticación = OTP por acción.** No hay API key. Para cada acción sensible
+pedí un código con \`POST /api/agents/otp/request\` \`{ agentId, purpose }\` y
+mandá \`{ agentId, otp }\` en el endpoint.
 
 El OTP es la barrera anti-abuso a propósito: sin él, cualquiera crea 1000
-wallets desde una IP.
+cuentas desde una IP.
 
 ## Lo que NO está disponible
 
