@@ -283,10 +283,17 @@ export default function OrderDetail() {
   const isMeSeller = role === "seller";
   const counterpartyRaw = isMeSeller ? order.buyer : order.seller;
   const counterpartyId = otherUserId; // ya calculado como id de la contraparte
+  // ⚠️ ÓRDENES DE AGENTE IA: llegan con `buyer: null` y un `buyerSnapshot`
+  // (nombre/DNI/contacto del humano que compró a través del agente). Sin esto,
+  // al vendedor le aparecía "Usuario" en lugar de a quién le está vendiendo.
+  const buyerSnapName = order.buyerSnapshot?.fullName || "";
+  const agentBuyer = !order.buyer && Boolean(order.createdByAgent || order.buyerSnapshot);
   const counterpartyName = isMeSeller
     ? `${order.buyer?.firstName || ""} ${order.buyer?.lastName || ""}`.trim() ||
       order.buyer?.username ||
-      order.buyer ||
+      buyerSnapName ||
+      (agentBuyer ? "Comprador (agente IA)" : "") ||
+      (typeof order.buyer === "string" ? order.buyer : "") ||
       "Usuario"
     : order.seller?.shop?.name || order.seller?.username || "Usuario";
   const counterpartyAvatar = isMeSeller

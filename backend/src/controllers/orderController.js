@@ -1808,7 +1808,22 @@ const getMyOrders = async (req, res) => {
     const sanitizedOrders = orders.map((order) => {
       const obj = order.toObject();
       if (!obj.buyer) {
-        obj.buyer = { username: "Usuario eliminado", deleted: true };
+        // NOTA: las órdenes de agente nacen con buyer:null (el comprador del
+        // marketplace no es un User, es el humano dueño del agente). El
+        // populate lo deja en null y antes se mostraba "Usuario eliminado",
+        // como si la orden fuera basura. Si hay buyerSnapshot mostramos el
+        // nombre real; si no, ahí sí el genérico.
+        const snap = order.buyerSnapshot || null;
+        obj.buyer = snap
+          ? {
+              username: snap.fullName || "Comprador (agente IA)",
+              firstName: snap.fullName || undefined,
+              email: snap.email || undefined,
+              phone: snap.phone || undefined,
+              dni: snap.dni || undefined,
+              agentBuyer: true,
+            }
+          : { username: "Usuario eliminado", deleted: true };
       }
       if (!obj.seller) {
         obj.seller = { username: "Vendedor eliminado", deleted: true };
@@ -1848,7 +1863,16 @@ const markAsPaid = async (req, res) => {
     }
     // Solo el COMPRADOR de la orden puede notificar el pago (evita que un
     // tercero autenticado mueva el estado de una orden ajena).
-    if (order.buyer.toString() !== userId) {
+    // ⚠️ ÓRDENES DE AGENTE (buyer = null): no hay User comprador en el
+    // marketplace; la transferencia la hace el humano dueño del agente. El
+    // único rol del marketplace involucrado es el VENDEDOR, así que lo
+    // dejamos notificar el pago (es quien confirma que le entró la plata).
+    // Con `buyer: null`, `order.buyer.toString()` tiraba TypeError → 500 y la
+    // orden quedaba trabada sin forma de avanzar desde el panel.
+    const isOrderBuyer = order.buyer?.toString() === userId;
+    const isAgentOrder = !order.buyer && Boolean(order.createdByAgent);
+    const isOrderSeller = order.seller?.toString() === userId;
+    if (!isOrderBuyer && !(isAgentOrder && isOrderSeller)) {
       return res.status(403).json({
         success: false,
         message: "Solo el comprador puede notificar el pago de esta orden.",
@@ -1911,9 +1935,14 @@ const getOrderById = async (req, res) => {
     }
 
     // EL FILTRO CRÍTICO:
+        // ⚠️ Null-guard CRÍTICO para ORDENES DE AGENTE: nacen con `buyer: null`
+    // (el comprador es un agente IA, no un User). `order.buyer._id.toString()`
+    // tiraba TypeError → caía al catch → respondía 404 "Orden no encontrada"
+    // y el VENDEDOR no podía abrir su propia venta. Con el optional chaining,
+    // `isParticipant` queda false para el buyer y true para el seller.
     const isParticipant =
-      order.buyer._id.toString() === req.user._id.toString() ||
-      order.seller._id.toString() === req.user._id.toString();
+      order.buyer?._id?.toString() === req.user._id.toString() ||
+      order.seller?._id?.toString() === req.user._id.toString();
 
     if (!isParticipant) {
       return res
@@ -2011,8 +2040,12 @@ const updateOrder = async (req, res) => {
     const order = await Order.findById(orderId);
     if (!order) return res.status(404).json({ message: "Orden no encontrada" });
 
-        const isBuyer = order.buyer.toString() === userId;
-    const isSeller = order.seller.toString() === userId;
+    // ⚠️ Null-guard: en órdenes de AGENTE `order.buyer` es null y `.toString()`
+    // tira TypeError (el handler respondía 500 y NADIE podía operar la orden).
+    // Sin buyer, `isBuyer` queda false: el vendedor conserva su rol y el dueño
+    // humano del agente opera desde su panel.
+    const isBuyer = order.buyer?.toString() === userId;
+    const isSeller = order.seller?.toString() === userId;
 
     // ⛔ AUDITORÍA A6: TERCEROS. Este handler calculaba isBuyer/isSeller pero
     // NUNCA cortaba con 403. Cualquier usuario logueado que conociera (o
@@ -2626,8 +2659,12 @@ const cancelOrder = async (req, res) => {
     const order = await Order.findById(orderId);
     if (!order) return res.status(404).json({ message: "Orden no encontrada" });
 
-    const isBuyer = order.buyer.toString() === userId;
-    const isSeller = order.seller.toString() === userId;
+    // ⚠️ Null-guard: en órdenes de AGENTE `order.buyer` es null y `.toString()`
+    // tira TypeError (el handler respondía 500 y NADIE podía operar la orden).
+    // Sin buyer, `isBuyer` queda false: el vendedor conserva su rol y el dueño
+    // humano del agente opera desde su panel.
+    const isBuyer = order.buyer?.toString() === userId;
+    const isSeller = order.seller?.toString() === userId;
     if (!isBuyer && !isSeller) {
       return res
         .status(403)
@@ -3168,7 +3205,9 @@ const buyerConfirmsRefundReceived = async (req, res) => {
     const order = await Order.findById(orderId);
     if (!order) return res.status(404).json({ message: "Orden no encontrada" });
 
-    if (order.buyer.toString() !== userId) {
+    // Null-guard: una orden de AGENTE tiene `buyer: null`; este flujo (confirmar
+    // reintegro) es exclusivo del comprador humano, así que sin buyer se niega.
+    if (order.buyer?.toString() !== userId) {
       return res
         .status(403)
         .json({ message: "Solo el comprador puede confirmar la recepción del reintegro" });
@@ -4487,7 +4526,7 @@ const retryCollateral = async (req, res) => {
       });
     }
 
-    const isSeller = order.seller.toString() === userId;
+    const isSeller = order.seller?.toString() === userId;
     const isAdmin = isAdminUser(req.user);
     if (!isSeller && !isAdmin) {
       return res.status(403).json({
@@ -4575,8 +4614,12 @@ const cancelCollateralHold = async (req, res) => {
       });
     }
 
-    const isBuyer = order.buyer.toString() === userId;
-    const isSeller = order.seller.toString() === userId;
+    // ⚠️ Null-guard: en órdenes de AGENTE `order.buyer` es null y `.toString()`
+    // tira TypeError (el handler respondía 500 y NADIE podía operar la orden).
+    // Sin buyer, `isBuyer` queda false: el vendedor conserva su rol y el dueño
+    // humano del agente opera desde su panel.
+    const isBuyer = order.buyer?.toString() === userId;
+    const isSeller = order.seller?.toString() === userId;
     if (!isBuyer && !isSeller) {
       return res.status(403).json({
         success: false,
@@ -4695,8 +4738,12 @@ const reportOrderIssue = async (req, res) => {
     const order = await Order.findById(orderId);
     if (!order) return res.status(404).json({ message: "Orden no encontrada" });
 
-    const isBuyer = order.buyer.toString() === userId;
-    const isSeller = order.seller.toString() === userId;
+    // ⚠️ Null-guard: en órdenes de AGENTE `order.buyer` es null y `.toString()`
+    // tira TypeError (el handler respondía 500 y NADIE podía operar la orden).
+    // Sin buyer, `isBuyer` queda false: el vendedor conserva su rol y el dueño
+    // humano del agente opera desde su panel.
+    const isBuyer = order.buyer?.toString() === userId;
+    const isSeller = order.seller?.toString() === userId;
     if (!isBuyer && !isSeller) {
       return res
         .status(403)
@@ -4779,8 +4826,12 @@ const openDispute = async (req, res) => {
         const order = await Order.findById(orderId);
     if (!order) return res.status(404).json({ message: "Orden no encontrada" });
 
-    const isBuyer = order.buyer.toString() === userId;
-    const isSeller = order.seller.toString() === userId;
+    // ⚠️ Null-guard: en órdenes de AGENTE `order.buyer` es null y `.toString()`
+    // tira TypeError (el handler respondía 500 y NADIE podía operar la orden).
+    // Sin buyer, `isBuyer` queda false: el vendedor conserva su rol y el dueño
+    // humano del agente opera desde su panel.
+    const isBuyer = order.buyer?.toString() === userId;
+    const isSeller = order.seller?.toString() === userId;
     if (!isBuyer && !isSeller) {
       return res
         .status(403)
@@ -5049,7 +5100,8 @@ const uploadPaymentProof = async (req, res) => {
     const order = await Order.findById(orderId);
     if (!order) return res.status(404).json({ message: "Orden no encontrada" });
 
-    const isBuyer = order.buyer.toString() === userId;
+    // Null-guard: sólo el comprador de la orden puede subir el comprobante.
+    const isBuyer = order.buyer?.toString() === userId;
     if (!isBuyer) {
       return res
         .status(403)
