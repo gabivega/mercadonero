@@ -58,6 +58,9 @@ import {
 } from "./blockchainServices.js";
 import { getChainConfig, DEFAULT_CHAIN_ID } from "../config/chains.js";
 import { validateArgentineBuyer } from "./agentBuyerValidation.js";
+// Cotización real de envío: MISMA función que usa el checkout humano
+// (createOrder → /api/shipping/quote). El origen sale de ZIPNOVA_ORIGIN_ID.
+import { quoteShipment } from "./zipnovaService.js";
 import { notifyAdmin } from "./telegramService.js";
 import { sendOrderCreatedToVendor } from "./sendEmail.js";
 import { createNotification } from "./notificationService.js";
@@ -86,33 +89,258 @@ function escapeTg(value) {
 }
 
 /**
- * Calcula el costo de envío en ARS.
- * Ver la nota "PENDIENTE (Fase B.2)" — el modo "zipnova" queda en 0 por ahora.
- * @returns {{ shippingArs:number, shippingPending:boolean }}
+ * Calcula el costo de envio EN ARS para una orden de agente.
+ *
+ * Espeja EXACTAMENTE la logica del checkout humano (createOrder), pero SIN el
+ * paso de "la opcion que eligio el comprador": el agente no ve la cotizacion
+ * antes de comprar, asi que tomamos la opcion MAS BARATA (sort_by: "price").
+ *
+ * Reglas (en este orden):
+ *   1. PICKUP                 -> $0 (retira en el local del vendedor).
+ *   2. Envio gratis / digital -> $0 (`shipping.free` o `shipping.isDigital`).
+ *   3. Modo "fixed"           -> el precio fijo que cargo el vendedor.
+ *   4. Modo "arrange"         -> $0, se coordina por fuera.
+ *   5. Modo "zipnova"         -> cotizacion REAL con el CP del comprador.
+ *      Si Zipnova falla, NO inventamos un precio: devolvemos error para que la
+ *      orden no se cree con envio en 0 (antes quedaba "pendiente" con
+ *      `shippingPendingQuote` y el comprador pagaba de menos).
+ *
+ * @returns {Promise<{shippingArs:number, meta?:object} | {ok:false, code:string, hint:string}>}
  */
-
-
-
-function computeShippingArs(product, deliveryMethod) {
-  // PICKUP: retiro en el local del vendedor → envío $0, sin cotización.
+export async function computeShippingArs(product, deliveryMethod, buyer, seller) {
+  // 1) PICKUP: retiro en el local del vendedor -> envio $0, sin cotizacion.
   if (deliveryMethod === "pickup") {
-    return { shippingArs: 0, shippingPending: false };
+    return { shippingArs: 0 };
+  }
+
+  // 2) Envio gratis / producto digital: no se cobra flete (misma regla que
+  //    `isOrderShippingFree` del checkout humano).
+  if (product?.shipping?.free === true || product?.shipping?.isDigital === true) {
+    return { shippingArs: 0 };
   }
 
   const mode =
     product?.shipping?.delivery?.homeDeliveryMode ||
     (product?.shipping?.delivery?.homeDelivery === false ? "arrange" : "zipnova");
 
+  // 3) Precio fijo propio del vendedor.
   if (mode === "fixed") {
     const cost = Number(product?.shipping?.cost) || 0;
-    const isFree = product?.shipping?.free === true || cost === 0;
-    return { shippingArs: isFree ? 0 : cost, shippingPending: false };
+    return { shippingArs: cost > 0 ? cost : 0 };
   }
+  // 4) A convenir: sin costo en el checkout.
   if (mode === "arrange") {
-    return { shippingArs: 0, shippingPending: false };
+    return { shippingArs: 0 };
   }
-  // "zipnova": no cotizamos todavía → 0 y marcamos pendiente para transparencia.
-  return { shippingArs: 0, shippingPending: true };
+
+    // 5) ZIPNOVA: cotización real. El ORIGEN es del VENDEDOR (multiorigen): cada
+  //    seller despacha desde su propio depósito. Ver shop.location.zipnovaOriginId.
+  //    El destino es la dirección del comprador, ya validada (CP de 4 dígitos
+  //    o CPA y provincia real, ver agentBuyerValidation).
+  const address = buyer?.address;
+  if (!address?.postalCode) {
+    return fail(
+      "BUYER_ADDRESS_REQUIRED",
+      "Para cotizar el envío necesitamos el código postal del comprador (buyer.address.postalCode).",
+    );
+  }
+
+  // ── ORIGEN DEL ENVÍO ──────────────────────────────────────────────────
+  // `shop.location.zipnovaOriginId` (multiorigen). Si el vendedor no tiene uno
+  // cargado, caemos al default global del .env (ZIPNOVA_ORIGIN_ID), que es el
+  // depósito de la tienda propia. NO inventamos un origen: si no hay ninguno,
+  // no podemos cotizar y la orden no debe crearse.
+  // ⚠️ El fallback está acotado: cuando entren vendedores de OTRAS ciudades hay
+  // que cargarles su origin. Mientras el envío venga de una sola ciudad, el
+  // default es correcto. Ver nota en User.js (shop.location.zipnovaOriginId).
+  const sellerOriginId = seller?.shop?.location?.zipnovaOriginId ?? null;
+  const fallbackOriginId = Number(process.env.ZIPNOVA_ORIGIN_ID) || null;
+  const originId = sellerOriginId || fallbackOriginId;
+
+  if (
+    process.env.ENFORCE_SELLER_SHIPPING_ORIGIN === "true" &&
+    !sellerOriginId
+  ) {
+    // Modo estricto (para cuando haya vendedores de varias ciudades): sin
+    // origin propio NO se cotiza. Evita cotizar desde el depósito de la tienda
+    // propia un despacho que saldría de otra ciudad (precio incorrecto).
+    return fail(
+      "SELLER_SHIPPING_ORIGIN_MISSING",
+      "El vendedor todavía no tiene configurado su punto de despacho para cotizar el envío. Elegí retiro en el local o reintentá más tarde.",
+    );
+  }
+
+  const dim = product?.shipping?.dimensions || {};
+  const weightKg = Number(dim.weight);
+  const length = Number(dim.length || dim.depth);
+  const zipItem = {
+    sku: product?.sku || undefined,
+    description: product?.name || undefined,
+    // Mismos defaults que usa createOrder cuando el producto no tiene medidas.
+    weight: weightKg > 0 ? Math.ceil(weightKg * 1000) : 500,
+    height: Number(dim.height) > 0 ? Math.ceil(Number(dim.height)) : 10,
+    width: Number(dim.width) > 0 ? Math.ceil(Number(dim.width)) : 15,
+    length: length > 0 ? Math.ceil(length) : 20,
+  };
+
+  const quoteRes = await quoteShipment({
+    // Origen resuelto arriba (multiorigen). Si es null, buildQuoteBody cae al
+    // ZIPNOVA_ORIGIN_ID del .env (mismo comportamiento que el checkout humano).
+    origin_id: originId || undefined,
+    declared_value: Number(product?.price) || 0,
+    destination: {
+      zipcode: String(address.postalCode).trim(),
+      city: address.city,
+      state: address.province,
+      street: address.street,
+      street_number: address.number,
+    },
+    items: [zipItem],
+    type_packaging: "dynamic",
+    sort_by: "price",
+  });
+
+  if (!quoteRes.success) {
+    // Fallar ABIERTO seria cobrarle $0 de envio al comprador. Preferimos no
+    // crear la orden y devolver un error explicable (el owner humano puede
+    // reintentar o elegir pickup).
+    return fail(
+      "SHIPPING_QUOTE_UNAVAILABLE",
+      "No pudimos cotizar el envio para ese codigo postal en este momento. Reintenta en unos minutos o elegi retiro en el local.",
+      { detail: quoteRes.error || "Zipnova no respondio" },
+    );
+  }
+
+  const raw =
+    quoteRes.data?.all_results ||
+    quoteRes.data?.results ||
+    (Array.isArray(quoteRes.data) ? quoteRes.data : []);
+
+        const options = (raw || [])
+    .map((r) => ({
+      // ⚠️ `price_incl_tax` viene EN PESOS (no en centavos): el checkout humano
+      // lo usa tal cual, sin dividir (ver Checkout.jsx / CheckoutShippingSelector).
+      // Se verificó contra la API: Córdoba → 14320 = $14.320.
+      priceArs: Math.round(Number(r?.amounts?.price_incl_tax || 0)),
+      carrierName: r?.carrier?.name || r?.carrier?.code || "Logistica",
+      serviceName: r?.service_type?.name || r?.service_type?.code || "",
+      // Un servicio es "a domicilio" si NO trae puntos de retiro. Los que los
+      // traen (Correo Argentino/OCA) son "entrega en punto de entrega", una
+      // opción DISTINTA que el agente no puede elegir (ver nota abajo).
+      isHomeDelivery: !(Array.isArray(r?.pickup_points) && r.pickup_points.length > 0),
+    }))
+    .filter((o) => Number.isFinite(o.priceArs) && o.priceArs > 0)
+    // ── SOLO A DOMICILIO ────────────────────────────────────────────────
+    // Decisión de producto (2026-12): el comprador del agente ENTREGA UNA
+    // DIRECCIÓN, no un punto de retiro. Si cotizáramos "punto de entrega"
+    // (más barato: ~$14.000 vs ~$21.000) la orden quedaría con una dirección
+    // que nunca se usa y el paquete terminaría en una sucursal por sorpresa.
+    // El agente puede consultar las opciones con `quoteAgentShipping()` y
+    // preguntarle a su owner, pero HOY solo se contrata domicilio.
+    // Mejora futura: aceptar `shippingServiceCode` y dejar elegir el punto.
+    .filter((o) => o.isHomeDelivery)
+    .sort((a, b) => a.priceArs - b.priceArs);
+
+  if (options.length === 0) {
+    return fail(
+      "SHIPPING_QUOTE_UNAVAILABLE",
+      "No hay envio a domicilio disponible para ese codigo postal. Probá con retiro en el local del vendedor.",
+    );
+  }
+
+  // La mas barata: el agente no eligio una opcion previa como el humano.
+  const chosen = options[0];
+  return {
+    shippingArs: chosen.priceArs,
+    meta: {
+      carrierName: chosen.carrierName,
+      serviceName: chosen.serviceName,
+      // Todas las opciones a DOMICILIO (el agente le muestra esto a su owner).
+      options,
+    },
+  };
+}
+
+/**
+ * CONSULTA DE ENVÍO (NO crea orden, NO congela colateral).
+ *
+ * El agente la usa para mostrarla a su owner ANTES de comprar: "¿a domicilio
+ * ($X, Y días) o retiro en el local (gratis)?". Así la decisión de cómo recibir
+ * el pedido la toma el humano, no un default nuestro.
+ *
+ * ⚠️ Solo devuelve opciones de ENVÍO A DOMICILIO (ver nota en computeShippingArs).
+ * El retiro en el local se informa aparte con `pickupAvailable`, sin precio.
+ *
+ * No requiere OTP ni auth: es información pública del producto y no mueve plata.
+ *
+ * @param {object} params
+ * @param {string} params.productId
+ * @param {object} params.buyerRaw  (necesitamos su CP para cotizar)
+ * @param {number} [params.quantity]
+ */
+export async function quoteAgentShipping({ productId, buyerRaw, quantity = 1 }) {
+  if (!String(productId || "").match(/^[a-f0-9]{24}$/i)) {
+    return fail("INVALID_PRODUCT_ID", "'productId' debe ser un ObjectId de Mongo válido.");
+  }
+  const qty = Number(quantity);
+  if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY_PER_ORDER) {
+    return fail("INVALID_QUANTITY", `'quantity' debe ser un entero entre 1 y ${MAX_QTY_PER_ORDER}.`);
+  }
+
+  const product = await Product.findById(productId).populate("seller");
+  if (!product) return fail("PRODUCT_NOT_FOUND", "El producto no existe.");
+  if (product.status !== "active" || product.moderation?.status !== "approved") {
+    return fail("PRODUCT_NOT_AVAILABLE", "El producto no está disponible para la compra.");
+  }
+  const seller = product.seller;
+
+  // Solo validamos lo necesario para cotizar: la dirección del comprador.
+  const buyerVal = validateArgentineBuyer(buyerRaw, { deliveryMethod: "shipping" });
+  if (!buyerVal.ok) return fail(buyerVal.code, buyerVal.hint);
+  const buyer = buyerVal.buyer;
+
+  const shippingCfg = product.shipping || {};
+  const pickupAvailable = shippingCfg.pickup === true;
+  const homeAvailable = shippingCfg.homeDelivery !== false;
+
+  if (!homeAvailable) {
+    return {
+      ok: true,
+      homeDelivery: { available: false, options: [], reason: "El vendedor solo ofrece retiro en el local." },
+      pickup: { available: pickupAvailable, priceArs: 0 },
+    };
+  }
+
+  // Envío gratis / digital: no hay nada que cotizar.
+  if (shippingCfg.free === true || shippingCfg.isDigital === true) {
+    return {
+      ok: true,
+      homeDelivery: {
+        available: true,
+        free: true,
+        options: [{ priceArs: 0, carrierName: null, serviceName: "Envío gratis" }],
+      },
+      pickup: { available: pickupAvailable, priceArs: 0 },
+    };
+  }
+
+  const shipping = await computeShippingArs(product, "shipping", buyer, seller);
+  if (shipping.ok === false) return shipping;
+
+  return {
+    ok: true,
+    homeDelivery: {
+      available: true,
+      free: false,
+      options: shipping.meta?.options || [],
+      // Referencia para el owner: el precio que se va a cobrar (la más barata).
+      recommendedArs: shipping.shippingArs,
+    },
+    pickup: { available: pickupAvailable, priceArs: 0 },
+    note:
+      "Hoy solo se puede contratar envío a domicilio o retiro en el local. " +
+      "Los precios son en pesos argentinos (ARS) y NO incluyen el producto.",
+  };
 }
 
 /**
@@ -120,18 +348,18 @@ function computeShippingArs(product, deliveryMethod) {
  * configuración de envío. Nunca se toma un monto del agente (si confiáramos en
  * un `amountArs` del cliente, podría pagar centavos por un producto caro).
  *
- * Devuelve además `collateralAmountUsd`: lo que hay que congelar del vendedor.
- * En el flujo humano es `totalUsd + shippingUsd`; lo replicamos igual.
+ * Devuelve además `collateralAmountUsd`: lo que hay que congelar del vendedor
+ * (incluye el envío, igual que en el flujo humano).
  */
-async function computeAmounts(product, quantity, deliveryMethod = "shipping") {
+async function computeAmounts(product, quantity, deliveryMethod = "shipping", buyer = null, seller = null) {
   const inUsd = isProductInUsd(product);
-  // La cotización solo se necesita si el producto está en USD. Evitamos una
+  // La cotizacion solo se necesita si el producto esta en USD. Evitamos una
   // llamada externa innecesaria en el caso mayoritario (productos en ARS).
   const usdRate = inUsd ? await fetchUsdRate() : null;
   if (inUsd && !usdRate) {
     return fail(
       "USD_RATE_UNAVAILABLE",
-      "No pudimos obtener la cotización del dólar. Reintentá en un par de minutos.",
+      "No pudimos obtener la cotizacion del dolar. Reintenta en un par de minutos.",
     );
   }
 
@@ -145,26 +373,28 @@ async function computeAmounts(product, quantity, deliveryMethod = "shipping") {
   );
   const productsArs = Number((unitArs * quantity).toFixed(2));
 
-  const { shippingArs, shippingPending } = computeShippingArs(product, deliveryMethod);
+  const shipping = await computeShippingArs(product, deliveryMethod, buyer, seller);
+  if (shipping.ok === false) return shipping;
+  const { shippingArs } = shipping;
   const totalArs = Number((productsArs + shippingArs).toFixed(2));
 
   if (!(totalArs > 0)) {
-    return fail("INVALID_AMOUNT", "El monto calculado del pedido es inválido.");
+    return fail("INVALID_AMOUNT", "El monto calculado del pedido es invalido.");
   }
 
   // El colateral se expresa en USD (es lo que el contrato congela). Si el
-  // producto es en ARS necesitamos cotización SOLO para ese cálculo: la pedimos
-  // acá si no la teníamos.
+  // producto es en ARS necesitamos cotizacion SOLO para ese calculo: la pedimos
+  // aca si no la teniamos.
   const rateForUsd = usdRate || (await fetchUsdRate());
   if (!rateForUsd) {
     return fail(
       "USD_RATE_UNAVAILABLE",
-      "No pudimos obtener la cotización del dólar para calcular la garantía. Reintentá en un par de minutos.",
+      "No pudimos obtener la cotizacion del dolar para calcular la garantia. Reintenta en un par de minutos.",
     );
   }
   const collateralAmountUsd = Number((totalArs / rateForUsd).toFixed(2));
   if (!(collateralAmountUsd > 0)) {
-    return fail("INVALID_AMOUNT", "No pudimos calcular la garantía del pedido.");
+    return fail("INVALID_AMOUNT", "No pudimos calcular la garantia del pedido.");
   }
 
   return {
@@ -175,7 +405,9 @@ async function computeAmounts(product, quantity, deliveryMethod = "shipping") {
     shippingArs,
     totalArs,
     collateralAmountUsd,
-    shippingPending,
+    shippingMeta: shipping.meta || null,
+    // Ya no hay "pendiente": si no se pudo cotizar, devolvimos error arriba.
+    shippingPending: false,
   };
 }
 
@@ -323,7 +555,8 @@ export async function createAgentBankTransferOrder({
 
   // ── 4) Montos (producto + envío, calculados en backend) ─────────────────
 
-  const amounts = await computeAmounts(product, qty, deliveryMethod);
+    // `buyer` va para cotizar con su CP; `seller` para usar SU origen de Zipnova.
+  const amounts = await computeAmounts(product, qty, deliveryMethod, buyer, seller);
   if (!amounts.ok) return amounts;
 
   // ── 5) Colateral del vendedor (el MISMO mecanismo que el flujo humano) ──
@@ -386,9 +619,12 @@ export async function createAgentBankTransferOrder({
   const shippingAddress =
     deliveryMethod === "pickup" || !buyer.address
       ? undefined
-      : {
+            : {
           street: buyer.address.street,
-          number: buyer.address.number,
+          // ⚠️ El schema Order.shippingAddress usa `streetNumber` (no `number`).
+          // Con `number`, Mongoose descartaba el campo en silencio y el
+          // vendedor no veía la altura para despachar.
+          streetNumber: buyer.address.number,
           city: buyer.address.city,
           province: buyer.address.province,
           zipCode: buyer.address.postalCode,
@@ -449,8 +685,15 @@ export async function createAgentBankTransferOrder({
     sellerNetReleaseUsd,
   };
 
-  if (amounts.shippingPending) {
-    order.shippingPendingQuote = true;
+    // Guardamos carrier/servicio cotizados para que el VENDEDOR sepa cómo
+  // despachar (mismo campo `shippingDetails` que usa el checkout humano). Solo
+  // aplica a envío a domicilio con cotización real de Zipnova.
+  if (deliveryMethod === "shipping" && amounts.shippingMeta) {
+    order.shippingDetails = {
+      provider: amounts.shippingMeta.carrierName,
+      serviceName: amounts.shippingMeta.serviceName || undefined,
+      quotedPrice: amounts.shippingArs,
+    };
   }
 
   // ── 6) Congelar colateral on-chain (ANTES de persistir) ─────────────────
@@ -547,8 +790,10 @@ export async function createAgentBankTransferOrder({
       amount: {
         totalArs: amounts.totalArs,
         productsArs: amounts.productsArs,
-        shippingArs: amounts.shippingArs,
-        shippingPending: amounts.shippingPending,
+                shippingArs: amounts.shippingArs,
+        shippingPending: false,
+        shippingCarrier: amounts.shippingMeta?.carrierName || null,
+        shippingService: amounts.shippingMeta?.serviceName || null,
         currency: "ARS",
       },
       bankAccount: bankRes.bankAccount,

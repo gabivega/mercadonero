@@ -326,13 +326,33 @@ const userSchema = new Schema(
       rating: { type: Number, default: 0 }, // Rating como vendedor
       totalSalesCount: { type: Number, default: 0 },
 
-      // Ubicación de despacho (puede ser distinta a la personal)
+            // Ubicación de despacho (puede ser distinta a la personal)
       location: {
         city: { type: String, default: "" },
         province: { type: String, default: "" },
         // CP de despacho. Sin declararlo acá, Mongoose descarta el campo
         // silenciosamente (updateShop/onboarding lo guardaban pero se perdía).
         zipCode: { type: String, default: "" },
+        // ─────────────────────────────────────────────────────────────
+        // ORIGEN DE ZIPNOVA DE ESTE VENDEDOR (multiorigen)
+        // ─────────────────────────────────────────────────────────────
+        // Zipnova NO cotiza por par de CPs (origen→destino): cotiza contra un
+        // `origin_id` registrado en el address book de NUESTRA cuenta.
+        // Mientras no exista este ID, se usa el default global
+        // (ZIPNOVA_ORIGIN_ID del .env), que corresponde al depósito propio.
+        //
+        // ⚠️ REGLA DE NEGOCIO: un vendedor de otra ciudad NO puede cotizar con
+        // el origen de la tienda propia — el comprador pagaría un flete que no
+        // corresponde (y el despacho real saldría de otro lado).
+        // - Si el campo está vacío → se usa el origin del .env (caso de hoy:
+        //   solo la tienda propia vende).
+        // - Cuando entren vendedores de otras ciudades: crear el origen en el
+        //   panel de Zipnova y cargar el ID acá. Si el seller NO tiene su
+        //   origen y se quiere exigir, la compra falla con
+        //   SELLER_SHIPPING_ORIGIN_MISSING (nunca cotizar desde uno ajeno).
+        //
+        // Ver scripts/setSellerZipnovaOrigin.mjs y la nota del AGENTS.md §7c-bis.
+        zipnovaOriginId: { type: Number, default: null },
       },
 
       // ────────────────────────────────────────────────

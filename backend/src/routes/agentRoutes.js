@@ -65,7 +65,10 @@ import {
 // Fase B (camino TRANSFERENCIA BANCARIA): más simple que el escrow crypto.
 // Va por un service separado, pero devuelve un ítem compatible con
 // getAgentOrder (misma colección Order) para que el GET /orders/:id sirva.
-import { createAgentBankTransferOrder } from "../services/agentBankTransferService.js";
+import {
+  createAgentBankTransferOrder,
+  quoteAgentShipping,
+} from "../services/agentBankTransferService.js";
 // DEMANDA INVERSA: el agente también puede PUBLICAR pedidos de compra (los
 // vendedores los ven y ofertan). Reusa el mismo service que el endpoint humano
 // `/api/solicitudes`; solo cambia el actor (agentId en vez de userId).
@@ -322,10 +325,18 @@ router.get("/", rlManifest, (req, res) => {
             "The order freezes the seller's guarantee. If the transfer is not done in time, the order expires and the guarantee is released.",
           protection:
             "The seller has 100% of the order amount locked as collateral. If they don't deliver, the platform can execute the collateral and refund the buyer.",
-          endpoints: {
+                    endpoints: {
             create: `${BASE_URL}/api/agents/orders/bank-transfer`,
             get: `${BASE_URL}/api/agents/orders/{orderId}`,
+            // Público, sin OTP: para preguntarle al owner cómo quiere recibir
+            // el pedido ANTES de crear la orden.
+            quote_shipping: `${BASE_URL}/api/agents/shipping-quote`,
           },
+          delivery_note:
+            "ASK YOUR OWNER BEFORE BUYING: home delivery vs pickup at the seller's store. " +
+            "Call POST /api/agents/shipping-quote (public, no OTP) with { productId, buyer } to get the " +
+            "real home-delivery prices for that postal code. Pickup is always free when the seller offers it. " +
+            "Today only HOME DELIVERY prices are quoted; point-of-delivery options are not offered.",
           create_body_example: {
             productId: "<24-hex ObjectId>",
             quantity: 1,
@@ -415,10 +426,11 @@ router.get("/", rlManifest, (req, res) => {
       { method: "GET",  path: "/api/agents/solicitudes",  auth: "token|email", description: "Ver mis pedidos (por accessToken, o por email de contacto = lista liviana, sin ofertas)." },
       { method: "GET",  path: "/api/agents/solicitudes/:id", auth: "token", description: "Detalle de un pedido propio con ofertas (?token=...)." },
       { method: "POST", path: "/api/agents/solicitudes/:id/close", auth: "token", description: "Cerrar un pedido propio (body { token })." },
-      // Camino de compra (transferencia). Solo se publica si el flag está ON;
+            // Camino de compra (transferencia). Solo se publica si el flag está ON;
       // si está OFF los endpoints EXISTEN pero responden 503 (ver not_yet).
       ...(AGENT_TRANSFER_PURCHASES_ENABLED
         ? [
+            { method: "POST", path: "/api/agents/shipping-quote", auth: "none", description: "Cotizar envío a domicilio (público). Preguntá a tu owner cómo quiere recibir el pedido antes de comprar." },
             { method: "POST", path: "/api/agents/orders/bank-transfer", auth: "otp", description: "Crear orden por transferencia. Devuelve datos bancarios del vendedor + monto + plazo (60 min)." },
             { method: "GET",  path: "/api/agents/orders/:orderId",      auth: "otp", description: "Consultar estado de una orden." },
           ]
@@ -691,17 +703,25 @@ transferir.
 
 ### Cómo funciona (paso a paso)
 
-1. \`POST /api/agents/otp/request\` con \`purpose: "create_order"\`.
-2. \`POST /api/agents/orders/bank-transfer\` con \`productId\`, \`quantity\`,
-   los datos del comprador (\`buyer\`) y \`{ agentId, otp }\`.
-3. La respuesta trae:
+1. Consulta el catalogo con \`GET /api/product\` y elegi el \`productId\`.
+2. **Preguntale a tu owner como quiere recibir el pedido** antes de comprar:
+   \`POST /api/agents/shipping-quote\` (publico, sin OTP) con \`productId\` y \`buyer\`.
+   Devuelve los precios REALES de envio a domicilio para ese codigo postal y
+   si el vendedor ofrece retiro en el local (siempre gratis). Mostrale las
+   opciones a tu owner y deja que elija. Hoy solo se cotiza DOMICILIO; las
+   entregas en punto de entrega no estan disponibles.
+3. \`POST /api/agents/otp/request\` con \`purpose: "create_order"\`.
+4. \`POST /api/agents/orders/bank-transfer\` con \`productId\`, \`quantity\`,
+   los datos del comprador (\`buyer\`), \`deliveryMethod\` ("shipping" o "pickup")
+   y \`{ agentId, otp }\`.
+5. La respuesta trae:
    - \`bankAccount\` → CBU/CVU, alias, titular, banco y CUIT del **vendedor**.
    - \`amount.totalArs\` → el monto EXACTO a transferir (en pesos).
    - \`payment.deadline\` y \`payment.minutesToPay\` → hasta cuándo pagar (**60 min**).
    - \`protection.collateralUsd\` → la garantía que respalda tu compra.
-4. Le pasás esos datos a tu owner. El owner **transfiere el monto exacto** al CBU
+6. Le pasas esos datos a tu owner. El owner **transfiere el monto exacto** al CBU
    del vendedor y **marca el pago** en la plataforma.
-5. \`GET /api/agents/orders/{orderId}?agentId=...&otp=...\` (purpose \`read_order\`) para ver el estado.
+7. \`GET /api/agents/orders/{orderId}?agentId=...&otp=...\` (purpose \`read_order\`) para ver el estado.
 
 ### ¿Por qué es seguro? (protección del comprador)
 
@@ -1090,6 +1110,39 @@ const requireAgentTransferPurchases = (req, res, next) => {
 //   3) La respuesta trae { bankAccount, amount, payment.deadline } → el agente
 //      se lo pasa a su owner, que transfiere el monto exacto.
 //   4) El pago se marca igual que en una orden humana por transferencia.
+// 9-0) COTIZAR ENVÍO (público, sin OTP, NO crea orden)
+// ────────────────────────────────────────────────────────────────────────
+// Para que el agente le pregunte a su OWNER cómo quiere recibir el pedido
+// ANTES de comprar ("¿envío a domicilio por $X o retiro gratis en el local?").
+// No mueve plata ni reserva nada: es información pública del producto.
+// ⚠️ Va ANTES de `/orders/bank-transfer` y de `/orders/:orderId` para que
+// Express no la matchee como un id.
+router.post("/shipping-quote", rlOrder, async (req, res) => {
+  try {
+    const { productId, buyer, quantity = 1 } = req.body || {};
+    const result = await quoteAgentShipping({
+      productId,
+      buyerRaw: buyer,
+      quantity,
+    });
+    if (!result.ok) {
+      const status =
+        result.code === "PRODUCT_NOT_FOUND"
+          ? 404
+          : result.code === "PRODUCT_NOT_AVAILABLE"
+            ? 409
+            : result.code === "SHIPPING_QUOTE_UNAVAILABLE"
+              ? 503
+              : 400;
+      return sendError(res, status, result.code, result.hint);
+    }
+    return res.status(200).json({ success: true, ...result });
+  } catch (error) {
+    console.error("[agentRoutes] POST /shipping-quote error:", error?.message || error);
+    return sendError(res, 500, "INTERNAL_ERROR", "Error cotizando el envío.");
+  }
+});
+
 router.post(
   "/orders/bank-transfer",
   requireAgentTransferPurchases,

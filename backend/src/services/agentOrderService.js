@@ -51,6 +51,9 @@ import { signWithAgent, getAgentWallet } from "./agentWalletService.js";
 import { dripGasForAgent } from "./gasDripService.js";
 import { verifyOrderFunded } from "./escrowServices.js";
 import { validateArgentineBuyer } from "./agentBuyerValidation.js";
+// Cotización de envío compartida con el camino transferencia: UNA sola fuente
+// de verdad para el costo del flete (pickup/gratis/fixed/arrange/zipnova).
+import { computeShippingArs as sharedComputeShippingArs } from "./agentBankTransferService.js";
 import { notifyAdmin } from "./telegramService.js";
 import { AGENT_CHAIN_NAME, AGENT_CHAIN_ID } from "./agentWalletService.js";
 
@@ -82,28 +85,18 @@ function escapeTg(value) {
 }
 
 /**
- * Calcula el costo de envío en ARS según el modo del producto.
- * Ver la nota "PENDIENTE (Fase B.2)" arriba: "zipnova" queda en 0 por ahora.
+ * Cotizacion de envio del camino CRIPTO.
  *
- * @returns {{ shippingArs:number, shippingPending:boolean }}
+ * Reusa la MISMA logica que el camino transferencia (agentBankTransferService):
+ * pickup $0, envio gratis $0, `fixed` precio del vendedor, `arrange` $0 y
+ * `zipnova` con `quoteShipment()` REAL (solo domicilio, con el origen del
+ * vendedor). Antes aca "zipnova" quedaba en 0 "pendiente" y el agente compraba
+ * sin pagar envio.
+ *
+ * @returns {Promise<{shippingArs:number, meta?:object} | {ok:false, code:string, hint:string}>}
  */
-function computeShippingArs(product) {
-  const mode =
-    product?.shipping?.delivery?.homeDeliveryMode ||
-    (product?.shipping?.delivery?.homeDelivery === false ? "arrange" : "zipnova");
-
-  if (mode === "fixed") {
-    // El vendedor fijó un precio de envío (ARS). Si el producto es "free",
-    // no se cobra.
-    const cost = Number(product?.shipping?.cost) || 0;
-    const isFree = product?.shipping?.free === true || cost === 0;
-    return { shippingArs: isFree ? 0 : cost, shippingPending: false };
-  }
-  if (mode === "arrange") {
-    return { shippingArs: 0, shippingPending: false };
-  }
-  // "zipnova": no cotizamos todavía → 0 y marcamos pendiente para transparencia.
-  return { shippingArs: 0, shippingPending: true };
+async function computeShippingArs(product, deliveryMethod, buyer, seller) {
+  return sharedComputeShippingArs(product, deliveryMethod, buyer, seller);
 }
 
 /**
@@ -112,7 +105,7 @@ function computeShippingArs(product) {
  * NUNCA se toma del agente (si confiáramos en un `amountUsd` del cliente, un
  * agente podría pagar centavos por un producto caro).
  */
-async function computeAmounts(product, quantity) {
+async function computeAmounts(product, quantity, deliveryMethod = "shipping", buyer = null, seller = null) {
   const inUsd = isProductInUsd(product);
   const usdRate = await fetchUsdRate();
   if (!usdRate) {
@@ -125,7 +118,10 @@ async function computeAmounts(product, quantity) {
   const unitArs = inUsd ? toArs(product.price, usdRate) : Number(product.price);
   const productsArs = unitArs * quantity;
 
-  const { shippingArs, shippingPending } = computeShippingArs(product);
+  // Costo de envío REAL (misma lógica que la transferencia). Puede devolver error.
+  const shipping = await computeShippingArs(product, deliveryMethod, buyer, seller);
+  if (shipping.ok === false) return shipping;
+  const { shippingArs } = shipping;
   const totalArs = productsArs + shippingArs;
 
   const productsUsd = Number((productsArs / usdRate).toFixed(2));
@@ -144,7 +140,7 @@ async function computeAmounts(product, quantity) {
     productsUsd,
     shippingUsd,
     totalUsd,
-    shippingPending,
+    shippingPending: false,
   };
 }
 
@@ -203,7 +199,7 @@ export async function createAgentOrder({ agent, productId, quantity, buyerRaw, c
   }
 
   // ── 3) Montos (producto + envío, calculados en backend) ────────────────
-  const amounts = await computeAmounts(product, qty);
+  const amounts = await computeAmounts(product, qty, "shipping", buyer, seller);
   if (!amounts.ok) return amounts;
 
   // ── 4) Red + token ─────────────────────────────────────────────────────

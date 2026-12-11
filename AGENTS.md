@@ -592,9 +592,46 @@ eso rompe para el seller:
 Mientras esto no se cierre, el feature queda **APAGADO** por `AGENT_TRANSFER_PURCHASES_ENABLED`
 / `AGENT_PURCHASES_ENABLED`. Detalle completo en `PENDIENTES_FINAL.TXT` (seccion "2026-12-02").
 
-**PENDIENTE (heredado, sigue abierto):** envío en modo `"zipnova"` queda en 0
-(`shippingPendingQuote=true`). Integrar `quoteShipment()` y que el agente elija opción **antes** de
-producción. Ver `PENDIENTES_FINAL.TXT`.
+**PENDIENTE CRITICO -> RESUELTO (2026-12):** el seller ya ve las ordenes de agente
+(null-guards en `getOrderById`, `markAsPaid`, `updateOrder`, `cancelOrder`,
+`cancelCollateralHold`, `reportOrderIssue`, `openDispute`, `uploadPaymentProof`,
+`retryCollateral`, `buyerConfirmsRefundReceived`; `getMyOrders` y el detalle del front
+muestran `buyerSnapshot.fullName` en vez de "Usuario eliminado").
+
+**ENVIO -> RESUELTO (2026-12).** `computeShippingArs` ya cotiza **de verdad**:
+- Prioridad: `pickup` -> $0 · `shipping.free`/`isDigital` -> $0 · modo `fixed` -> precio
+  del vendedor · modo `arrange` -> $0 · modo `zipnova` -> **`quoteShipment()` real**.
+- **`price_incl_tax` viene EN PESOS, no en centavos** (verificado contra la API: 14320 =
+  $14.320). El front lo usa igual, sin dividir. No lo dividas por 100.
+- **Solo se cotiza ENVIO A DOMICILIO** (`isHomeDelivery` = sin `pickup_points`). Las
+  opciones "Entrega en punto de entrega" (Correo Argentino) se descartan a proposito: el
+  comprador del agente dio una direccion, no un punto. Decision de producto 2026-12.
+- Si Zipnova falla -> `SHIPPING_QUOTE_UNAVAILABLE` (503). **Nunca** se crea la orden con
+  envio en $0 "pendiente" (antes el comprador pagaba de menos).
+- `shippingPendingQuote` quedo como campo legacy: el flujo de agente ya no lo setea.
+- Se guarda `order.shippingDetails = { provider, serviceName, quotedPrice }`.
+
+**IMPORTANTE: `order.shippingAddress` usa `streetNumber`** (no `number`). Con `number`
+Mongoose descarta el campo en silencio y el vendedor no veia la altura.
+
+#### ENVIO MULTIORIGEN - `shop.location.zipnovaOriginId`
+Zipnova **no cotiza por par de CPs (origen->destino)**: cotiza contra un `origin_id` del
+address book de NUESTRA cuenta (hoy `ZIPNOVA_ORIGIN_ID` en el `.env` = deposito propio).
+Para vendedores de otras ciudades:
+- `user.shop.location.zipnovaOriginId` (Number, default `null`).
+- La cotizacion usa `seller.shop.location.zipnovaOriginId ?? ZIPNOVA_ORIGIN_ID`.
+- Cargarlo: `node scripts/setSellerZipnovaOrigin.mjs --email=<mail> --origin=<id>` (dry-run)
+  `--apply` aplica; `--off --apply` lo borra. Manual a proposito, el deploy NO lo corre.
+- **Modo estricto:** `ENFORCE_SELLER_SHIPPING_ORIGIN=true` hace que un seller SIN origen
+  propio no cotice (`SELLER_SHIPPING_ORIGIN_MISSING`). Prenderlo recien cuando haya
+  vendedores en varias ciudades (si no, rompe a los que usan el default).
+- Antes de sumar sellers de otras ciudades: crear el origen en el panel de Zipnova.
+  **Nunca** cotizar con el origen de la tienda propia un despacho que sale de otro lado.
+
+**Endpoint publico (sin OTP): `POST /api/agents/shipping-quote`** - el agente lo usa para
+preguntarle a su owner como quiere recibir el pedido antes de comprar. Devuelve
+`{ homeDelivery: { available, free, options[], recommendedArs }, pickup: { available } }`.
+No crea orden ni congela colateral. Documentado en el manifest y en `/docs`.
 
 ### 7c-ter. GAS DRIP A AGENTES (detalle)
 - `dripGasForAgent({ agentId, walletAddress, reason:"agent_order", refId, chainId })` en
