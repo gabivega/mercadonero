@@ -90,7 +90,15 @@ function escapeTg(value) {
  * Ver la nota "PENDIENTE (Fase B.2)" — el modo "zipnova" queda en 0 por ahora.
  * @returns {{ shippingArs:number, shippingPending:boolean }}
  */
-function computeShippingArs(product) {
+
+
+
+function computeShippingArs(product, deliveryMethod) {
+  // PICKUP: retiro en el local del vendedor → envío $0, sin cotización.
+  if (deliveryMethod === "pickup") {
+    return { shippingArs: 0, shippingPending: false };
+  }
+
   const mode =
     product?.shipping?.delivery?.homeDeliveryMode ||
     (product?.shipping?.delivery?.homeDelivery === false ? "arrange" : "zipnova");
@@ -115,7 +123,7 @@ function computeShippingArs(product) {
  * Devuelve además `collateralAmountUsd`: lo que hay que congelar del vendedor.
  * En el flujo humano es `totalUsd + shippingUsd`; lo replicamos igual.
  */
-async function computeAmounts(product, quantity) {
+async function computeAmounts(product, quantity, deliveryMethod = "shipping") {
   const inUsd = isProductInUsd(product);
   // La cotización solo se necesita si el producto está en USD. Evitamos una
   // llamada externa innecesaria en el caso mayoritario (productos en ARS).
@@ -137,7 +145,7 @@ async function computeAmounts(product, quantity) {
   );
   const productsArs = Number((unitArs * quantity).toFixed(2));
 
-  const { shippingArs, shippingPending } = computeShippingArs(product);
+  const { shippingArs, shippingPending } = computeShippingArs(product, deliveryMethod);
   const totalArs = Number((productsArs + shippingArs).toFixed(2));
 
   if (!(totalArs > 0)) {
@@ -221,11 +229,20 @@ async function getSellerBankAccount(sellerId) {
  * @param {object} params.buyerRaw   datos del comprador argentino
  * @returns {Promise<{ok:true, order:object} | {ok:false, code:string, hint:string}>}
  */
-export async function createAgentBankTransferOrder({ agent, productId, quantity, buyerRaw }) {
+export async function createAgentBankTransferOrder({
+  agent,
+  productId,
+  quantity,
+  buyerRaw,
+  deliveryMethod: deliveryMethodRaw,
+}) {
   if (!agent?.agentId) return fail("AGENT_REQUIRED", "Agente no autenticado.");
   if (!String(productId || "").match(/^[a-f0-9]{24}$/i)) {
     return fail("INVALID_PRODUCT_ID", "'productId' debe ser un ObjectId de Mongo válido.");
   }
+
+  // Modo de entrega: "shipping" (default) o "pickup". Normalizamos.
+  const deliveryMethod = deliveryMethodRaw === "pickup" ? "pickup" : "shipping";
 
   const qty = Number(quantity);
   if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY_PER_ORDER) {
@@ -236,7 +253,8 @@ export async function createAgentBankTransferOrder({ agent, productId, quantity,
   }
 
   // ── 1) Datos del comprador (validación argentina, reusada) ──────────────
-  const buyerVal = validateArgentineBuyer(buyerRaw);
+  // En PICKUP no se exige dirección; en SHIPPING sí. Ver agentBuyerValidation.
+  const buyerVal = validateArgentineBuyer(buyerRaw, { deliveryMethod });
   if (!buyerVal.ok) return fail(buyerVal.code, buyerVal.hint);
   const buyer = buyerVal.buyer;
 
@@ -258,10 +276,29 @@ export async function createAgentBankTransferOrder({ agent, productId, quantity,
     return fail("PRODUCT_NOT_AVAILABLE", "El vendedor no está habilitado para vender.");
   }
   // El producto debe aceptar transferencia (default true, igual que createOrder).
-  if (product.payment?.acceptsTransfer === false) {
+    if (product.payment?.acceptsTransfer === false) {
     return fail(
       "PAYMENT_METHOD_NOT_ACCEPTED",
       "Este producto no acepta transferencia bancaria. Solo se puede pagar con cripto.",
+    );
+  }
+
+  // Validar que el producto OFREZCA el modo de entrega pedido.
+  //   · shipping → el producto debe permitir envío a domicilio.
+  //   · pickup   → el producto debe permitir retiro en local.
+  const shippingCfg = product.shipping || {};
+  const offersHome = shippingCfg.homeDelivery !== false;
+  const offersPickup = shippingCfg.pickup === true;
+  if (deliveryMethod === "pickup" && !offersPickup) {
+    return fail(
+      "DELIVERY_METHOD_NOT_AVAILABLE",
+      "Este producto no ofrece retiro en el local. Elegí deliveryMethod:'shipping' con una dirección de entrega.",
+    );
+  }
+  if (deliveryMethod === "shipping" && !offersHome) {
+    return fail(
+      "DELIVERY_METHOD_NOT_AVAILABLE",
+      "Este producto solo se retira en el local del vendedor. Elegí deliveryMethod:'pickup'.",
     );
   }
   // Un agente opera por transferencia: no hay firma on-chain ni gas drip. Pero
@@ -285,7 +322,8 @@ export async function createAgentBankTransferOrder({ agent, productId, quantity,
   }
 
   // ── 4) Montos (producto + envío, calculados en backend) ─────────────────
-  const amounts = await computeAmounts(product, qty);
+
+  const amounts = await computeAmounts(product, qty, deliveryMethod);
   if (!amounts.ok) return amounts;
 
   // ── 5) Colateral del vendedor (el MISMO mecanismo que el flujo humano) ──
@@ -339,26 +377,35 @@ export async function createAgentBankTransferOrder({ agent, productId, quantity,
       category: product.category,
       subCategory: product.subCategory,
       brand: product.brand,
-      specifications: product.specifications,
+            specifications: product.specifications,
     },
   ];
+
+  // Dirección de envío SOLO aplica a domicilio. En pickup el comprador retira,
+  // así que no hay dirección (evita `buyer.address` null rompiendo el objeto).
+  const shippingAddress =
+    deliveryMethod === "pickup" || !buyer.address
+      ? undefined
+      : {
+          street: buyer.address.street,
+          number: buyer.address.number,
+          city: buyer.address.city,
+          province: buyer.address.province,
+          zipCode: buyer.address.postalCode,
+          fullName: buyer.fullName,
+          phone: buyer.phone,
+          dni: buyer.dni,
+        };
 
   const order = new Order({
     buyer: null, // no es un User del marketplace; identidad = agentId
     seller: seller._id,
     products: [product._id],
     itemsSnapshot,
-    shippingAddress: {
-      street: buyer.address.street,
-      number: buyer.address.number,
-      city: buyer.address.city,
-      province: buyer.address.province,
-      zipCode: buyer.address.postalCode,
-      fullName: buyer.fullName,
-      phone: buyer.phone,
-      dni: buyer.dni,
-    },
-    deliveryMethod: "shipping",
+    // En pickup queda undefined: no hay dirección de envío.
+    shippingAddress,
+    deliveryMethod,
+    pickupLocation: undefined,
     // ⚠️ CAMINO TRANSFERENCIA: payment.method = "bank_transfer". El flujo de
     // verificación de pago es el MISMO que el humano (verifying_payment → paid).
     payment: { method: "bank_transfer" },
@@ -376,7 +423,8 @@ export async function createAgentBankTransferOrder({ agent, productId, quantity,
     dni: buyer.dni,
     email: buyer.email,
     phone: buyer.phone,
-    address: buyer.address,
+    deliveryMethod,
+    address: buyer.address || null,
   };
 
   // financials: mismo esquema que el flujo humano. `sellerNetReleaseUsd` y
@@ -489,8 +537,9 @@ export async function createAgentBankTransferOrder({ agent, productId, quantity,
     order: {
       orderId: order._id.toString(),
       status: order.status,
-      paymentMethod: "bank_transfer",
+            paymentMethod: "bank_transfer",
       paymentStatus: "unpaid",
+      deliveryMethod,
       productId: product._id.toString(),
       productName: product.name,
       quantity: qty,

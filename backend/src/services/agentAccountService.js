@@ -36,6 +36,7 @@ import {
   sendWelcomeEmail,
   notifyAdminAgentFlood,
 } from "./agentEmailService.js";
+import { notifyAdmin } from "./telegramService.js";
 
 // ── CONSTANTES DE NEGOCIO ──────────────────────────────────────────────────
 export const OTP_TTL_MINUTES = 15;
@@ -585,7 +586,7 @@ export async function verifyAndCreateApiKey(body, ctx = {}) {
   });
   await agent.save();
 
-  // 6) Mail de bienvenida (fire-and-forget). Explica el modelo OTP-por-acción.
+    // 6) Mail de bienvenida (fire-and-forget). Explica el modelo OTP-por-acción.
   sendWelcomeEmail({
     ownerEmail: agent.ownerEmail,
     displayName: agent.displayName,
@@ -596,6 +597,22 @@ export async function verifyAndCreateApiKey(body, ctx = {}) {
   }).catch((err) => {
     console.error("[Agent] Falló welcome email:", err?.message || err);
   });
+
+  // 6-bis) Avisar al admin por TELEGRAM que un agente quedó activo.
+  // Así nos enteramos cuando un LLM real se registra (no solo cuando compra).
+  // Fire-and-forget: nunca bloquea la verificación. El evento
+  // `agent_registered` se puede apagar desde el panel de Telegram.
+  notifyAdmin("agent_registered", {
+    header: "🤖 <b>Nuevo agente IA verificado</b>",
+    lines: [
+      `Nombre: <b>${String(agent.displayName || "").slice(0, 120)}</b>`,
+      `agentId: <code>${agent.agentId}</code>`,
+      `Email agente: ${agent.email}`,
+      `Owner: ${agent.ownerEmail}`,
+      `País: ${agent.country || "—"}`,
+    ],
+    data: { agentId: agent.agentId },
+  }).catch(() => {});
 
   // 7) Respuesta: SIN apiKey. El agente ya puede pedir OTPs de acción.
   return {

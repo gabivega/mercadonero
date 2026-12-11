@@ -124,11 +124,20 @@ function fail(code, hint) {
  *
  * @returns {{ok:true, buyer:object} | {ok:false, code:string, hint:string}}
  */
-export function validateArgentineBuyer(raw) {
+export function validateArgentineBuyer(raw, opts = {}) {
+  // Modo de entrega: "shipping" (envío a domicilio) o "pickup" (retiro en el
+  // local del vendedor). Default "shipping" para no romper llamadas viejas.
+  // En PICKUP no se envía nada: el comprador retira. Por eso NO exigimos
+  // calle/número/ciudad/CP (no tendría sentido), pero SÍ identidad (nombre,
+  // DNI, teléfono) porque se entrega a una persona concreta.
+  const deliveryMethod = opts.deliveryMethod === "pickup" ? "pickup" : "shipping";
+
   if (!raw || typeof raw !== "object") {
     return fail(
       "INVALID_BUYER_DATA",
-      "Falta el objeto 'buyer'. Mandá { fullName, dni, phone, address:{street,number,city,province,postalCode} }.",
+      deliveryMethod === "pickup"
+        ? "Falta el objeto 'buyer'. Mandá { fullName, dni, phone } (retiro en local)."
+        : "Falta el objeto 'buyer'. Mandá { fullName, dni, phone, address:{street,number,city,province,postalCode} }.",
     );
   }
 
@@ -164,6 +173,23 @@ export function validateArgentineBuyer(raw) {
     );
   }
 
+  // ── PICKUP: identidad basta, NO se pide dirección de envío. ──
+  if (deliveryMethod === "pickup") {
+    return {
+      ok: true,
+      buyer: {
+        fullName,
+        dni,
+        email: email || "",
+        phone,
+        deliveryMethod: "pickup",
+        // address ausente a propósito (retiro en local).
+        address: null,
+      },
+    };
+  }
+
+  // ── SHIPPING: dirección completa obligatoria ──
   const addr = raw.address;
   if (!addr || typeof addr !== "object") {
     return fail(

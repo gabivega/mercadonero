@@ -1097,32 +1097,37 @@ router.post(
   verifyAgentOtp(OTP_PURPOSE.CREATE_ORDER),
   async (req, res) => {
     try {
-      const { productId, quantity = 1, buyer } = req.body || {};
+            const { productId, quantity = 1, buyer, deliveryMethod } = req.body || {};
       const result = await createAgentBankTransferOrder({
         agent: req.agent,
         productId,
         quantity,
         buyerRaw: buyer,
+        deliveryMethod,
       });
       if (!result.ok) {
-        const status =
+                const status =
           result.code === "PRODUCT_NOT_FOUND"
             ? 404
             : result.code === "PRODUCT_NOT_AVAILABLE"
               ? 409
               : result.code === "PAYMENT_METHOD_NOT_ACCEPTED"
                 ? 409
-                : result.code === "INSUFFICIENT_STOCK"
+                : result.code === "DELIVERY_METHOD_NOT_AVAILABLE"
                   ? 409
-                  : result.code === "SELLER_COLLATERAL_INSUFFICIENT"
-                    ? 503
-                    : result.code === "USD_RATE_UNAVAILABLE"
+                  : result.code === "INSUFFICIENT_STOCK"
+                    ? 409
+                    : result.code === "SELLER_COLLATERAL_INSUFFICIENT"
                       ? 503
-                      : result.code === "SELLER_BANK_ACCOUNT_MISSING"
+                      : result.code === "SELLER_WALLET_MISSING"
                         ? 503
-                        : result.code === "COLLATERAL_LOCK_FAILED"
+                        : result.code === "USD_RATE_UNAVAILABLE"
                           ? 503
-                          : 400;
+                          : result.code === "SELLER_BANK_ACCOUNT_MISSING"
+                            ? 503
+                            : result.code === "COLLATERAL_LOCK_FAILED"
+                              ? 503
+                              : 400;
         return sendError(res, status, result.code, result.hint);
       }
       return res.status(201).json({ success: true, ...result.order });

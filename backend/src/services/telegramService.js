@@ -69,7 +69,7 @@ export const EVENT_CATALOG = {
   // ── Agentes IA ─
   // Registro/verificación de un agente. Off por defecto: en fase de pruebas
   // se registran varios y no queremos ruido. El admin lo prende si quiere.
-  agent_registered: { label: "Agente IA registrado", default: false, group: "Agentes IA" },
+  agent_registered: { label: "Agente IA registrado (verificado)", default: true, group: "Agentes IA" },
     // Alerta de flood: muchos registros en poco tiempo. IMPORTANTE que arranque
   // OFF y que el admin lo prenda en el panel: es la señal del circuit breaker.
   agent_flood: { label: "Posible flood de agentes (circuit breaker)", default: false, group: "Agentes IA" },

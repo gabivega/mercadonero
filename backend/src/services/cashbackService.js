@@ -2,6 +2,54 @@
 import CashbackConfig from "../models/CashbackConfig.js";
 import User from "../models/User.js";
 import Order from "../models/Order.js";
+import AgentAccount from "../models/AgentAccount.js";
+
+/**
+ * Resuelve a QUIÉN se le acredita el cashback de una orden.
+ *
+ * Caso HUMANO (default): el comprador es un User de Mongo → `order.buyer`.
+ * Caso AGENTE IA (Fase B): la orden tiene `buyer = null` (el agente no es un
+ * User). El "comprador" real es el OWNER humano del agente, que sí suele tener
+ * cuenta. Lo resolvemos por email, en este orden de preferencia:
+ *   1) `buyerSnapshot.email` (el email que cargó el agente al comprar).
+ *   2) `AgentAccount.ownerEmail` (el dueño del agente que disparó la orden).
+ *
+ * ⚠️ Si NINGÚN email matchea con un User, devolvemos null y el cashback NO se
+ * acredita (se loguea). Es deliberado: no inventamos cuentas. Para que el
+ * owner cobre su 2.5%, tiene que tener cuenta con ESE email.
+ *
+ * @returns {Promise<{user: object|null, reason?: string}>}
+ */
+async function resolveCashbackBeneficiary(order) {
+  // 1) Flujo humano: comprador directo.
+  if (order?.buyer) {
+    const buyer = await User.findById(order.buyer);
+    if (buyer) return { user: buyer };
+    return { user: null, reason: "comprador_no_encontrado" };
+  }
+
+  // 2) Orden de AGENTE (buyer null): el beneficiario es el OWNER humano.
+  const snapEmail = String(order?.buyerSnapshot?.email || "").trim().toLowerCase();
+  if (snapEmail) {
+    const bySnap = await User.findOne({ email: snapEmail });
+    if (bySnap) return { user: bySnap };
+  }
+
+  let ownerEmail = "";
+  if (order?.createdByAgent) {
+    const agent = await AgentAccount.findOne({ agentId: order.createdByAgent })
+      .select("ownerEmail")
+      .lean();
+    ownerEmail = String(agent?.ownerEmail || "").trim().toLowerCase();
+  }
+  if (ownerEmail) {
+    const byOwner = await User.findOne({ email: ownerEmail });
+    if (byOwner) return { user: byOwner };
+  }
+
+  // Sin cuenta que cobre: no acreditamos (ver nota del helper).
+  return { user: null, reason: "owner_sin_cuenta" };
+}
 
 /**
  * Obtiene (y crea si hace falta) el documento de configuración global.
@@ -88,9 +136,16 @@ export async function accrueCashbackForOrder(order) {
     return { success: false, applied: false, reason: "ya_acreditado" };
   }
 
-  const buyer = await User.findById(order.buyer);
+    // Resolver a quién se le acredita: comprador humano (order.buyer) o, para
+  // órdenes de agente (buyer null), el OWNER humano por email. Ver helper.
+  const { user: buyer, reason: beneficiaryReason } =
+    await resolveCashbackBeneficiary(order);
   if (!buyer) {
-    return { success: false, applied: false, reason: "comprador_no_encontrado" };
+    return {
+      success: false,
+      applied: false,
+      reason: beneficiaryReason || "comprador_no_encontrado",
+    };
   }
 
   const params = await resolveCashbackParams(buyer);
@@ -133,8 +188,9 @@ export async function accrueCashbackForOrder(order) {
     },
   );
 
-  console.log(
-    `[Cashback] Acreditado ${earnedUsd} USDT a buyer ${buyer._id} por orden ${order._id}`,
+    console.log(
+    `[Cashback] Acreditado ${earnedUsd} USDT a ${buyer._id} ` +
+      `(${order.buyer ? "comprador" : "owner de agente"}) por orden ${order._id}`,
   );
   return { success: true, applied: true, earnedUsd };
 }
