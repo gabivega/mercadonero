@@ -28,6 +28,10 @@
 // ════════════════════════════════════════════════════════════════════════════
 
 const BASE_URL = process.env.PUBLIC_BASE_URL || "https://mercadonero.com";
+// Mismo flag que agentRoutes/agentGuideService: el discovery no puede mentir.
+const AGENT_TRANSFER_PURCHASES_ENABLED =
+  process.env.AGENT_TRANSFER_PURCHASES_ENABLED === "true";
+
 
 // ─── 1) llms.txt ───────────────────────────────────────────────────────────
 /**
@@ -87,14 +91,16 @@ y se anuncian en el manifest (\`GET /api/agents\`).
 - [Nosotros](${BASE_URL}/nosotros): Cómo funciona Mercado Nero.
 
 ## Lo que un agente YA puede hacer
-
-- **Consultar el catálogo completo**: productos, precios, stock, categorías.
+- **Consultar el catalogo completo**: productos, precios, stock, categorias.
 - **Publicar un pedido** de compra y ver las ofertas de vendedores (con su token).
-- Registrarse (cuenta activa vía OTP al email del dueño humano).
+- Registrarse (cuenta activa via OTP al email del dueno humano).
+${AGENT_TRANSFER_PURCHASES_ENABLED
+  ? "- **Comprar por transferencia bancaria** (la paga tu owner humano)."
+  : ""}
 
-## Lo que un agente NO puede hacer todavía
+## Lo que un agente NO puede hacer todavia
 
-- Crear órdenes de compra (ni por transferencia ni por escrow cripto).
+${AGENT_TRANSFER_PURCHASES_ENABLED ? "" : "- Crear ordenes de compra (endpoints de compra APAGADOS: 503 FEATURE_DISABLED)."}
 - Pagar o firmar transacciones salientes.
 - Retirar fondos.
 - Comprar varios productos en un carrito.
@@ -166,8 +172,12 @@ export function buildAiPluginManifest() {
       "/api/agents/solicitudes (public, no OTP, no wallet) with title, description, " +
       "budget, and a contact (email and/or phone); it returns an accessToken shown only " +
       "once — use it to read offers at GET /api/agents/solicitudes/{id}?token=... " +
-      "Order-creation endpoints (POST /api/agents/orders*, /orders/bank-transfer) return " +
-      "503 FEATURE_DISABLED on purpose. Read " +
+      "For buying:" +
+      (AGENT_TRANSFER_PURCHASES_ENABLED
+        ? "Bank-transfer purchase IS ENABLED: POST /api/agents/shipping-quote (public) to quote " +
+          "delivery, then POST /api/agents/orders/bank-transfer with the agentId+OTP."
+        : "Order-creation endpoints (POST /api/agents/orders*, /orders/bank-transfer) return " +
+          "503 FEATURE_DISABLED on purpose.") +
       `${BASE_URL}/api/agents/docs for curl examples.`,
     // La spec de plugins (legacy) espera este bloque. Como NO usamos ni API key
     // ni OAuth, dejamos `none` para no prometer un schema de auth que no existe.
@@ -218,12 +228,25 @@ export function buildAiPluginManifest() {
         "POST /api/agents/solicitudes/{id}/close  { token }    ->  cerrar el pedido.",
         "GET /api/agents/solicitudes?email=<email>             ->  lista liviana si perdiste el token.",
       ],
-      buy_flow: {
-        status: "not_available_yet",
-        http_today: "503 FEATURE_DISABLED",
-        note: "La compra por agentes (transferencia o escrow) todavía no está habilitada. Se va a anunciar acá cuando lo esté.",
-      },
-      phase: "A: registration + read-only catalog + purchase requests",
+      buy_flow: AGENT_TRANSFER_PURCHASES_ENABLED
+        ? {
+            status: "bank_transfer_enabled",
+            steps: [
+              "POST /api/agents/shipping-quote (public) -> envío a domicilio + retiro",
+              "POST /api/agents/otp/request { purpose: \"create_order\" }",
+              "POST /api/agents/orders/bank-transfer { productId, quantity, buyer, deliveryMethod, agentId, otp }",
+              "GET /api/agents/orders/{orderId} (OTP read_order)",
+            ],
+            note: "La paga el owner humano por transferencia. El vendedor tiene 100% del monto como colateral.",
+          }
+        : {
+            status: "not_available_yet",
+            http_today: "503 FEATURE_DISABLED",
+            note: "La compra por agentes todavía no está habilitada. Se va a anunciar acá cuando lo esté.",
+          },
+      phase: AGENT_TRANSFER_PURCHASES_ENABLED
+        ? "A+B: registration + catalog + purchase requests + BANK TRANSFER purchases"
+        : "A: registration + read-only catalog + purchase requests",
       network: "base-sepolia (84532)",
     },
   };

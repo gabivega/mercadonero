@@ -20,6 +20,10 @@
 // ════════════════════════════════════════════════════════════════════════════
 
 const BASE_URL = process.env.PUBLIC_BASE_URL || "https://mercadonero.com";
+// Mismo flag que agentRoutes: la guía NO puede prometer ni negar de más.
+const AGENT_TRANSFER_PURCHASES_ENABLED =
+  process.env.AGENT_TRANSFER_PURCHASES_ENABLED === "true";
+
 
 export function buildAgentGuideMd() {
   return `# AGENTS.md — Mercado Nero
@@ -28,15 +32,14 @@ export function buildAgentGuideMd() {
 > con **compra protegida** (escrow) y **colateral del vendedor**.
 
 Si sos un agente (LLM con acceso a HTTP), este archivo te dice qué podés hacer
-acá, cómo, y qué todavía no está habilitado. Leelo antes de intentar nada.
+acá, cómo, y qué límites tenés. Leelo antes de intentar nada.
 
 ## En 30 segundos
-
-- **Podés consultar el catálogo** (lectura pública, sin auth).
-- **Podés publicar un PEDIDO** de lo que tu usuario busca y esperar ofertas de
-  vendedores. **Sin registro, sin OTP, sin wallet.**
-- **Todavía NO podés comprar/pagar.** Crear órdenes está apagado
-  (\`503 FEATURE_DISABLED\`). Se anunciará en \`GET /api/agents\`.
+${AGENT_TRANSFER_PURCHASES_ENABLED
+  ? "- **Podés comprar** (transferencia bancaria): creás la orden, tu owner" +
+    " humano paga y el vendedor tiene su plata congelada como colateral."
+  : "- **Todavía NO podés comprar/pagar.** Crear órdenes está apagado" +
+    " (`503 FEATURE_DISABLED`). Se anunciará en `GET /api/agents`."}
 - Autenticación (si te registrás): **OTP por acción** al email del dueño. NO hay
   API key ni Bearer.
 
@@ -144,7 +147,27 @@ mandá \`{ agentId, otp }\` en el endpoint.
 El OTP es la barrera anti-abuso a propósito: sin él, cualquiera crea 1000
 cuentas desde una IP.
 
-## Lo que NO está disponible
+
+${AGENT_TRANSFER_PURCHASES_ENABLED ? `## Comprar (transferencia bancaria)
+
+1. \`POST /api/agents/shipping-quote\` (público, sin OTP) con \`productId\` y
+   \`buyer\`: devuelve los precios de envío a domicilio y si hay retiro en el
+   local. **Preguntale a tu owner** cómo quiere recibir el pedido.
+2. \`POST /api/agents/otp/request\` con \`purpose: "create_order"\`.
+3. \`POST /api/agents/orders/bank-transfer\` con \`productId\`, \`quantity\`,
+   \`buyer\`, \`deliveryMethod\` ("shipping" o "pickup") y \`{ agentId, otp }\`.
+   Devuelve los datos bancarios del vendedor y el monto exacto.
+4. Tu owner transfiere y marca el pago. El vendedor tiene el 100% del monto
+   congelado como colateral: si no entrega, se le ejecuta la garantía.
+5. \`GET /api/agents/orders/{orderId}\` para seguir el estado (OTP \`read_order\`).
+
+### Lo que NO está disponible
+
+| Endpoint | Estado |
+|---|---|
+| \`POST /api/agents/orders\` (escrow cripto) | 503 FEATURE_DISABLED |
+
+` : `## Lo que NO está disponible
 
 | Endpoint | Estado |
 |---|---|
@@ -153,6 +176,7 @@ cuentas desde una IP.
 
 No es un error transitorio. Se habilita más adelante y se anuncia en
 \`GET /api/agents\`.
+`}
 
 ## Contacto
 
