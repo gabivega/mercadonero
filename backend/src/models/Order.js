@@ -220,6 +220,27 @@ const orderSchema = new Schema(
     // espera) desde esta marca. A diferencia de 'updatedAt', esta fecha queda
     // congelada al momento de la notificación aunque la orden se toque luego.
     verifyingPaymentNotifiedAt: { type: Date, default: null },
+    // ── QUIÉN notificó el pago (auditoría) ──
+    // En órdenes HUMANAS lo notifica el comprador desde la app. En órdenes de
+    // AGENTE IA no hay User comprador: lo notifica el AGENTE (su owner humano
+    // transfirió y se lo dijo) vía POST /api/agents/orders/:id/payment-reported.
+    // Sin este campo, al vendedor le llega "el comprador notificó el pago" en
+    // una orden donde no existe comprador humano en la plataforma: confunde y
+    // dificulta la conciliación del CBU. Valores: "buyer" | "seller" | "agent".
+    paymentNotifiedBy: {
+      type: String,
+      enum: ["buyer", "seller", "agent"],
+      default: null,
+    },
+    // Esperanza de idempotencia de la notificación del AGENTE: si el agente
+    // reintenta (red inestable, timeout), NO queremos duplicar mails ni
+    // notificaciones al vendedor. Guardamos el `reference` que mandó (código de
+    // transferencia / dígitos del CBU / lo que tenga) y la hora del último aviso.
+    agentPaymentReport: {
+      reference: { type: String, default: null },
+      reportedAt: { type: Date, default: null },
+      agentId: { type: String, default: null },
+    },
     completedAt: { type: Date }, // Cierre final (disparo de Smart Contract)
     // ── BUFFER DE SEGURIDAD ANTES DE LIBERAR LA GARANTÍA ──
     // Cuando el comprador marca la orden como recibida, NO pasa directo a

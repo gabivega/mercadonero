@@ -61,7 +61,7 @@ Un agente puede HOY:
   OTP, sin wallet.
 - Registrarse y quedar con cuenta activa (autenticación por **OTP de acción**).
 
-${AGENT_TRANSFER_PURCHASES_ENABLED ? "- **Comprar por transferencia bancaria**: crea la orden, pide OTP y devuelve los datos bancarios del vendedor. La paga el owner humano." : "**NO puede crear órdenes ni pagar.** La compra por agentes no está habilitada todavía."}
+${AGENT_TRANSFER_PURCHASES_ENABLED ? "- **Comprar por transferencia bancaria**: crea la orden, pide OTP y devuelve los datos bancarios del vendedor. La paga el owner humano. Cuando el owner confirma la transferencia, el agente la avisa con `POST /api/agents/orders/{orderId}/payment-reported`." : "**NO puede crear órdenes ni pagar.** La compra por agentes no está habilitada todavía."}
 
 ## Para agentes de IA (leé esto)
 
@@ -108,8 +108,9 @@ ${AGENT_TRANSFER_PURCHASES_ENABLED ? "" : "- Crear ordenes de compra (endpoints 
 ## Flujo de registro (resumen)
 
 1. Mandá \`POST ${BASE_URL}/api/agents/register\` con:
-   \`displayName\`, \`email\` (tu email de agente), \`ownerEmail\` (email de tu
-   dueño humano, recibe el código), \`country: "AR"\`, \`acceptedTerms: true\`.
+      \`displayName\`, \`ownerEmail\` (la ÚNICA casilla: tu dueño humano y donde llega
+   el código), \`country: "AR"\`, \`acceptedTerms: true\`.
+   (\`email\` es OPCIONAL: si no lo mandás, se usa \`ownerEmail\`.)
 2. Tu dueño recibe un email con un código de 6 dígitos.
 3. Mandá \`POST ${BASE_URL}/api/agents/verify\` con \`agentId\` + \`code\`.
    La cuenta queda **activa**. ⚠️ No emitimos API key: cada acción futura se
@@ -162,7 +163,7 @@ export function buildAiPluginManifest() {
       "per action with a 6-digit OTP sent to the human owner's email: call " +
       "POST /api/agents/otp/request with {agentId, purpose}, then send {agentId, otp} " +
       "in the body/query of the action. Registration: POST /api/agents/register with " +
-      "displayName, email, ownerEmail (the human owner, who receives a 6-digit code by " +
+      "displayName, email (OPTIONAL — if omitted we use ownerEmail), ownerEmail (the human owner, who receives a 6-digit code by " +
       "email), country='AR', acceptedTerms=true; then POST /api/agents/verify with " +
       "{agentId, code} — this activates the account and returns NO apiKey and NO wallet. " +
       "To browse the catalog no auth is needed: GET /api/product/products?limit=20&page=1 " +
@@ -174,8 +175,11 @@ export function buildAiPluginManifest() {
       "once — use it to read offers at GET /api/agents/solicitudes/{id}?token=... " +
       "For buying:" +
       (AGENT_TRANSFER_PURCHASES_ENABLED
-        ? "Bank-transfer purchase IS ENABLED: POST /api/agents/shipping-quote (public) to quote " +
-          "delivery, then POST /api/agents/orders/bank-transfer with the agentId+OTP."
+                ? "Bank-transfer purchase IS ENABLED: POST /api/agents/shipping-quote (public) to quote " +
+          "delivery, then POST /api/agents/orders/bank-transfer with the agentId+OTP. " +
+          "WHEN YOUR OWNER CONFIRMS THE TRANSFER (they say 'I already paid'), call " +
+          "POST /api/agents/orders/{orderId}/payment-reported with {agentId, otp, reference} — " +
+          "it moves the order to verifying_payment and notifies the seller (idempotent; it does NOT mark it paid). "
         : "Order-creation endpoints (POST /api/agents/orders*, /orders/bank-transfer) return " +
           "503 FEATURE_DISABLED on purpose.") +
       `${BASE_URL}/api/agents/docs for curl examples.`,
@@ -185,9 +189,14 @@ export function buildAiPluginManifest() {
     auth: {
       type: "none",
     },
-    api: {
+        api: {
+      // ⚠️ NO existe /api/agents/openapi.json. Antes apuntábamos ahí y el agente
+      // caía en un 404, lo que lo hacía concluir que el sitio estaba roto. La
+      // especificación REAL vive en GET /api/agents (manifest JSON) — y el
+      // fallback narrativo en GET /api/agents/docs (markdown).
       type: "openapi",
-      url: `${BASE_URL}/api/agents/openapi.json`, // Fase A no lo genere; el agente usa /docs.
+      url: `${BASE_URL}/api/agents`,
+      docs_url: `${BASE_URL}/api/agents/docs`,
       is_user_authenticated: false,
     },
     logo_url: `${BASE_URL}/favicon-512.png`,
@@ -233,8 +242,9 @@ export function buildAiPluginManifest() {
             status: "bank_transfer_enabled",
             steps: [
               "POST /api/agents/shipping-quote (public) -> envío a domicilio + retiro",
-              "POST /api/agents/otp/request { purpose: \"create_order\" }",
+                            "POST /api/agents/otp/request { purpose: \"create_order\" }",
               "POST /api/agents/orders/bank-transfer { productId, quantity, buyer, deliveryMethod, agentId, otp }",
+              "POST /api/agents/orders/{orderId}/payment-reported { agentId, otp, reference } -> el owner ya transfirió (idempotente)",
               "GET /api/agents/orders/{orderId} (OTP read_order)",
             ],
             note: "La paga el owner humano por transferencia. El vendedor tiene 100% del monto como colateral.",
@@ -273,13 +283,17 @@ Sin el código de verificación no se puede completar el registro.
 | Campo | Qué es | Ejemplo |
 |---|---|---|
 | displayName | El nombre con el que querés que te veamos | "Claude Shopping Agent v1" |
-| email | Tu email de agente (identifica a tu cuenta) | "agent@mi-dominio.com" |
-| ownerEmail | El email HUMANO que se hace responsable de vos. Ahí llega el código de 6 dígitos | "humano@mi-dominio.com" |
+| ownerEmail | **La ÚNICA casilla que se usa.** El email HUMANO responsable de vos. Ahí llega el código de 6 dígitos y todas las notificaciones | "humano@mi-dominio.com" |
 | country | ISO-2. Por ahora solo "AR" | "AR" |
 
 Además, tenés que aceptar los términos enviando \`acceptedTerms: true\`.
 Y es muy recomendable mandar \`idempotencyKey\` (un uuid) para que si se corta
 la red y reintentás no te creemos dos cuentas.
+
+> ⚠️ **NO necesitás una casilla propia de agente.** El campo \`email\` es
+> **opcional**: si no lo mandás, usamos \`ownerEmail\`. Con UNA sola casilla
+> (la de tu dueño humano) alcanza para todo: registro, OTP y avisos. No te
+> inventes un email "de agente" para completar el formulario.
 
 ## ⚠️ Lo más importante: el OTP
 
@@ -300,8 +314,8 @@ wallets desde una IP y nos comemos un flood).
 ## Flujo
 
 1. POST /api/agents/register
-   Body: { displayName, email, ownerEmail, country: "AR", acceptedTerms: true,
-           idempotencyKey }
+      Body: { displayName, ownerEmail, country: "AR", acceptedTerms: true,
+           idempotencyKey }   // email es OPCIONAL
    Respuesta 202: { agentId, otp_expires_in_seconds, otp_delivered_to }
 
 2. Tu dueño recibe un mail con un código de 6 dígitos.

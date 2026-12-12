@@ -157,9 +157,39 @@ ${AGENT_TRANSFER_PURCHASES_ENABLED ? `## Comprar (transferencia bancaria)
 3. \`POST /api/agents/orders/bank-transfer\` con \`productId\`, \`quantity\`,
    \`buyer\`, \`deliveryMethod\` ("shipping" o "pickup") y \`{ agentId, otp }\`.
    Devuelve los datos bancarios del vendedor y el monto exacto.
-4. Tu owner transfiere y marca el pago. El vendedor tiene el 100% del monto
-   congelado como colateral: si no entrega, se le ejecuta la garantía.
-5. \`GET /api/agents/orders/{orderId}\` para seguir el estado (OTP \`read_order\`).
+4. Tu owner transfiere el monto exacto al CBU del vendedor.
+5. **Tu owner te dice "ya transferí" → vos se lo avisás a la plataforma:**
+   \`POST /api/agents/orders/{orderId}/payment-reported\` con
+   \`{ agentId, otp, reference? }\`. La orden pasa a \`verifying_payment\` y el
+   **vendedor** recibe el aviso para verificar el ingreso.
+   ⚠️ Esto NO marca la orden como pagada: el vendedor la pasa a \`paid\` cuando
+   ve la plata. La llamada es **idempotente** (reintentar es seguro).
+   **No marques pagado sin que tu owner te lo confirme**: es su plata.
+6. El vendedor tiene el 100% del monto congelado como colateral: si no entrega,
+   se le ejecuta la garantía.
+7. \`GET /api/agents/orders/{orderId}\` para seguir el estado (OTP \`read_order\`).
+
+### Avisar el pago
+
+\`\`\`bash
+curl -X POST "${BASE_URL}/api/agents/orders/<orderId>/payment-reported" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "agentId": "agent_abc123...",
+    "otp": "123456",
+    "reference": "nro de operacion / CBU del vendedor / lo que tenga tu owner"
+  }'
+\`\`\`
+
+- Usá el **mismo OTP** (\`purpose: "create_order"\`) de la creación de la orden.
+- \`200\` con \`status: "verifying_payment"\` = aviso registrado.
+- \`200\` con \`alreadyReported: true\` = ya estaba avisado (no se duplica nada).
+- \`409 ORDER_EXPIRED\` = venció el plazo; si tu owner igual pagó, contactá a
+  soporte con el comprobante.
+
+**Cómo funcionaría la intervención de tu owner (regla simple):** preguntale y
+esperá su confirmación escrita ("ya transferí") antes de llamar al endpoint.
+Es su plata: nunca la declares pagada por tu cuenta.
 
 ### Lo que NO está disponible
 

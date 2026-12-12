@@ -9,6 +9,47 @@ vendedores, compra grupal (pools), referidos y cashback. Mercado argentino (ARS/
 
 ---
 
+## 0. ESTADO DEL PROYECTO Y PRIORIDAD #1 (leer antes de proponer trabajo)
+
+**Foco de NEGOCIO actual (2026-12): las ventas.** El sistema está construido
+(contratos, checkout, colateral, agentes, solicitudes), pero **todavía no se vendió nada**.
+Antes de agregar features, el trabajo prioritario es **cerrar el embudo de compra**:
+
+1. **Entrada de comprador (barrera más alta).** Hoy `ProductDetail.handleBuyNow` hace
+   `addToCart` + `navigate("/checkout/:sellerId")`, y `Checkout.jsx` corta con
+   `if (!authenticated || !dbUser) return <AuthOnboarding .../>`: **para comprar HAY que
+   crear cuenta Supabase + DNI + teléfono + dirección** ANTES de ver el precio final. Es lo
+   último que se toca del embudo y lo primero que abandona el comprador.
+2. **Vendedores.** Hoy vender es por invitación (`shop.approved`) y sin tienda propia
+   habilitada no hay nada visible. Ver §5b.
+3. **Cerrar el ciclo de una venta real end-to-end** (orden → pago → envío → confirmación
+   → liberación del colateral) en producción, no en testnet.
+
+> ⚠️ **Cambios de EMBUDO = decisión de producto, no de agente.** Tocar el checkout, la
+> caja o el onboarding sin pedido explícito rompe flujos auditados (§9). Si la tarea es
+> "mejorar la conversión", primero MEDIR: hoy no hay analítica de embudo; hay que elegir
+> una herramienta (GA4 / Plausible) **antes** de reescribir el embudo.
+
+### 0b. CHECKOUT — dónde están las barreras (mapa rápido)
+
+| Paso | Archivo | Qué bloquea |
+|---|---|---|
+| "Comprar ahora" / "Agregar" | `pages/ProductDetail.jsx` (`handleBuyNow`, `handleAddToCart`) | Nada: agrega al carrito y navega al checkout. |
+| Render del checkout | `pages/Checkout.jsx` (≈1468) | `if (!authenticated || !dbUser)` → monta `AuthOnboarding` (sin login no se ve el checkout). |
+| Buyer auth (modal) | `components/AuthOnboarding.jsx` | 3 pasos: login (magic link/OAuth), nombre+apellido+DNI+teléfono (`validateStep2`), dirección con CP real (`validateStep3`). Guarda con `PUT /api/user/update-profile`. |
+| Datos obligatorios | `Checkout.jsx` (`isProfileIncomplete`, `dataModalOpen`) | Si el perfil está incompleto abre un modal propio (paso 1: nombre/apellido/DNI/teléfono; paso 2: dirección). |
+| Confirmación | `Checkout.jsx` (`handleFinalConfirm` / `handleCryptoConfirm`) | `POST /api/order/create` con `verifyAuth` + `attachUser`: el usuario **YA existe** en Mongo con datos válidos. |
+| Métodos de pago | `Checkout.jsx` (`acceptsTransfer` / `acceptsCrypto`) | Requiere que TODOS los productos acepten el método (`product.payment`). |
+| Cripto | `handleCryptoConfirm` | Wallet Crossmint creada + saldo en la red elegida + gas drip. **Es la barrera más técnica.** |
+
+**Conclusión operativa:** *no existe* compra como invitado. El `buyer` de una `Order`
+humana es siempre un `User._id`; el único camino sin cuenta es la Agent API
+(`createdByAgent` + `buyerSnapshot`, §7c-bis). Un checkout de invitado exige definir a
+quién se le reembolsa, quién puede disputar y cómo ve los datos bancarios: es un
+**rediseño**, no un tweak.
+
+---
+
 ## 1. Stack
 
 - **Frontend:** React + Vite (`frontend/`). Entry en `src/`, rutas/estilos con Tailwind.
@@ -632,6 +673,36 @@ Para vendedores de otras ciudades:
 preguntarle a su owner como quiere recibir el pedido antes de comprar. Devuelve
 `{ homeDelivery: { available, free, options[], recommendedArs }, pickup: { available } }`.
 No crea orden ni congela colateral. Documentado en el manifest y en `/docs`.
+
+### 7c-bis-2. AVISO DE PAGO DEL AGENTE (cerró el ciclo de la venta) — 2026-12
+
+**El bug de negocio que cerró:** el agente creaba la orden, su owner transfería, y
+**nadie se enteraba**. El único camino era que el VENDEDOR entrara a la app y
+confirmara a mano (parche en `markAsPaid`). Si no miraba, la orden expiraba a los
+60 min con una transferencia REAL hecha y liberando su propio colateral.
+
+`POST /api/agents/orders/:orderId/payment-reported` (_service_
+`services/agentPaymentReportService.js`, flag `AGENT_TRANSFER_PURCHASES_ENABLED`).
+
+- **La regla del negocio:** el owner le dice al agente *"ya transferí"* → el agente
+  lo avisa. **Es la confirmación escrita del owner la que autoriza**, no el agente
+  por su cuenta. Eso debe decirse explícitamente en los docs (está en los 4 canales).
+- **NO marca `paid`.** Mueve `pending_payment → verifying_payment` y notifica al
+  **vendedor** (mail + in-app + Telegram al admin). `paid` lo pone el vendedor.
+- **Idempotente:** si la orden ya está en `verifying_payment`/`paid` responde
+  **200 con `alreadyReported: true`** (no duplica mails). Importante: un agente
+  con timeout de red reintenta.
+- **Auth:** reusa el OTP `purpose: "create_order"` de la creación. Es el paso
+  siguiente de la misma compra; un segundo código durante una venta de 60 min
+  generaría ~2 OTP por compra. ⚠️ PENDIENTE (§0 pendientes): un `purpose`
+  propio (`report_payment`) o la ventana de auth de 24 h.
+- **Guardas** (`scripts/testAgentPaymentReport.mjs`, sin DB): orden de OTRO agente
+  → 403 · crypto → 400 (el escrow se acredita solo) · `awaiting_collateral` → 409
+  · estado avanzado → 409 `INVALID_STATE` · `expiresAt` vencido → 409 `ORDER_EXPIRED`.
+- **Campos nuevos en `Order`** (si los borrás, Mongoose los descarta en silencio):
+  `paymentNotifiedBy` (`"buyer"|"seller"|"agent"`) y `agentPaymentReport.{reference,
+  reportedAt, agentId}`. El texto del owner va a `statusHistory[].comment`.
+- El flujo HUMANO (`markAsPaid`/`updateOrder`) **no se tocó**: sigue idéntico.
 
 ### 7c-ter. GAS DRIP A AGENTES (detalle)
 - `dripGasForAgent({ agentId, walletAddress, reason:"agent_order", refId, chainId })` en

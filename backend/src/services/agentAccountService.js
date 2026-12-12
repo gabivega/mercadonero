@@ -183,24 +183,33 @@ function validateRegisterPayload(body) {
     idempotencyKey,
   } = body || {};
 
-  if (!isValidEmail(email)) {
-    return {
-      ok: false,
-      error: {
-        code: "INVALID_EMAIL",
-        message: "El campo 'email' no es un email válido.",
-        hint: "Usá el formato nombre@dominio.com. Ver GET /api/agents/docs.",
-      },
-    };
-  }
-
-  if (!isValidEmail(ownerEmail)) {
+    if (!isValidEmail(ownerEmail)) {
     return {
       ok: false,
       error: {
         code: "INVALID_OWNER_EMAIL",
         message: "El campo 'ownerEmail' no es un email válido.",
         hint: "Es el email HUMANO responsable. Recibe el OTP y las alertas.",
+      },
+    };
+  }
+
+  // ⚠️ `email` es OPCIONAL (decisión de producto 2026-12).
+  // Antes era obligatorio y ESO confundía a los agentes: el registro pedía DOS
+  // casillas ("tu email de agente" + "el email de tu dueño") y un LLM sin
+  // casilla propia se inventaba una (`agente@mi-dominio.com`) o quedaba trabado
+  // preguntando cuál usar. Como el OTP y TODAS las notificaciones van a
+  // `ownerEmail`, no hace falta una segunda casilla: si `email` no viene, se
+  // usa `ownerEmail` como email de contacto del agente.
+  // Si SÍ viene, se valida (para no guardar basura en el índice único).
+  if (email != null && String(email).trim() !== "" && !isValidEmail(email)) {
+    return {
+      ok: false,
+      error: {
+        code: "INVALID_EMAIL",
+        message: "El campo 'email' (opcional) no es un email válido.",
+        hint:
+          "Podés omitirlo: si no lo mandás, usamos 'ownerEmail'. Ver GET /api/agents/docs.",
       },
     };
   }
@@ -250,12 +259,18 @@ function validateRegisterPayload(body) {
     };
   }
 
+    // `email` es opcional: si el agente no tiene casilla propia (lo normal para
+  // un LLM), se usa la del owner. Evita pedir DOS casillas y que el modelo se
+  // invente una o bloquee el registro preguntando cuál usar.
+  const normalizedOwnerEmail = normalizeEmail(ownerEmail);
+  const normalizedEmail = normalizeEmail(email) || normalizedOwnerEmail;
+
   return {
     ok: true,
     data: {
       displayName: displayName.trim().slice(0, 120),
-      email: normalizeEmail(email),
-      ownerEmail: normalizeEmail(ownerEmail),
+      email: normalizedEmail,
+      ownerEmail: normalizedOwnerEmail,
       country: countryNorm,
       idempotencyKey: String(idempotencyKey || "").trim().slice(0, 200),
     },

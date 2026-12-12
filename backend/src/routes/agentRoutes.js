@@ -69,6 +69,10 @@ import {
   createAgentBankTransferOrder,
   quoteAgentShipping,
 } from "../services/agentBankTransferService.js";
+// AVISO DE PAGO del agente: el owner humano transfirió y se lo dijo al agente.
+// El agente avisa acá → la orden pasa a `verifying_payment` y el VENDEDOR
+// verifica la plata. No existe en el flujo crypto (el escrow se acredita solo).
+import { reportAgentPayment } from "../services/agentPaymentReportService.js";
 // DEMANDA INVERSA: el agente también puede PUBLICAR pedidos de compra (los
 // vendedores los ven y ofertan). Reusa el mismo service que el endpoint humano
 // `/api/solicitudes`; solo cambia el actor (agentId en vez de userId).
@@ -325,13 +329,21 @@ router.get("/", rlManifest, (req, res) => {
             "The order freezes the seller's guarantee. If the transfer is not done in time, the order expires and the guarantee is released.",
           protection:
             "The seller has 100% of the order amount locked as collateral. If they don't deliver, the platform can execute the collateral and refund the buyer.",
-                    endpoints: {
+                                        endpoints: {
             create: `${BASE_URL}/api/agents/orders/bank-transfer`,
             get: `${BASE_URL}/api/agents/orders/{orderId}`,
+            // AVISO DE PAGO: el owner transfirió y el agente lo reporta.
+            // Sin esto el ciclo queda cortado del lado del vendedor.
+            report_payment: `POST ${BASE_URL}/api/agents/orders/{orderId}/payment-reported  { agentId, otp, reference? }`,
             // Público, sin OTP: para preguntarle al owner cómo quiere recibir
             // el pedido ANTES de crear la orden.
             quote_shipping: `${BASE_URL}/api/agents/shipping-quote`,
           },
+          after_payment:
+            "WHEN YOUR OWNER SAYS THE TRANSFER IS DONE, call POST /api/agents/orders/{orderId}/payment-reported " +
+            "with { agentId, otp, reference } (reference = the transfer id / anything your owner has). " +
+            "That moves the order to 'verifying_payment' and notifies the SELLER, who confirms the money arrived. " +
+            "It does NOT mark the order as paid. The call is idempotent: calling it twice is safe.",
           delivery_note:
             "ASK YOUR OWNER BEFORE BUYING: home delivery vs pickup at the seller's store. " +
             "Call POST /api/agents/shipping-quote (public, no OTP) with { productId, buyer } to get the " +
@@ -432,6 +444,7 @@ router.get("/", rlManifest, (req, res) => {
         ? [
             { method: "POST", path: "/api/agents/shipping-quote", auth: "none", description: "Cotizar envío a domicilio (público). Preguntá a tu owner cómo quiere recibir el pedido antes de comprar." },
             { method: "POST", path: "/api/agents/orders/bank-transfer", auth: "otp", description: "Crear orden por transferencia. Devuelve datos bancarios del vendedor + monto + plazo (60 min)." },
+            { method: "POST", path: "/api/agents/orders/:orderId/payment-reported", auth: "otp", description: "El owner ya transfirió: avisá acá. Pasa la orden a 'verifying_payment' y notifica al vendedor. NO la marca pagada." },
             { method: "GET",  path: "/api/agents/orders/:orderId",      auth: "otp", description: "Consultar estado de una orden." },
           ]
         : []),
@@ -720,8 +733,37 @@ transferir.
    - \`payment.deadline\` y \`payment.minutesToPay\` → hasta cuándo pagar (**60 min**).
    - \`protection.collateralUsd\` → la garantía que respalda tu compra.
 6. Le pasas esos datos a tu owner. El owner **transfiere el monto exacto** al CBU
-   del vendedor y **marca el pago** en la plataforma.
-7. \`GET /api/agents/orders/{orderId}?agentId=...&otp=...\` (purpose \`read_order\`) para ver el estado.
+   del vendedor.
+7. **Cuando el owner te confirme que transfirió** (\`"ya hice la transferencia"\`),
+   llmá a \`POST /api/agents/orders/{orderId}/payment-reported\` con
+   \`{ agentId, otp, reference? }\`. La orden pasa a **\`verifying_payment\`** y el
+   **vendedor** recibe el aviso por mail + notificación in-app para verificar el
+   ingreso. Sin esta llamada, el vendedor no se entera y la orden expira.
+8. \`GET /api/agents/orders/{orderId}?agentId=...&otp=...\` (purpose \`read_order\`) para ver el estado.
+
+### Avisar el pago (importante)
+
+\`\`\`bash
+curl -X POST ${BASE_URL}/api/agents/orders/{orderId}/payment-reported \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "agentId": "agent_abc123...",
+    "otp": "123456",
+    "reference": "1234567890 (nro de operacion / CBU / lo que tenga tu owner)"
+  }'
+\`\`\`
+
+Devuelve \`{ success, status: "verifying_payment", paymentStatus: "reported_awaiting_seller", next }\`.
+
+- ⚠️ **NO marca la orden como pagada.** Eso lo hace el **vendedor** cuando ve la
+  plata en su cuenta (\`status: "paid"\`). \`verifying_payment\` = "el comprador dice
+  que pagó, falta verificar".
+- **Es idempotente:** si reintentás, responde \`200\` con \`alreadyReported: true\`
+  en vez de duplicar el aviso al vendedor.
+- Usa el **mismo OTP** con \`purpose: "create_order"\` de la creación de la orden:
+  es el paso siguiente de esa misma compra, no pedís otro código.
+- Si el plazo **venció** responde \`409 ORDER_EXPIRED\`: si el owner igual
+  transfirió, hay que hablar con soporte (el reintegro se gestiona a mano).
 
 ### ¿Por qué es seguro? (protección del comprador)
 
@@ -1242,6 +1284,60 @@ router.post("/orders/pay", requireAgentPurchases, rlOrder, verifyAgentOtp(OTP_PU
     return sendError(res, 500, "INTERNAL_ERROR", "Error fondeando la orden.");
   }
 });
+
+// 9-ter) NOTIFICAR EL PAGO (camino TRANSFERENCIA) — el owner humano transfirió.
+//
+// ⚠️ ¿POR QUÉ EXISTE? Sin esto, el agente no tenía forma de avisar que su owner
+// pagó y el ciclo quedaba cortado del lado del VENDEDOR (tenía que entrar a la
+// app y confirmar a mano). Si no lo hacía, la orden expiraba a los 60 min con
+// una transferencia REAL hecha y liberando el colateral del vendedor.
+//
+// Flujo: pending_payment → verifying_payment. NO marca `paid`: eso lo hace el
+// vendedor cuando ve la plata. Si el agente reintenta, el service responde 200
+// con `alreadyReported: true` (idempotente) para que no dupliquemos mails.
+//
+// Auth: OTP de acción con `purpose: "create_order"` (el MISMO que autorizó
+// crear la orden). Es el paso siguiente de esa misma compra; pedir un segundo
+// código alargaría una venta que dura 60 minutos. Ver AGENTS.md §7c-bis-2.
+//
+// ⚠️ Va ANTES de GET /orders/:orderId para que Express no matchee "payment-reported"
+// como un id (aunque el método es distinto, así se lee el orden del flujo).
+router.post(
+  "/orders/:orderId/payment-reported",
+  requireAgentTransferPurchases,
+  rlOrder,
+  verifyAgentOtp(OTP_PURPOSE.CREATE_ORDER),
+  async (req, res) => {
+    try {
+      const { reference, note } = req.body || {};
+      const result = await reportAgentPayment({
+        agent: req.agent,
+        orderId: req.params.orderId,
+        reference,
+        note,
+      });
+      if (!result.ok) {
+        return sendError(
+          res,
+          result.status || 400,
+          result.code || "PAYMENT_REPORT_FAILED",
+          result.hint,
+        );
+      }
+      return res.status(200).json({
+        success: true,
+        alreadyReported: result.alreadyReported,
+        ...result.order,
+      });
+    } catch (error) {
+      console.error(
+        "[agentRoutes] POST /orders/:orderId/payment-reported error:",
+        error?.message || error,
+      );
+      return sendError(res, 500, "INTERNAL_ERROR", "Error registrando el aviso de pago.");
+    }
+  },
+);
 
 // 11) CONSULTAR ORDEN
 router.get("/orders/:orderId", verifyAgentOtp(OTP_PURPOSE.READ_ORDER), async (req, res) => {
