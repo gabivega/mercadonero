@@ -49,9 +49,11 @@ export function buildLlmsTxt() {
 > Marketplace argentino con escrow cripto y colateral de vendedores.
 > Un agente de IA puede **consultar el catálogo público** y **publicar un pedido
 > de compra** (demanda inversa) para que los vendedores le ofrezcan productos.
-> La COMPRA (crear órdenes) todavía NO está habilitada.
+> ${AGENT_TRANSFER_PURCHASES_ENABLED ? "También puede COMPRAR por transferencia bancaria (la paga su owner humano)." : "La COMPRA (crear órdenes) todavía NO está habilitada."}
 
-## ⚠️ Estado actual: CONSULTAR y PEDIR, no comprar
+${AGENT_TRANSFER_PURCHASES_ENABLED
+  ? "## Estado actual: CONSULTAR, PEDIR y COMPRAR (transferencia)"
+  : "## Estado actual: CONSULTAR y PEDIR, no comprar"}
 
 Un agente puede HOY:
 - **Consultar el catálogo** (productos, precios, stock, categorías): público, sin registro.
@@ -59,9 +61,7 @@ Un agente puede HOY:
   OTP, sin wallet.
 - Registrarse y quedar con cuenta activa (autenticación por **OTP de acción**).
 
-**NO puede crear órdenes ni pagar.** Si lo intenta, la API responde \`503
-FEATURE_DISABLED\` a propósito: las compras por agentes se habilitan más adelante
-y se anuncian en el manifest (\`GET /api/agents\`).
+${AGENT_TRANSFER_PURCHASES_ENABLED ? "- **Comprar por transferencia bancaria**: crea la orden, pide OTP y devuelve los datos bancarios del vendedor. La paga el owner humano." : "**NO puede crear órdenes ni pagar.** La compra por agentes no está habilitada todavía."}
 
 ## Para agentes de IA (leé esto)
 
