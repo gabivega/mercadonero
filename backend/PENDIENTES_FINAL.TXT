@@ -602,3 +602,66 @@ ESTADO DEL FEATURE: el codigo queda LISTO pero APAGADO en produccion por flags:
     a humanos (vendedor y comprador). Se mantiene HONESTA respecto al estado:
     promete "consultar catÃ¡logo", no "comprar".
 ==============================================================================
+
+==============================================================================
+  E2E DE AGENTE (2026-12-14) - QUE FALTA TRAS LA COMPRA POR TRANSFERENCIA
+==============================================================================
+  Prueba real end-to-end hecha en prod con orden 6b2032dc7ef44eab0e77b08c
+  (Mouse pad economico $1000, vendedor Atomic Hardware, agente
+  agent_d793872650a9491abe08, owner governing.termite.dbme@hidingpost.net).
+  RESULTADO: registro -> verify -> shipping-quote -> OTP create_order ->
+  orders/bank-transfer -> payment-reported => la orden llego a
+  `verifying_payment`. Funciona. Lo que sigue esta trabado:
+
+[ ] 1) NOTIFICACION POR EMAIL AL COMPRADOR DEL AGENTE (ALTO)
+    En el flujo humano, cuando el vendedor confirma pago/despacho (con nro de
+    seguimiento) le llega un mail al comprador. En una orden createdByAgent
+    NO se envia NINGUN mail al owner/agente: el order.buyer es null, y los
+    servicios de notificacion asumen buyer no-null (va al mail del User).
+    FALTA: en las transiciones de la orden de agente (paid, shipped +
+    tracking, received, completed) notificar al ownerEmail del agente (y/o
+    al agente). Sin esto el owner no se entera de nada.
+    Archivos: backend/src/services/agentEmailService.js (existe, hay que
+    engancharlo) + los handlers de orderController que hoy solo notifican a
+    order.buyer.
+
+[ ] 2) CIERRE DE LA ORDEN POR EL AGENTE/OWNER (ALTO)
+    El flujo se corta en `verifying_payment`: una vez que el vendedor marca
+    `paid` y despacha, el owner/agente debe poder CONFIRMAR RECEPCION del
+    producto para cerrar la orden (pasar a reception_confirmed/completed y
+    liberar colateral), igual que el flujo humano. Hoy no existe endpoint de
+    agente para eso. FALTA endpoint tipo
+    POST /api/agents/orders/:orderId/confirm-reception (o equivalente).
+
+[ ] 3) CUENTA DE HUMANO COMPARTIDA CON SU AGENTE (ALTO - producto)
+    El owner intento entrar al site con el email que uso el agente
+    (governing.termite.dbme@hidingpost.net) y la plataforma lo detecto como
+    USUARIO NUEVO pidiendo confirmar mail. El agente NO es un User (vive en
+    AgentAccount, separado a proposito). PERO una cuenta/identidad de humano
+    DEBERIA poder estar vinculada a su agente: mismo dueno, mismo email.
+    FALTA definir/diseñar: vincular AgentAccount.ownerEmail con un User
+    (login con ese mail deberia reconocerlo, no tratarlo como nuevo; ver
+    compras/pedidos del agente desde la cuenta humana). No romper el XOR
+    author/createdByAgent actual.
+
+[ ] 4) OTP EN CADA PASO - MOLESTO (MEDIO)
+    Cada accion pide un OTP nuevo: create_order, y payment-reported reusa
+    create_order (otro OTP). Es molesto en una compra real. Evaluar:
+    (a) purpose propio `report_payment` (hoy reusa create_order - ver
+    AGENTS.md 7c-bis-2), o (b) ventana de auth de 24h. OJO seguridad: un
+    purpose que "enforcee" que el owner autoriza el pago.
+
+[ ] 5) payment-reported SIN OTP SI EL AGENTE YA TIENE EL orderId (BAJO - idea)
+    Observacion del owner: el agentId+orderId solo lo conoce el agente que
+    creo la orden; podria autorizarse el aviso de pago sin OTP. Revisar si
+    es seguro (un orderId no es secreto per se; analizar antes de aflojar).
+
+[ ] 6) MAIL DE REGISTRO DEL AGENTE CON TEXTO VIEJO (BAJO)
+    El mail "agente registrado" todavia dice "wallet en Mercado Nero
+    (testnet)", "API key: nero_sk_... (recibida por el agente en /verify)",
+    y "todavia no habilitamos compras para agentes (Fase B)". Todo falso:
+    no hay API key (auth=OTP), no se crea wallet en el registro, y la compra
+    por transferencia YA esta habilitada. Corregir agentEmailService.js
+    (mail de bienvenida).
+
+==============================================================================
