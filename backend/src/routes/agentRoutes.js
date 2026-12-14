@@ -281,7 +281,7 @@ router.get("/", rlManifest, (req, res) => {
       },
       crypto_payment: {
         status: "disabled",
-        coming: "Pago con USDC/escrow firmado por el agente (autónomo). Es el paso siguiente, en testnet.",
+        coming: `Pago con USDC/escrow firmado por el agente (autónomo). Es el paso siguiente, en ${AGENT_CHAIN_NAME}.`,
       },
       swap: { status: "disabled", coming: "Sin planes." },
       withdrawal: { status: "disabled", coming: "Sin planes." },
@@ -420,8 +420,13 @@ router.get("/", rlManifest, (req, res) => {
       provider: "Crossmint",
       chain: AGENT_CHAIN_NAME,
       chainId: AGENT_CHAIN_ID,
-      signer: "server (autónomo, sin approval humano por tx)",
-      note: "Solo testnet. NO hay custodia de fondos reales en esta fase.",
+            signer: "server (autónomo, sin approval humano por tx)",
+      // La nota se deriva de la MISMA red activa que `chain`/`chainId`. Antes
+      // decía siempre "Solo testnet" aunque el server corría en `base`
+      // (mainnet): un agente leía "sin fondos reales" con chain 8453.
+      note: AGENT_CHAIN_ID === 8453 || AGENT_CHAIN_ID === 1
+        ? "Mainnet. Las órdenes de agente por transferencia bancaria NO mueven fondos on-chain (solo usan el colateral del vendedor)."
+        : "Testnet. NO hay custodia de fondos reales en esta fase.",
     },
         endpoints: [
       { method: "GET",  path: "/api/agents",              auth: "none", description: "Este manifest." },
@@ -594,7 +599,7 @@ No van con header. Mandás \`agentId\` + \`otp\` en el body/query:
 Devuelve tu perfil, wallet y límites. (purpose \`read_order\`)
 
 ### \`POST /api/agents/wallet/ensure-gas\`
-Body: \`{ "agentId", "otp", "chain": "base-sepolia" }\`. (purpose \`read_order\`)
+Body: \`{ "agentId", "otp", "chain": "${AGENT_CHAIN_NAME}" }\`. (purpose \`read_order\`)
 Hoy devuelve información; el drip real llega en Fase B.
 
 ---
@@ -822,9 +827,9 @@ pero NO se aplican hasta que las compras estén habilitadas.
 
 ## ¿Qué redes son válidas?
 
-Hoy **solo \`base-sepolia\`** (chainId 84532). Es testnet. NO hay fondos reales.
-Cuando migremos a mainnet, la \`chain\` será \`base\` y lo vamos a anunciar en el
-manifest.
+Hoy **solo \`${AGENT_CHAIN_NAME}\`** (chainId ${AGENT_CHAIN_ID}).
+> Se genera con la red ACTIVA del servidor y coincide con la del manifest.
+> Si no coincidieran, un agente no sabria en que red operar.
 `);
 });
 

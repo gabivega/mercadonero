@@ -27,6 +27,11 @@
 // ⚠️ NADA SENSIBLE acá: no exponemos claves, solo URLs públicas y el flujo.
 // ════════════════════════════════════════════════════════════════════════════
 
+// Red ACTIVA del servidor: MISMA fuente que usa el manifest (agentRoutes).
+// Antes llms.txt y ai-plugin.json hardcodeaban "base-sepolia (84532)" mientras
+// el manifest publicaba `base` (8453): un agente no sabía en qué red operar.
+import { AGENT_CHAIN_NAME, AGENT_CHAIN_ID } from "./agentWalletService.js";
+
 const BASE_URL = process.env.PUBLIC_BASE_URL || "https://mercadonero.com";
 // Mismo flag que agentRoutes/agentGuideService: el discovery no puede mentir.
 const AGENT_TRANSFER_PURCHASES_ENABLED =
@@ -127,7 +132,8 @@ ${BASE_URL}/api/agents/docs.
 
 ## Redes soportadas
 
-- \`base-sepolia\` (chainId 84532). Es testnet. No hay fondos reales.
+
+- \`${AGENT_CHAIN_NAME}\` (chainId ${AGENT_CHAIN_ID}).
 
 ## Contacto
 
@@ -257,7 +263,7 @@ export function buildAiPluginManifest() {
       phase: AGENT_TRANSFER_PURCHASES_ENABLED
         ? "A+B: registration + catalog + purchase requests + BANK TRANSFER purchases"
         : "A: registration + read-only catalog + purchase requests",
-      network: "base-sepolia (84532)",
+      network: `${AGENT_CHAIN_NAME} (${AGENT_CHAIN_ID})`,
     },
   };
 }

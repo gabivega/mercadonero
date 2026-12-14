@@ -132,6 +132,25 @@ if (chains.length > 1) {
   ok(`una sola red anunciada: ${chains[0]}`);
 }
 
+// Coherencia del TEXTO con la red activa: si el server corre en MAINNET, ningún
+// canal puede decir "es testnet / no hay fondos reales" (y al revés). Este es
+// el caso real que confundía a los agentes: manifest `base` (8453) + docs
+// "solo base-sepolia / es testnet".
+const activeChain = manifestJson?.wallet?.chain || chains[0] || "";
+const isMainnet = ["base", "ethereum", "polygon", "bsc"].includes(activeChain);
+if (activeChain) {
+  for (const r of results) {
+    if (!r.text) continue;
+    if (isMainnet && /solo testnet|no hay fondos reales|es testnet/i.test(r.text)) {
+      bad(`${r.path} dice "testnet / no hay fondos reales" pero la red activa es ${activeChain}`);
+    }
+    if (!isMainnet && /mainnet\./i.test(r.text)) {
+      bad(`${r.path} dice "mainnet" pero la red activa es ${activeChain}`);
+    }
+  }
+  if (!isMainnet) console.log(`  (info) red activa: ${activeChain} (testnet)`);
+}
+
 console.log("\n── 4) openapi.json (referencia vs existencia) ──");
 try {
   const r = await get("/api/agents/openapi.json");
