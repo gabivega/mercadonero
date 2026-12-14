@@ -3441,11 +3441,14 @@ const adminCompleteOrder = async (req, res) => {
   // `finished` = el cierre persistió 'completed' (éxito). Mientras exista el
   // claim y no hayamos terminado, si salimos por error ANTES de mover dinero
   // on-chain, revertimos el claim a 'reception_confirmed' para poder reintentar.
-  let claimed = false;
+    let claimed = false;
   let finished = false;
   let claimedOrderId = null;
+  // Estado previo al claim, para revertir el candado a donde estaba. En el
+  // cierre forzado el previo es 'paid'/'shipped' (NO 'reception_confirmed').
+  let claimRevertStatus = "reception_confirmed";
 
-  // Revierte el claim (completing → reception_confirmed) SOLO si seguimos
+  // Revierte el claim (completing → estado previo) SOLO si seguimos
   // dueños del candado y no terminamos. Se usa en las salidas de error que
   // ocurren ANTES de mover fondos on-chain / acreditar dinero, para no dejar
   // la orden trabada en 'completing'.
@@ -3454,10 +3457,10 @@ const adminCompleteOrder = async (req, res) => {
     try {
       await Order.updateOne(
         { _id: claimedOrderId, status: "completing" },
-        { $set: { status: "reception_confirmed" } },
+        { $set: { status: claimRevertStatus } },
       );
       console.warn(
-        `[AdminComplete] Claim de cierre revertido en la orden ${claimedOrderId} (no se movió dinero).`,
+        `[AdminComplete] Claim de cierre revertido en la orden ${claimedOrderId} → ${claimRevertStatus} (no se movió dinero).`,
       );
     } catch (revertErr) {
       console.error(
@@ -3482,7 +3485,7 @@ const adminCompleteOrder = async (req, res) => {
     }
     // Si otra request ya está cerrando esta orden (claim en curso), la
     // rechazamos de entrada con 409: evita el doble procesamiento.
-    if (order.status === "completing") {
+        if (order.status === "completing") {
       return res.status(409).json({
         success: false,
         code: "COMPLETION_IN_PROGRESS",
@@ -3490,11 +3493,44 @@ const adminCompleteOrder = async (req, res) => {
           "El cierre de esta orden ya está en proceso. Esperá unos segundos y refrescá; no hace falta volver a intentar.",
       });
     }
+
+    // ════════════════════════════════════════════════════════════════════
+    // CIERRE FORZADO SIN CONFIRMACIÓN DEL COMPRADOR (admin).
+    //
+    // ¿Por qué existe? El flujo normal solo completa desde 'reception_confirmed'
+    // (el comprador confirmó la recepción) y tras el buffer. Hay casos donde
+    // el comprador NUNCA va a confirmar y la orden queda trabada con la
+    // garantía del VENDEDOR congelada "de por vida":
+    //   · ÓRDENES DE AGENTE IA: el agente no tiene forma de confirmar la
+    //     recepción (Fase B solo crea y paga). El vendedor queda con su
+    //     colateral trabado para siempre.
+    //   · Comprador que desaparece / no usa la app aunque el pedido llegó.
+    //
+    // El admin asume que el comprador RECIBIÓ el producto y cierra la venta
+    // como COMPLETED (no cancelled): el vendedor cobra su neto / recupera su
+    // garantía, se acreditan cashback/referidos/recompensas y stock, igual
+    // que un cierre normal. Queda trazado en la auditoría que fue FORZADO.
+    //
+    // ⚠️ Solo desde estados YA PAGADOS y en curso ('paid' / 'shipped'). No se
+    // permite "completar" una orden impaga: esos estados siguen su vía normal.
+    // ════════════════════════════════════════════════════════════════════
+    const forceComplete =
+      req.body?.forceComplete === true || req.body?.force_complete === true;
+    const FORCE_COMPLETABLE_STATUSES = ["paid", "shipped"];
+    let forcedWithoutBuyer = false;
+
     if (order.status !== "reception_confirmed") {
-      return res.status(400).json({
-        success: false,
-        message: `La orden debe estar en 'reception_confirmed' para completarla (estado actual: ${order.status}).`,
-      });
+      if (forceComplete && FORCE_COMPLETABLE_STATUSES.includes(order.status)) {
+        forcedWithoutBuyer = true;
+      } else {
+        return res.status(400).json({
+          success: false,
+          message:
+            `La orden debe estar en 'reception_confirmed' para completarla (estado actual: ${order.status}). ` +
+            `Si estás cerrando una orden pagada SIN confirmación del comprador (p. ej. orden de agente IA), ` +
+            `usá el cierre forzado (forceComplete:true).`,
+        });
+      }
     }
         if (order.dispute?.exists && order.dispute.status === "open") {
       return res.status(409).json({
@@ -3521,11 +3557,16 @@ const adminCompleteOrder = async (req, res) => {
       });
     }
 
-    // GUARDIA DEL BUFFER: no se libera antes de cumplirse el período de seguridad
+        // GUARDIA DEL BUFFER: no se libera antes de cumplirse el período de seguridad
     // salvo que el admin fuerce explícitamente (queda auditado).
+    // En el CIERRE FORZADO por el admin (orden que nunca pasó por
+    // 'reception_confirmed') el buffer nunca arrancó: `releaseEligibleAt` es
+    // nulo o viejo y el admin ya está asumiendo la responsabilidad de cerrar.
     const now = new Date();
     const bufferReached =
-      !order.releaseEligibleAt || order.releaseEligibleAt <= now;
+      forcedWithoutBuyer ||
+      !order.releaseEligibleAt ||
+      order.releaseEligibleAt <= now;
     if (!bufferReached && force !== true) {
       return res.status(409).json({
         success: false,
@@ -3542,8 +3583,17 @@ const adminCompleteOrder = async (req, res) => {
     // pasa a 'completing'. Ante dos requests concurrentes, exactamente una gana
     // (la otra recibe null → 409) y así se evita la doble acreditación de
     // cashback/referidos y el doble descuento de stock (M13).
+        // El estado ESPERADO es el que validamos arriba: 'reception_confirmed' en el
+    // flujo normal, o el estado actual (paid/shipped) cuando el admin fuerza el
+    // cierre sin confirmación del comprador. Usar el estado real evita que un
+    // cierre forzado de una orden 'shipped' quede bloqueado por un claim
+    // condicionado a 'reception_confirmed' que nunca aplicaría.
+        const expectedStatus = forcedWithoutBuyer
+      ? order.status
+      : "reception_confirmed";
+    claimRevertStatus = expectedStatus;
     const claimedDoc = await Order.findOneAndUpdate(
-      { _id: orderId, status: "reception_confirmed" },
+      { _id: orderId, status: expectedStatus },
       { $set: { status: "completing" } },
       { new: true },
     );
@@ -3697,10 +3747,14 @@ const adminCompleteOrder = async (req, res) => {
     order2.status = "completed";
     order2.completedAt = now;
     order2.releaseTxHash = txHash || order2.releaseTxHash;
-    order2.statusHistory.push({
+        order2.statusHistory.push({
       status: "completed",
       changedAt: now,
-      comment: `Liberación manual por el admin tras el período de seguridad. ${note || ""}`.trim(),
+      comment: (
+        forcedWithoutBuyer
+          ? `CIERRE FORZADO por el admin SIN confirmación del comprador (estado previo: ${expectedStatus}). `
+          : `Liberación manual por el admin tras el período de seguridad. `
+      ).trim() + (note ? " " + note : ""),
     });
     order2.orderActions.push({
       type: "admin_intervention",
@@ -3708,9 +3762,11 @@ const adminCompleteOrder = async (req, res) => {
       paidStatus: isCrypto ? "paid" : "paid",
       status: "completed",
       reason:
-        (force === true && !bufferReached
-          ? "El admin completó la orden FORZANDO el período de seguridad. "
-          : "El admin liberó la garantía tras cumplirse el período de seguridad. ") +
+        (forcedWithoutBuyer
+          ? `El admin CERRÓ FORZADAMENTE la orden (estado previo: ${expectedStatus}) SIN confirmación del comprador — p. ej. orden de agente IA o comprador que no confirma. `
+          : force === true && !bufferReached
+            ? "El admin completó la orden FORZANDO el período de seguridad. "
+            : "El admin liberó la garantía tras cumplirse el período de seguridad. ") +
         (note || ""),
       releaseTxHash: txHash || undefined,
       createdBy: req.user?._id,
@@ -3759,12 +3815,18 @@ const adminCompleteOrder = async (req, res) => {
     finished = true;
 
     // ── Métricas de venta/compras + stock (una sola vez) ──
-    await User.findByIdAndUpdate(order2.seller, {
+        await User.findByIdAndUpdate(order2.seller, {
       $inc: { "accounting.completedSales": 1, "shop.totalSalesCount": 1 },
     });
-    await User.findByIdAndUpdate(order2.buyer, {
-      $inc: { "accounting.completedPurchases": 1 },
-    });
+    // ⚠️ Null-guard: en ÓRDENES DE AGENTE `buyer` es null (el comprador es un
+    // agente IA, no un User). Con `findByIdAndUpdate(null, ...)` Mongoose tiraba
+    // CastError y el cierre forzado moría DESPUÉS de mover el dinero on-chain
+    // (el colateral ya liberado pero la orden quedaba trabada en 'completing').
+    if (order2.buyer) {
+      await User.findByIdAndUpdate(order2.buyer, {
+        $inc: { "accounting.completedPurchases": 1 },
+      });
+    }
     const isGroupBuyOrder = order2.groupBuy?.poolId || order2.isGroupBuy === true;
     for (const item of order2.itemsSnapshot) {
       const qty = item.quantity || 1;

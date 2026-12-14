@@ -130,6 +130,38 @@ const handleOpenModal = (order) => {
       return;
     }
 
+    if (action === 'admin_complete_forced') {
+      // CIERRE FORZADO SIN CONFIRMACIÓN DEL COMPRADOR. Para órdenes que NUNCA
+      // van a pasar por 'reception_confirmed' (órdenes de AGENTE IA: el agente
+      // no tiene forma de confirmar recepción → el vendedor queda con la
+      // garantía congelada para siempre; o comprador que desaparece). Cierra la
+      // venta como COMPLETADA y libera la garantía/escrow al vendedor. Queda
+      // registrado en la auditoría como cierre FORZADO.
+      const current = orders.find((o) => o._id === orderId) || selectedOrder;
+      const c = await askConfirm(
+        '¿Completar la orden FORZANDO el cierre?',
+        `La orden está en "${current?.status || '—'}" y el comprador NO confirmó la recepción. ` +
+          'Este cierre asume que el comprador RECIBIÓ el producto: se marca COMPLETADA y se libera la garantía/escrow al vendedor (como un cierre normal). ' +
+          'Quedará registrado como cierre FORZADO en la auditoría. Usalo solo si verificaste la entrega (p. ej. órdenes de agente IA o comprador que no responde).',
+        'SÍ, COMPLETAR FORZADO',
+      );
+      if (!c.isConfirmed) return;
+      try {
+        await axios.patch(
+          `${import.meta.env.VITE_SERVER_URL}/api/admin/orders/${orderId}/complete`,
+          { note: 'Cierre FORZADO desde panel admin (sin confirmación del comprador)', forceComplete: true },
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+        await okMsg('ORDEN COMPLETADA (FORZADA)', 'La garantía/escrow fue liberado al vendedor.');
+        setSelectedOrder(null);
+        setIsModalOpen(false);
+        await refreshOrders(token);
+      } catch (err) {
+        await errMsg(err?.response?.data?.message || 'No se pudo completar forzado la orden.');
+      }
+      return;
+    }
+
     if (action === 'release_guarantee') {
       // ⚠️ Esta acción CANCELA la orden (liberación en flujo de cancelación).
       // NO debe usarse para cerrar ventas ya recibidas por el comprador.
