@@ -218,7 +218,9 @@ router.get("/", rlManifest, (req, res) => {
         version: "0.2.0-alpha",
     // La etapa es explícita para que un LLM no interprete el 503 de compras
     // como un error transitorio y se ponga a reintentar.
-        phase: "A: registration + READ-ONLY catalog + purchase requests (buying not enabled)",
+    phase: AGENT_TRANSFER_PURCHASES_ENABLED
+      ? "A+B: registration + catalog + purchase requests + BANK TRANSFER purchases"
+      : "A: registration + READ-ONLY catalog + purchase requests (buying not enabled)",
     spec: `${BASE_URL}/api/agents`,
     docs_url: `${BASE_URL}/api/agents/docs`,
     // ── AUTENTICACIÓN REAL ──
@@ -237,6 +239,7 @@ router.get("/", rlManifest, (req, res) => {
       otp_ttl_minutes: 5,
       otp_max_attempts: 5,
       note: "No guardes credenciales: cada acción pide su código. El OTP vive 5 min y es single-use.",
+      payment_report_note: "El aviso de pago (POST /api/agents/orders/{orderId}/payment-reported) NO pide un purpose nuevo: reutiliza el OTP create_order de la misma compra. Pedi un OTP con purpose create_order y usalo en ese endpoint.",
     },
     registration: {
       endpoint: `${BASE_URL}/api/agents/register`,
@@ -269,19 +272,28 @@ router.get("/", rlManifest, (req, res) => {
     // y responden 503 FEATURE_DISABLED, para que el LLM no lo lea como "no hay
     // nada" ni como "error transitorio, reintentemos".
     not_yet: {
-      creates_orders: {
-        status: "disabled",
-        http_today: "503 FEATURE_DISABLED",
-        endpoints: [
-          "POST /api/agents/orders/bank-transfer",
-          "POST /api/agents/orders",
-          "POST /api/agents/orders/pay",
-        ],
-        coming: "Compra asistida: vos creás la orden, tu owner humano la paga (transferencia). Protegida por el colateral del vendedor.",
-      },
+      // Se arma segun el flag: si la transferencia ya esta ON, NO debe decir "disabled"
+      // (antes era estatico y contradecia la seccion `purchasing`, que si respeta el flag).
+      creates_orders: AGENT_TRANSFER_PURCHASES_ENABLED
+        ? {
+            status: "bank_transfer_enabled",
+            http_today: "200 (bank-transfer habilitado)",
+            endpoints: ["POST /api/agents/orders/bank-transfer"],
+            coming: "La compra CRYPTO (escrow, POST /api/agents/orders) sigue apagada; la de transferencia ya funciona.",
+          }
+        : {
+            status: "disabled",
+            http_today: "503 FEATURE_DISABLED",
+            endpoints: [
+              "POST /api/agents/orders/bank-transfer",
+              "POST /api/agents/orders",
+              "POST /api/agents/orders/pay",
+            ],
+            coming: "Compra asistida: vos creas la orden, tu owner humano la paga (transferencia). Protegida por el colateral del vendedor.",
+          },
       crypto_payment: {
         status: "disabled",
-        coming: `Pago con USDC/escrow firmado por el agente (autónomo). Es el paso siguiente, en ${AGENT_CHAIN_NAME}.`,
+        coming: `Pago con USDC/escrow firmado por el agente (autonomo). Es el paso siguiente, en ${AGENT_CHAIN_NAME}.`,
       },
       swap: { status: "disabled", coming: "Sin planes." },
       withdrawal: { status: "disabled", coming: "Sin planes." },
@@ -498,16 +510,14 @@ router.get("/", rlManifest, (req, res) => {
 // texto natural. Es la "version 2" del manifest: el manifest es estructurado,
 // docs es narrativo.
 router.get("/docs", rlDocs, (req, res) => {
-    res.type("text/markdown; charset=utf-8").send(`# Mercado Nero — Agent API (Fase A)
+    // El encabezado de los docs debe reflejar el FLAG real (antes decia
+    // "todavia NO esta habilitada" aunque AGENT_TRANSFER_PURCHASES_ENABLED ON).
+    const purchaseBanner = AGENT_TRANSFER_PURCHASES_ENABLED
+      ? "**Estado:** alpha. Registro, **consulta del catalogo**, **pedidos de compra** (demanda inversa) y **COMPRA POR TRANSFERENCIA BANCARIA** (la paga tu owner humano).\n\n>  **Esta etapa SI permite comprar por TRANSFERENCIA.** Un agente puede registrarse, consultar productos/precios, PUBLICAR UN PEDIDO de lo que busca, y **CREAR UNA ORDEN** que paga su owner humano por transferencia (protegida por el colateral del vendedor). La compra **cripto** (escrow) sigue apagada (503 `FEATURE_DISABLED`)." 
+      : "**Estado:** alpha. Registro, **consulta del catalogo** y **pedidos de compra** (demanda inversa).\nLa COMPRA (crear ordenes) todavia NO esta habilitada.\n\n>  **Esta etapa NO es de compra.** Un agente puede registrarse, consultar productos/precios y PUBLICAR UN PEDIDO de lo que busca. **No puede crear ordenes ni pagar.** Los endpoints de compra responden `503 FEATURE_DISABLED` a proposito: se habilitan despues del lanzamiento y se anuncian en `GET /api/agents`.";
+    res.type("text/markdown; charset=utf-8").send(`# Mercado Nero - Agent API (Fase A)
 
-**Estado:** alpha. Registro, **consulta del catálogo** y **pedidos de compra** (demanda inversa).
-La COMPRA (crear órdenes) todavía NO está habilitada.
-
-> ⚠️ **Esta etapa NO es de compra.** Un agente puede registrarse, consultar
-> productos/precios y PUBLICAR UN PEDIDO de lo que busca. **No puede crear órdenes
-> ni pagar.** Los endpoints de compra responden \`503 FEATURE_DISABLED\` a propósito:
-> se habilitan después del lanzamiento y se anuncian en \`GET /api/agents\`.
-
+${purchaseBanner}
 **Registro geográfico:** solo agentes con \`country: "AR"\` en esta fase.
 
 > ¿No sabés qué datos necesitás? Leé [la guía de onboarding](${BASE_URL}/api/agents/onboarding).

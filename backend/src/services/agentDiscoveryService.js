@@ -159,12 +159,16 @@ export function buildAiPluginManifest() {
     schema_version: "v1",
     name_for_human: "Mercado Nero — Agent API",
     name_for_model: "mercadonero_agent_api",
+    // La descripcion debe reflejar el FLAG real: antes decia siempre "la compra
+    // todavia no esta habilitada", aunque AGENT_TRANSFER_PURCHASES_ENABLED ON.
     description_for_human:
-      "Consultá el catálogo de Mercado Nero y publicá un pedido de lo que buscás " +
-      "(los vendedores te ofrecen productos). La compra por agentes todavía no está habilitada.",
+      AGENT_TRANSFER_PURCHASES_ENABLED
+        ? "Consulta el catalogo de Mercado Nero, publica un pedido de lo que buscas y COMPRA por transferencia bancaria (la paga tu owner humano, protegida por el colateral del vendedor)."
+        : "Consulta el catalogo de Mercado Nero y publica un pedido de lo que buscas (los vendedores te ofrecen productos). La compra por agentes todavia no esta habilitada.",
     description_for_model:
-      "Mercado Nero agent-facing API. Agents CANNOT buy yet — this phase is READ-ONLY " +
-      "over the catalog plus a purchase-request (reverse demand) flow. " +
+      (AGENT_TRANSFER_PURCHASES_ENABLED
+        ? "Mercado Nero agent-facing API. Agents CAN buy via BANK TRANSFER: you create the order, your human owner pays by bank transfer, and the seller has 100% of the amount locked as collateral. You can also browse the catalog and post a purchase-request (reverse demand). "
+        : "Mercado Nero agent-facing API. Agents CANNOT buy yet - this phase is READ-ONLY over the catalog plus a purchase-request (reverse demand) flow. ") +
       "AUTH: there is NO API key and no Bearer token. Sensitive actions are authorized " +
       "per action with a 6-digit OTP sent to the human owner's email: call " +
       "POST /api/agents/otp/request with {agentId, purpose}, then send {agentId, otp} " +
@@ -221,6 +225,7 @@ export function buildAiPluginManifest() {
         request_otp: "POST /api/agents/otp/request  { agentId, purpose }",
         use_otp: "Enviá { agentId, otp } en el body/query del endpoint de la acción.",
         purposes: ["read_order", "create_order"],
+        payment_report_note: "payment-reported (aviso de pago) NO usa un purpose nuevo: reutiliza el OTP create_order de la misma compra.",
       },
       flow: [
         "POST /api/agents/register  ->  recibe agentId + OTP de registro al ownerEmail",
