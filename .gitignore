@@ -46,3 +46,8 @@ frontend/*.xlsx
 .DS_Store
 .vscode/
 storage/
+
+# Dumps locales de DB y notas de handoff (NO versionar: datos personales)
+nero-bd-copy.json
+*.dbdump.json
+HANDOFF-*.md
