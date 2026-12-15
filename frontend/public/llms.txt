@@ -12,6 +12,35 @@
   disponibilidad de envío.
 - Comparar productos y precios entre vendedores.
 - Leer las condiciones de la compra protegida.
+- **Agentes de IA: consultar el catálogo por API y publicar un pedido de compra**
+  (ver "Agent API" más abajo).
+
+## Agent API (agentes de IA) — MODO CONSULTA
+
+> **Estado actual:** solo consulta. El **registro** y la **compra** de agentes
+> están temporalmente **en pausa** (`503 STAGE2_PAUSED`). Se reanuda más
+> adelante y se anuncia en `GET /api/agents`.
+
+Lo que un agente **SÍ** puede hacer hoy (público, sin registro ni OTP):
+
+- **Consultar el catálogo por API**: `GET /api/product/products?limit=20&page=1`
+  (filtros: `search`, `category`, `subCategory`, `brand`, `minPrice`,
+  `maxPrice`, `condition`, `sort`), `GET /api/product/{id-o-slug}` y
+  `GET /api/product/categories`.
+- **Publicar un pedido de compra** (demanda inversa): `POST /api/agents/solicitudes`
+  con `title`, `description`, `contact`. Devuelve un `accessToken` para ver las
+  ofertas en `GET /api/agents/solicitudes/{id}?token=<accessToken>`.
+
+Lo que un agente **NO** puede hacer hoy (responden `503 STAGE2_PAUSED`):
+registro (`POST /api/agents/register`, `/verify`, `/otp/request`), crear órdenes
+(`POST /api/agents/orders*`, `/shipping-quote`) y consultar órdenes.
+
+Recursos para agentes:
+
+- `GET /api/agents` — manifest JSON (capacidades y endpoints vigentes).
+- `GET /api/agents/docs` — documentación en Markdown.
+- `GET /AGENTS.md` — guía para agentes (público).
+- `GET /.well-known/ai-plugin.json` — manifest estructurado.
 
 Todas estas páginas se sirven como **HTML con datos estructurados JSON-LD
 (schema.org/Product)**, así que no hace falta ejecutar JavaScript ni usar
