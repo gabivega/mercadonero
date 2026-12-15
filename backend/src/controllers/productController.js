@@ -632,14 +632,26 @@ export const getProducts = async (req, res) => {
       const lowerCategory = category.toLowerCase().trim();
 
             if (lowerCategory === 'recently-added' || lowerCategory === 'undefined') {
-        // Recién agregados: NO mostramos productos usados. Queremos que lo
-        // primero que ve el usuario sean productos nuevos. Los usados quedan
-        // accesibles por búsqueda (y más adelante, carousel/página exclusiva).
-        // Usamos $ne (en vez de 'new') para no excluir productos viejos con
-        // `condition` vacío/ausente: sólo filtramos los explícitamente "used".
-        query.condition = { $ne: 'used' };
-        sortOptions = { createdAt: -1 };
-        isSpecialSection = true;
+              // Recién agregados: NO mostramos productos usados. Queremos que lo
+              // primero que ve el usuario sean productos nuevos. Los usados quedan
+              // accesibles por búsqueda (y más adelante, carousel/página exclusiva).
+              // Usamos $ne (en vez de 'new') para no excluir productos viejos con
+              // `condition` vacío/ausente: sólo filtramos los explícitamente "used".
+              query.condition = { $ne: 'used' };
+              sortOptions = { createdAt: -1 };
+              // ── POR QUÉ ALEATORIO (2026-12) ──
+              // Antes esto devolvía SOLO los N más recientes y el front los barajaba.
+              // Problema: una carga masiva (ej. importar TODO un catálogo de proveedor
+              // como Elit) deja el tope de la lista lleno de productos casi idénticos
+              // (todos los water coolers, todas las mismas notebooks...), así que el
+              // carrusel "Novedades" abundaba en publicaciones repetidas: barajar un
+              // pool homogéneo sigue dando un resultado homogéneo.
+              // Con `isRandom = true` el pool pasa a ser los N más recientes Y se
+              // baraja (Fisher-Yates en el bloque `if (isRandom)` de abajo). Eso da
+              // variedad de categorías sin perder el "son los últimos" — y el tamaño
+              // del pool se controla con `poolSize` (ver abajo).
+              isRandom = true;
+              isSpecialSection = true;
 
       } else if (lowerCategory === 'offers') {
         // Caso Ofertas: Filtramos usando la estructura real de tu modelo sale
@@ -820,12 +832,20 @@ export const getProducts = async (req, res) => {
     let products;
     let total;
 
-    if (isRandom) {
+        if (isRandom) {
       // Aleatorio: no hay orden estable para paginar. Traemos un pool acotado
       // (cap * 5, máx 200) para tener variedad al barajar, y paginamos sobre
       // ese pool. No es paginación "Real" pero estas secciones son carousels
       // cortos, no listados navegables.
-      const poolSize = Math.min(200, cap * 5);
+      //
+            // Excepción "recently-added": el pool ES "los últimos N agregados", no
+      // "los primeros N de un orden arbitrario". El tope se agranda a 300 para
+      // que una carga masiva de ~400 productos parecidos no tape todo el
+      // carrusel: barajar 300 recientes mezcla bastante más que barajar 20.
+      // (300 y no 200 para no repetir el timeout de ~160s documentado arriba.)
+      const isRecentlyAdded =
+        String(category || '').toLowerCase().trim() === 'recently-added';
+      const poolSize = isRecentlyAdded ? 300 : Math.min(200, cap * 5);
       const pool = await buildBaseQuery().limit(poolSize).lean();
       // 🔥 Fisher-Yates sobre el pool.
       for (let i = pool.length - 1; i > 0; i--) {

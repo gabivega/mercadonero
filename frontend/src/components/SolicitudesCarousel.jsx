@@ -142,7 +142,8 @@ export default function SolicitudesCarousel({
                       className="group/card w-full h-full text-left rounded-[24px] border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 hover:border-[#F26722]/60 hover:shadow-lg transition-all"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <h3 className="font-bold text-sm text-zinc-900 dark:text-white leading-snug line-clamp-2 group-hover/card:text-[#F26722] transition-colors">
+                        {/* Altura FIJA de 2 líneas: iguala todas las cards. */}
+                        <h3 className="font-bold text-sm text-zinc-900 dark:text-white leading-snug line-clamp-2 min-h-[2.5rem] group-hover/card:text-[#F26722] transition-colors">
                           {s.title}
                         </h3>
                         {s.isAgent && (
@@ -151,7 +152,10 @@ export default function SolicitudesCarousel({
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 line-clamp-2">
+                      {/* Altura FIJA (2 líneas, igual que la página
+                          /pedidos-buscados): así todas las cards del carrusel
+                          miden lo mismo y no bailan según el largo del texto. */}
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 leading-snug line-clamp-2 min-h-[2rem]">
                         {s.description}
                       </p>
                       <div className="mt-3 space-y-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">

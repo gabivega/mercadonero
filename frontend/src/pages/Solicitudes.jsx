@@ -233,7 +233,10 @@ export default function Solicitudes() {
                 className="group rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 hover:border-[#FB6002]/60 hover:shadow-lg transition-all"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <h3 className="font-bold text-zinc-900 dark:text-white leading-snug group-hover:text-[#FB6002] transition-colors">
+                  {/* Altura FIJA de 2 líneas para que todas las cards midan lo
+                      mismo, aunque el título ocupe 1 línea o 3: `line-clamp-2`
+                      corta el texto y `min-h` reserva el espacio de las 2. */}
+                  <h3 className="font-bold text-zinc-900 dark:text-white leading-snug line-clamp-2 min-h-[2.5rem] max-h-[2.5rem] group-hover:text-[#FB6002] transition-colors">
                     {s.title}
                   </h3>
                   {s.isAgent && (
@@ -242,7 +245,7 @@ export default function Solicitudes() {
                     </span>
                   )}
                 </div>
-                <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 line-clamp-2">
+                <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 leading-snug line-clamp-2 min-h-[2.5rem] max-h-[2.5rem]">
                   {s.description}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-zinc-500 dark:text-zinc-400">
