@@ -47,6 +47,18 @@ Allow: /llms.md
 Allow: /AGENTS.md
 Allow: /.well-known/
 
+# ── VARIANTES DE BÚSQUEDA ──────────────────────────────────────
+# /search y /search?q=... son variantes facetadas de /c/<slug> y del
+# catálogo: el contenido es idéntico al de la categoría, pero cada query
+# distinta genera una URL nueva (miles de páginas que rebotan a "sin
+# resultados"). Se dejan fuera del índice para que Google no gaste
+# rastreo acá y no llene el índice de duplicados.
+# ⚠️ OJO: disallow evita el RASTREO, no la indexación por enlaces. Por
+# eso además el front manda `noindex` en estas páginas (ver
+# SearchResults.jsx). Los dos juntos son la combinación correcta.
+Disallow: /search
+Disallow: /*?q=
+
 # ── AGENTES DE IA / CRAWLERS DE LLM ────────────────────────────
 # Se declaran explícitamente porque el acceso es una decisión de
 # negocio: queremos que los agentes NOS VEAN (descubrimiento de

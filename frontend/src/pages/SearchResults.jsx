@@ -9,6 +9,10 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import { useUserStore } from '../store/useUserStore';
 // Nombres legibles de categoría (el backend filtra por slug; acá mostramos texto).
 import { allCategories } from '../data/allCategories';
+// SEO: title/description/canonical + noindex para vistas que no deben indexarse
+// (resultados de búsqueda, facetas con filtros, vista de vendedor). Sin esto
+// Google indexa miles de URLs de "sin resultados" que duplican el catálogo.
+import { applyPageSeo, SITE_ORIGIN } from '../Utils/seo';
 
 // Tamaño de página estándar de la industria para grids de resultados
 // (~48 = 4 columnas x 12 filas, similar al default de los principales marketplaces).
@@ -201,10 +205,60 @@ const SearchResults = () => {
   // la página 1. Incluimos `currentUserId` porque el store puede hidratarse
   // después del primer render; al conocerse el usuario re-fetcheamos para
   // aplicar bien el filtro anti-autocompra.
-  useEffect(() => {
+    useEffect(() => {
     fetchPage(1, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, currentUserId, categorySlug]);
+
+  // ── SEO: meta de la vista ────────────────────────────────────────────
+  // Qué se indexa y qué no:
+  //   · /c/<slug> "limpia" (sin filtros) → SÍ se indexa. Es la página de
+  //     categoría del catálogo, con título y descripción propios.
+  //   · /search?q=…, filtros (marca, precio, sort, envío), vista de
+  //     vendedor (/search?sellerId=…) → NO se indexan. Son facetas del
+  //     catálogo: infinitas URLs con contenido duplicado o vacío.
+  // El canonical apunta a /c/<slug> en la vista de categoría; en el resto
+  // se omite a propósito (el noindex alcanza y evita canonicalizar hacia
+  // una URL que no corresponde).
+  useEffect(() => {
+    const hasFacets = Boolean(
+      filters.brand || filters.minPrice || filters.maxPrice ||
+      filters.subCategory || filters.freeShipping ||
+      (searchParams.get('sort') && searchParams.get('sort') !== 'relevance'),
+    );
+    const isIndexableCategory =
+      isCategoryView && !isSellerView && !query && !hasFacets;
+
+    if (isIndexableCategory) {
+      applyPageSeo({
+        title: `${categoryLabel} en Argentina | Mercado Nero`,
+        description: `Comprá ${categoryLabel} en Mercado Nero: productos nuevos y usados con compra protegida, envío a todo el país y vendedores verificados.`,
+        canonical: `${SITE_ORIGIN}/c/${categorySlug}`,
+        noindex: false,
+      });
+      return;
+    }
+
+    // Todo lo demás no se indexa.
+    const title = isSellerView
+      ? `Publicaciones de @${sellerName || "vendedor"} | Mercado Nero`
+      : query
+        ? `Resultados para "${query}" | Mercado Nero`
+        : isCategoryView
+          ? `${categoryLabel} | Mercado Nero`
+          : "Explorar productos | Mercado Nero";
+    applyPageSeo({
+      title,
+      description: isCategoryView
+        ? `Resultados de ${categoryLabel} en Mercado Nero.`
+        : "Resultados de búsqueda en Mercado Nero.",
+      noindex: true,
+    });
+  }, [
+    categorySlug, categoryLabel, isCategoryView, isSellerView, query, sellerName,
+    filters.brand, filters.minPrice, filters.maxPrice, filters.subCategory,
+    filters.freeShipping, searchParams,
+  ]);
 
     // "Cargar más": trae la siguiente "página" de resultados y la acumula
   const handleLoadMore = () => {
