@@ -72,7 +72,7 @@ export default function HelpBuyer() {
           Primero tenes que activar tu wallet web3 desde la seccion "billetera". No tiene costo alguno y no custodiamos esos fondos: sólo vos podes acceder y autorizar transacciones.
         </p>
         <p className="mb-2">
-          Una vez creada, copias tu direccion para poder depositar USDC por redes polygon o BASE y USDT mediante la red BSC. Si depositás otros tokens o mediante otras redes no habilitadas, podrias perder tu saldo. Podes transferirte desde cualquier exchange o wallets como Binance, Belo, Ripio, Lemon etc.
+          Una vez creada, copias tu direccion para poder depositar USDC por red o BASE. Si depositás otros tokens o mediante otras redes no habilitadas, podrias perder tu saldo. Podes transferirte desde cualquier exchange o wallets como Binance, Belo, Ripio, Lemon, Arq etc.
         </p>
         <p className="mb-2">
           Cuando tengas saldo en tu wallet, podes elegir en el checkout el método de pago y autorizar la transacción desde tu wallet web3. Vas a recibir un email con un codigo otp para autorizar la transaccion.

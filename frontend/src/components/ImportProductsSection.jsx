@@ -164,7 +164,7 @@ export const ImportSection = () => {
       const ws = XLSX.utils.json_to_sheet(template);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Productos');
-      XLSX.writeFile(wb, 'plantilla-productos-nero.xlsx');
+      XLSX.writeFile(wb, 'plantilla-mercado-nero.xlsx');
     };
 
     // â”€â”€ DESCARGA DEL LISTADO OFICIAL DE CATEGORÍAS â”€â”€
@@ -374,7 +374,7 @@ export const ImportSection = () => {
         Swal.fire({
           title: 'Archivo cargado',
           html: `<p class="text-sm text-gray-400">Se detectaron <b class="text-white">${rows.length}</b> fila(s).<br/>
-            <span class="text-green-400">âœ… ${validCount} válidas</span><br/>
+            <span class="text-green-400"> ${validCount} válidas</span><br/>
             <span class="text-red-400">⚠️ ${errorCount} con errores</span></p>`,
           icon: 'info',
           background: '#1A1A1A',

@@ -1149,59 +1149,7 @@ export default function WalletPage() {
         </div>
       </div>    
 
-      {/* ────────────────────────────────────────────────
-          SEGURIDAD DE TU BILLETERA — RECUPERACIÓN DE ACCESO
-          ──────────────────────────────────────────────── */}
-      <section className="p-5 bg-white dark:bg-[#252525] rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm">
-        <div className="flex items-start gap-3">
-          <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 shrink-0">
-            <ShieldCheck className="text-emerald-600" size={20} />
-          </div>
-          <div className="flex-1 min-w-0">
-            <h3 className="font-bold text-base dark:text-white">Seguridad de tu billetera</h3>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-              Tu billetera es <b>autocustodiada</b>: no almacenamos ni tenemos acceso a tus
-              llaves privadas. Si cambiaste de dispositivo o navegador, o borraste los datos
-              del navegador, vas a poder recuperar el acceso autorizando este dispositivo con
-              un <b>código por email</b> que envía nuestro proveedor <b>Crossmint</b> (no llega
-              desde Mercado Nero).
-            </p>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <button
-                onClick={handleActivate}
-                disabled={isActivating}
-                className="px-4 py-2.5 rounded-xl font-bold text-sm bg-[#F26722] hover:brightness-110 text-white disabled:opacity-60 flex items-center gap-2"
-              >
-                {isActivating ? (
-                  <>
-                    <LoadingSpinner size="sm" />
-                    Recuperando...
-                  </>
-                ) : (
-                  <>
-                    <ShieldCheck size={16} />
-                    Recuperar acceso en este dispositivo
-                  </>
-                )}
-              </button>
-              {needsRecoveryOnDevice && !activatedAll && (
-                <span className="text-[11px] text-amber-600 dark:text-amber-400 font-bold uppercase tracking-wide">
-                  Este dispositivo aún no está autorizado
-                </span>
-              )}
-              {activatedAll && (
-                <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold uppercase tracking-wide">
-                  Dispositivo autorizado
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-2">
-              El código se verifica una sola vez por dispositivo. Después, las firmas son
-              silenciosas. Ver <a href="/ayuda" className="underline hover:text-[#F26722]">Ayuda</a>.
-            </p>
-          </div>
-        </div>
-      </section>    
+ 
             {/* Saldos por red: la MISMA address en todas las redes EVM soportadas. */}
       <div className="space-y-5">
                 {walletNetworks.map((net) => (
@@ -1273,6 +1221,60 @@ export default function WalletPage() {
       </div>
         ))}
       </div>
+
+           {/* ────────────────────────────────────────────────
+          SEGURIDAD DE TU BILLETERA — RECUPERACIÓN DE ACCESO
+          ──────────────────────────────────────────────── */}
+      <section className="p-5 bg-white dark:bg-[#252525] rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm">
+        <div className="flex items-start gap-3">
+          <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 shrink-0">
+            <ShieldCheck className="text-emerald-600" size={20} />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h3 className="font-bold text-base dark:text-white">Seguridad de tu billetera</h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+              Tu billetera es <b>autocustodiada</b>: no almacenamos ni tenemos acceso a tus
+              llaves privadas. Si cambiaste de dispositivo o navegador, o borraste los datos
+              del navegador, vas a poder recuperar el acceso autorizando este dispositivo con
+              un <b>código por email</b> que envía nuestro gestor de billeteras (no llega
+              desde Mercado Nero).
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                onClick={handleActivate}
+                disabled={isActivating}
+                className="px-4 py-2.5 rounded-xl font-bold text-sm bg-[#F26722] hover:brightness-110 text-white disabled:opacity-60 flex items-center gap-2"
+              >
+                {isActivating ? (
+                  <>
+                    <LoadingSpinner size="sm" />
+                    Recuperando...
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck size={16} />
+                    Recuperar acceso en este dispositivo
+                  </>
+                )}
+              </button>
+              {needsRecoveryOnDevice && !activatedAll && (
+                <span className="text-[11px] text-amber-600 dark:text-amber-400 font-bold uppercase tracking-wide">
+                  Este dispositivo aún no está autorizado
+                </span>
+              )}
+              {activatedAll && (
+                <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold uppercase tracking-wide">
+                  Dispositivo autorizado
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-2">
+              El código se verifica una sola vez por dispositivo. Después, las firmas son
+              silenciosas. Ver <a href="/ayuda" className="underline hover:text-[#F26722]">Ayuda</a>.
+            </p>
+          </div>
+        </div>
+      </section>    
 
       {/* ────────────────────────────────────────────────
           ÚLTIMOS MOVIMIENTOS ON-CHAIN
@@ -1443,7 +1445,7 @@ export default function WalletPage() {
           </p>
           <p className="text-xs text-zinc-600 dark:text-zinc-300 mt-1">
             Habilitá las firmas para <b>depositar garantías y pagar</b>. Recibirás un código
-            de verificación por email desde <b>Crossmint</b> (no de Mercado Nero). Se pide
+            de verificación por email de nuestro gestor de billetras (no de Mercado Nero). Se pide
             una sola vez por dispositivo.
           </p>
         </div>

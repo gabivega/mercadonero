@@ -29,8 +29,13 @@ export default function Ayuda() {
       content: (
         <>
           <p className="mb-2">
-            Para la etapa inicial se mantiene una comision fija del 3% de cada transacción. Esta comision se descuenta del activo colateral colocado por el vendedor en el contrato inteligente.
+            Para la etapa inicial se mantiene una comision fija del 3% de cada transacción. 
+            Esta comisión se descuenta del activo colateral colocado por el vendedor o del pago del comprador, siempre en el contrato inteligente.
             No se cobra ningun tipo de gasto o impuesto adicional, el monto es fijo e inmutable.
+          </p>        
+          <p className="mb-2">
+            Actualmente se efectúa un reintegro al comprador del 2.5% del valor de la compra, para incentivar el uso de la plataforma y fomentar la adopción de la tecnología blockchain. 
+            Este reintegro se realiza una vez que se confirma la recepción del producto y podrá utilizarse sólo en el checkout.
           </p>        
         </>
       ),
@@ -42,10 +47,10 @@ export default function Ayuda() {
         <>
           <p className="mb-2">
            Es igual a cualquier plataforma de comercio electrónico, elegís el producto que necesitas y procedés al checkout, eligiendo tu dirección y método de envío. Tras tu confirmación, se crea una orden de compra.
-           Puedes abonar por transferencia bancaria directa o con criptomonedas (USDT o USDC).                 
+           Puedes abonar por transferencia bancaria directa o con criptomonedas (sólo USDC en red BASE en etapa BETA).                 
           </p>
           <p>
-            No tenés que preocuparte por estafas porque la compra está protegida al 100%, ya que un contrato inteligente custodia tu dinero. Si abonás por transferencia bancaria, el vendedor previamente tiene que tener un depósito de garantía para cubrir el 100% del valor de la compra, y si abonas con USDT o USDC el saldo no se libera hasta que recibas el producto.
+            Tu compra está protegida al 100%, ya que un contrato inteligente custodia tu dinero. Si abonás por transferencia bancaria, el vendedor previamente tiene que tener un depósito de garantía para cubrir el 100% del valor de la compra, y si abonas con USDC el saldo no se libera hasta que recibas el producto.
             <p>
             Una vez realizado y notificado el pago, el vendedor procederá a despachar por el metodo seleccionado. Cuando se confirma que el producto te llegó correctamente, se le libera el saldo al vendedor.
             Tu compra está protegida durante todo el proceso.</p>
@@ -56,12 +61,21 @@ export default function Ayuda() {
     {
       question: "¿La plataforma retiene los fondos de los usuarios?",
       icon: Wallet,
-      content: (
-        <p>
-            No, la plataforma no retiene ni almacena ningun tipo de activo de ningun usuario. Todos los fondos permanecen en posesion de los usuarios en su wallet y la plataforma no tiene ningun control sobre ellos.
-            Los activos colaterales colocados en garantía por parte de los vendedores, quedan almacenados temporalmente en un contrato inteligente, y pueden ser retirados en cualquier momento a menos que exista una orden abierta.
-            La plataforma es facilitadora de transacciones, no intermediaria.
+      content: (<>
+        <p className="mb-2">
+            No, la plataforma no retiene ni almacena ningun tipo de activo de ningun usuario. Todos los fondos permanecen en posesión de los usuarios en su wallet y la plataforma no tiene ningun control sobre ellos.
         </p>
+        <p className="mb-2">
+            Si el comprador abona por USDC, el dinero queda retenido en un contrato inteligente hasta que se confirme la recepción del producto, momento en que se transfiere automaticamente a la wallet del vendedor.
+        </p>
+        <p className="mb-2">
+            En el caso de pagos por transferencia bancaria, los vendedores deben tener saldo equivalente en un contrato inteligente que sirve como garantía para cubrir la orden. Esto se realiza de forma simple desde la pagina de la wallet,
+            y puede retirarse en cualquier momento, siempre que no haya ordenes activas que lo requieran.
+        </p>
+        <p className="mb-2">
+          El flujo de fondos pasa siempre entre billeteras de usuarios y contratos inteligentes, sin que la plataforma tenga acceso a ellos.
+        </p>
+        </>
       ),
     },
     {
@@ -69,7 +83,7 @@ export default function Ayuda() {
       icon: Truck,
       content: (
         <p>
-          La plataforma cuenta con integracion de distintos proveedores de logística, podrás consultar los costos y tiempos de envío con tu código postal. El vendedor puede tambien utilizar el método de envio que prefiera, o retiro en el local. Ofrecemos flexibilidad para ambas partes
+          La plataforma cuenta con un cotizador de envíos integrado. El vendedor puede tambien utilizar el método de envio que prefiera, o retiro en el local. Ofrecemos flexibilidad para ambas partes
         </p>
       ),
     },
@@ -108,7 +122,7 @@ export default function Ayuda() {
             Sección Ayuda
           </h2>
           <p className="text-sm text-gray-500 dark:text-zinc-400 max-w-2xl mx-auto">
-            Entendé cómo opera Mercado Nero mediante tecnología blockchain, contratos inteligentes de garantía y transferencias directas sin riesgos.
+            Entendé cómo opera Mercado Nero mediante tecnología blockchain, contratos inteligentes y transferencias directas con protección.
           </p>
         </div>
 

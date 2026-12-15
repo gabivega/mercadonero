@@ -41,7 +41,7 @@ const sellerFeatures = [
   {
     icon: ShieldCheck,
     title: "La misma garantía, más compradores",
-    text: "El colateral del vendedor y el escrow ya protegen cada operación. El comercio agéntico no cambia las reglas del juego: agrega compradores, no riesgos nuevos.",
+    text: "La plataforma ya protege todas las transacciones. El comercio agéntico no cambia las reglas del juego: agrega compradores, no riesgos nuevos.",
   },
   {
     icon: Zap,
@@ -61,7 +61,7 @@ const sellerFeatures = [
   {
     icon: Users,
     title: "Preparado, no improvisado",
-    text: "Estamos abriendo el marketplace al comercio con agentes mientras el estándar se asienta. Llegás temprano a una cancha que se está armando.",
+    text: "Estamos abriendo el marketplace al comercio con agentes mientras otras plataformas se niegan. Somos pioneros de la tendencia del futuro.",
   },
 ];
 
@@ -69,7 +69,7 @@ const buyerFeatures = [
   {
     icon: Bot,
     title: "Que el agente busque por vos",
-    text: "En vez de abrir diez pestañas, le pedís a tu asistente que encuentre lo que necesitás. El catálogo de Mercado Nero está pensado para que lo entienda.",
+    text: "En vez de perder horas buscando, le pedís a tu asistente que encuentre lo que necesitás. El catálogo de Mercado Nero está pensado para que lo entienda.",
   },
   {
     icon: Search,
@@ -79,12 +79,12 @@ const buyerFeatures = [
   {
     icon: Lock,
     title: "Protección en cada compra",
-    text: "El vendedor tiene su garantía bloqueada on-chain. Si algo sale mal, esa garantía respalda el reclamo. La IA ordena; el contrato protege.",
+    text: "Todas las publicaciones cuentan con protección. La compra efectuada por la IA sigue el mismo flujo que una compra normal",
   },
   {
     icon: Coins,
-    title: "Precios en pesos, sin letra chica",
-    text: "La conversión de dólares a pesos la hace el servidor, no el agente. Lo que te muestran es lo mismo que te cobrarían.",
+    title: "La IA puede hacerte ahorrar dinero",
+    text: "El agente puede explorar y comprar miles de productos en segundos, y encontrar el mejor precio para vos.",
   },
 ];
 
@@ -123,14 +123,13 @@ export default function AgenticCommerce() {
             Comercio agéntico
           </div>
 
-          <h1 className="text-3xl md:text-5xl font-black tracking-tight leading-tight max-w-3xl mx-auto">
-            Preparados para el comercio agéntico
+          <h1 className="text-2xl md:text-3xl font-black tracking-tight leading-tight max-w-3xl mx-auto">
+            Preparados para el comercio agéntico*
           </h1>
 
           <p className="mt-5 text-sm md:text-base text-gray-600 dark:text-zinc-400 max-w-2xl mx-auto leading-relaxed">
             El primer marketplace del mundo donde los agentes de IA pueden
-            operar de forma autónoma. Hoy pueden consultar todo el catálogo;
-            las compras se habilitan en la próxima etapa.
+            operar de forma autónoma. *Sección en etapa experimental
           </p>
 
           <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
@@ -151,7 +150,7 @@ export default function AgenticCommerce() {
           {/* Aviso de estado: honestidad sobre lo que existe HOY. */}
           <p className="mt-6 text-[11px] text-gray-500 dark:text-zinc-500 max-w-xl mx-auto leading-relaxed">
             Estado actual: los agentes pueden <b>consultar</b> productos, precios
-            y stock. Todavía no pueden crear órdenes de compra.
+            y stock.
           </p>
         </div>
       </section>
