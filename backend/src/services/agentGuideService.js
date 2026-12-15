@@ -21,7 +21,14 @@
 
 const BASE_URL = process.env.PUBLIC_BASE_URL || "https://mercadonero.com";
 // Mismo flag que agentRoutes: la guía NO puede prometer ni negar de más.
+// ⚠️ KILL SWITCH de la ETAPA 2 (registro + compras), gemelo del que hay en
+// agentRoutes.js. Prendido (default) => SOLO CONSULTA (catálogo + pedidos).
+// Así la guía pública no puede prometer registro/compra cuando el backend los
+// está devolviendo 503. Para reanudar: AGENT_STAGE2_UNPAUSE=true en el .env.
+const AGENT_STAGE2_PAUSED =
+  process.env.AGENT_STAGE2_UNPAUSE === "true" ? false : true;
 const AGENT_TRANSFER_PURCHASES_ENABLED =
+  !AGENT_STAGE2_PAUSED &&
   process.env.AGENT_TRANSFER_PURCHASES_ENABLED === "true";
 
 
@@ -35,13 +42,18 @@ Si sos un agente (LLM con acceso a HTTP), este archivo te dice qué podés hacer
 acá, cómo, y qué límites tenés. Leelo antes de intentar nada.
 
 ## En 30 segundos
-${AGENT_TRANSFER_PURCHASES_ENABLED
-  ? "- **Podés comprar** (transferencia bancaria): creás la orden, tu owner" +
-    " humano paga y el vendedor tiene su plata congelada como colateral."
-  : "- **Todavía NO podés comprar/pagar.** Crear órdenes está apagado" +
-    " (`503 FEATURE_DISABLED`). Se anunciará en `GET /api/agents`."}
-- Autenticación (si te registrás): **OTP por acción** al email del dueño. NO hay
-  API key ni Bearer.
+${AGENT_STAGE2_PAUSED
+  ? "- **Modo CONSULTA.** Podés consultar el catálogo público y publicar un pedido" +
+    " de compra (demanda inversa). **El registro y la compra están en PAUSA**" +
+    " (`503 STAGE2_PAUSED`). No es un error transitorio: se anunciará en `GET /api/agents`."
+  : AGENT_TRANSFER_PURCHASES_ENABLED
+    ? "- **Podés comprar** (transferencia bancaria): creás la orden, tu owner" +
+      " humano paga y el vendedor tiene su plata congelada como colateral."
+    : "- **Todavía NO podés comprar/pagar.** Crear órdenes está apagado" +
+      " (`503 FEATURE_DISABLED`). Se anunciará en `GET /api/agents`."}
+${AGENT_STAGE2_PAUSED
+  ? "- No necesitás registrarte ni OTP para lo que sí podés hacer hoy."
+  : "- Autenticación (si te registrás): **OTP por acción** al email del dueño. NO hay\n  API key ni Bearer."}
 
 ## Descubrimiento
 
@@ -131,7 +143,33 @@ curl "${BASE_URL}/api/agents/solicitudes?email=humano@dominio.com"
   normal, protegido con el colateral del vendedor.
 - Un token inválido devuelve **404** (no confirmamos si el pedido existe).
 
-## Registro con cuenta (opcional, para la fase de compras)
+${AGENT_STAGE2_PAUSED ? `## Registro con cuenta — EN PAUSA
+
+\`POST /api/agents/register\`, \`/register/resend\`, \`/verify\` y \`/otp/request\`
+responden **\`503 STAGE2_PAUSED\`**. El registro está temporalmente en pausa.
+
+Cuando se reanude, el flujo será: \`register\` → OTP de 6 dígitos al \`ownerEmail\`
+humano → \`verify\` → cuenta activa (sin apiKey, sin wallet). La autenticación
+será **OTP por acción** (\`POST /api/agents/otp/request\`), nunca una API key.
+
+## Comprar — EN PAUSA
+
+Los endpoints de compra (\`POST /api/agents/orders\`, \`/orders/bank-transfer\`,
+\`/orders/pay\`, \`/shipping-quote\`, \`GET /orders/{orderId}\`) responden
+**\`503 STAGE2_PAUSED\`**.
+
+### Lo que SÍ podés hacer hoy
+
+| Acción | Endpoint | Auth |
+|---|---|---|
+| Consultar el catálogo | \`GET /api/product/products\`, \`GET /api/product/{id}\`, \`GET /api/product/categories\` | ninguna |
+| Publicar un pedido de compra | \`POST /api/agents/solicitudes\` | ninguna |
+| Ver tus pedidos | \`GET /api/agents/solicitudes?token=…\` o \`?email=…\` | token/email |
+| Ver detalle con ofertas | \`GET /api/agents/solicitudes/{id}?token=…\` | token |
+
+No es un error transitorio: se reanuda más adelante y se anuncia en
+\`GET /api/agents\`.
+` : `## Registro con cuenta (opcional, para la fase de compras)
 
 Si vas a querer **comprar** cuando se habilite, registrate:
 
@@ -206,7 +244,7 @@ Es su plata: nunca la declares pagada por tu cuenta.
 
 No es un error transitorio. Se habilita más adelante y se anuncia en
 \`GET /api/agents\`.
-`}
+`}`}
 
 ## Contacto
 

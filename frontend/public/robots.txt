@@ -54,6 +54,12 @@ Allow: /.well-known/
 #
 # ⚠️ `Disallow: /` NO se usa acá: bloquea el sitio entero. Se usa
 #    `Allow: /` + los `Disallow` de las zonas privadas.
+# ── ESTADO DE LA AGENT API (2026-12): MODO CONSULTA ──
+# Un agente puede consultar el catálogo (/api/product/*) y PUBLICAR un
+# pedido de compra (/api/agents/solicitudes). El REGISTRO y la COMPRA de
+# agentes están en pausa (503 STAGE2_PAUSED). Se explica en /llms.txt,
+# /AGENTS.md y /api/agents.
+#
 User-agent: GPTBot
 User-agent: ChatGPT-User
 User-agent: OAI-SearchBot

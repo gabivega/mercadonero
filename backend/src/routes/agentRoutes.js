@@ -85,17 +85,51 @@ import {
 
 const router = express.Router();
 
-// ── FEATURE FLAGS DE FASE B (compras) ──────────────────────────────────────
+// ── KILL SWITCH: LA ETAPA 2 (REGISTRO + COMPRAS) QUEDÓ APAGADA ─────────────
+// ──────────────────────────────────────────────────────────────────────────
+// DECISIÓN DE PRODUCTO (2026-12-14): para el lanzamiento la Agent API queda
+// en **MODO CONSULTA**. Un agente puede:
+//   - descubrir el catálogo (GET /api/product/*, público, sin auth),
+//   - leer el discovery (llms.txt, AGENTS.md, ai-plugin.json, manifest, docs),
+//   - PUBLICAR un pedido de compra (solicitudes, sin OTP) y ver sus ofertas.
+// NO puede registrar cuenta, ni pedir OTP, ni crear/pagar órdenes.
+//
+// POR QUÉ: el flujo de compra del agente (transferencia bancaria) ya andaba
+// end-to-end, pero dejaba vivos huecos de consistencia (p.ej. un vendedor
+// calificando una orden de agente con `buyer: null` tiraba TypeError → 500 en
+// /api/review). Se apaga la etapa 2 hasta poder probaba con tiempo.
+//
+// ⚠️ CÓMO FUNCIONA: este es un interruptor MAESTRO, no un flag por .env.
+// Prendido (`isAgentStage2Paused() === true`) fuerzan OFF los dos flags de
+// Fases B: aunque el .env del server tenga
+// `AGENT_TRANSFER_PURCHASES_ENABLED=true` (HOY lo tiene), la compra NO se
+// habilita. Es a propósito: el .env no viaja con el deploy y no queremos que
+// un flag viejo residual reabra la compra por accidente.
+// Para retomar la etapa 2 (con tiempo para las pruebas): cambiar
+// `AGENT_STAGE2_PAUSED` a false (o setear AGENT_STAGE2_UNPAUSE=true en el .env).
+const AGENT_STAGE2_PAUSED =
+  process.env.AGENT_STAGE2_UNPAUSE === "true" ? false : true;
+
+// Flags reales efectivos = los del .env Y el kill switch. Si la etapa 2 está
+// pausada, ambos quedan en false sin importar el .env.
+const AGENT_PURCHASES_ENABLED =
+  !AGENT_STAGE2_PAUSED && process.env.AGENT_PURCHASES_ENABLED === "true";
+const AGENT_TRANSFER_PURCHASES_ENABLED =
+  !AGENT_STAGE2_PAUSED &&
+  process.env.AGENT_TRANSFER_PURCHASES_ENABLED === "true";
+
+// El REGISTRO también se pausa con la etapa 2: sin compras, una cuenta de
+// agente no sirve para nada (y abrir registro invita a que un LLM se registre
+// solo, cree que puede comprar, y choque con el 503). El gate global para
+// "cualquier cosa que cree estado o pida OTP" se aplica abajo con
+// `requireStage2`. La CONSULTA (catálogo, discovery, solicitudes públicas) NO
+// pasa por este gate.
 // ⚠️ SE DECLARAN ACÁ ARRIBA, antes del handler GET "/" (manifest), porque el
 // manifest las usa para decidir qué endpoints publicar. En ESM los `const`
-// tienen Temporal Dead Zone: si se usan ANTES de su declaración (y antes
-// estaban más abajo, en la sección de compras), el handler tira
-// `ReferenceError` en RUNTIME y `GET /api/agents` devuelve 500. Ese es el
+// tienen Temporal Dead Zone: si se usan ANTES de su declaración, el handler
+// tira `ReferenceError` en RUNTIME y `GET /api/agents` devuelve 500. Ese es el
 // PRIMER endpoint que consulta todo agente: un 500 ahí = "el sitio está roto".
-// Bug real corregido 2026-12.
-const AGENT_PURCHASES_ENABLED = process.env.AGENT_PURCHASES_ENABLED === "true";
-const AGENT_TRANSFER_PURCHASES_ENABLED =
-  process.env.AGENT_TRANSFER_PURCHASES_ENABLED === "true";
+// Bug real corregido 2026-12: NO mover estas declaraciones más abajo.
 
 // ── RATE LIMITS ────────────────────────────────────────────────────────────
 // Los límites duros están en el service (email/circuit breaker). Acá ponemos
@@ -195,6 +229,26 @@ const rlEnsureGas = rateLimit({
 // ── HELPERS ────────────────────────────────────────────────────────────────
 const BASE_URL = process.env.PUBLIC_BASE_URL || "https://mercadonero.com";
 
+/**
+ * Gate de la ETAPA 2 (registro + compras): mientras `AGENT_STAGE2_PAUSED` esté
+ * activo, cualquier endpoint que CREE estado o pida OTP responde 503 con un
+ * mensaje explícito — para que un LLM lo lea como "esta etapa no está", no como
+ * "error transitorio, reintente". La consulta (catálogo, discovery, solicitudes
+ * públicas) NO pasa por acá.
+ */
+function requireStage2(req, res, next) {
+  if (AGENT_STAGE2_PAUSED) {
+    return sendError(
+      res,
+      503,
+      "STAGE2_PAUSED",
+      "El registro y las compras de agentes están temporalmente en pausa.",
+      "Por ahora la Agent API es de SOLO CONSULTA: catálogo (GET /api/product/*), discovery (/llms.txt, /AGENTS.md) y pedidos de compra (POST /api/agents/solicitudes). Consultá GET /api/agents para ver qué está disponible hoy.",
+    );
+  }
+  next();
+}
+
 /** Respuesta uniforme de error (formato accionable por LLM). */
 function sendError(res, status, code, message, hint, retryAfter) {
   const body = { success: false, error: code, message };
@@ -216,11 +270,14 @@ router.get("/", rlManifest, (req, res) => {
     success: true,
     name: "Mercado Nero — Agent API",
         version: "0.2.0-alpha",
-    // La etapa es explícita para que un LLM no interprete el 503 de compras
+        // La etapa es explícita para que un LLM no interprete el 503 de compras
     // como un error transitorio y se ponga a reintentar.
-    phase: AGENT_TRANSFER_PURCHASES_ENABLED
-      ? "A+B: registration + catalog + purchase requests + BANK TRANSFER purchases"
-      : "A: registration + READ-ONLY catalog + purchase requests (buying not enabled)",
+    phase: AGENT_STAGE2_PAUSED
+      ? "CONSULTA: catálogo público + pedidos de compra (demanda inversa). Registro/compra de agentes EN PAUSA (503 STAGE2_PAUSED)."
+      : AGENT_TRANSFER_PURCHASES_ENABLED
+        ? "A+B: registration + catalog + purchase requests + BANK TRANSFER purchases"
+        : "A: registration + READ-ONLY catalog + purchase requests (buying not enabled)",
+    stage2_paused: AGENT_STAGE2_PAUSED,
     spec: `${BASE_URL}/api/agents`,
     docs_url: `${BASE_URL}/api/agents/docs`,
     // ── AUTENTICACIÓN REAL ──
@@ -230,40 +287,52 @@ router.get("/", rlManifest, (req, res) => {
     // el manifest prometía `Authorization: Bearer nero_sk_...` y ningún
     // endpoint lo aceptaba → el agente fallaba y concluía que el sitio estaba
     // roto. Corregido 2026-12.
-    auth: {
-      type: "otp_per_action",
-      mode: "OTP de 6 dígitos al ownerEmail, por acción (NO API key, NO Supabase JWT)",
-      request_otp: `POST ${BASE_URL}/api/agents/otp/request  { agentId, purpose }`,
-      use_otp: "Enviá { agentId, otp } en el body (POST) o en el query (GET) del endpoint de la acción.",
-      purposes: [...new Set(Object.values(OTP_PURPOSE))],
-      otp_ttl_minutes: 5,
-      otp_max_attempts: 5,
-      note: "No guardes credenciales: cada acción pide su código. El OTP vive 5 min y es single-use.",
-      payment_report_note: "El aviso de pago (POST /api/agents/orders/{orderId}/payment-reported) NO pide un purpose nuevo: reutiliza el OTP create_order de la misma compra. Pedi un OTP con purpose create_order y usalo en ese endpoint.",
-    },
-    registration: {
-      endpoint: `${BASE_URL}/api/agents/register`,
-      method: "POST",
-      flow: ["register", "receive_email_code_at_ownerEmail", "verify", "account_active"],
-      otp_ttl_minutes: 15,
-      otp_max_attempts: 5,
-      country_restrictions: ["AR"],
-      // /verify NO emite API key (auth por OTP de acción) ni wallet.
-      issues: "cuenta activa (sin API key, sin wallet)",
-    },
+        auth: AGENT_STAGE2_PAUSED
+      ? {
+          type: "none_for_consultation",
+          mode: "Modo CONSULTA: el catálogo y los pedidos de compra son públicos (sin registro, sin OTP). El registro y las compras de agentes están EN PAUSA (503 STAGE2_PAUSED).",
+          note: "No necesitás registrarte para consultar el catálogo ni publicar un pedido. Ver `capabilities`.",
+        }
+      : {
+          type: "otp_per_action",
+          mode: "OTP de 6 dígitos al ownerEmail, por acción (NO API key, NO Supabase JWT)",
+          request_otp: `POST ${BASE_URL}/api/agents/otp/request  { agentId, purpose }`,
+          use_otp: "Enviá { agentId, otp } en el body (POST) o en el query (GET) del endpoint de la acción.",
+          purposes: [...new Set(Object.values(OTP_PURPOSE))],
+          otp_ttl_minutes: 5,
+          otp_max_attempts: 5,
+          note: "No guardes credenciales: cada acción pide su código. El OTP vive 5 min y es single-use.",
+          payment_report_note: "El aviso de pago (POST /api/agents/orders/{orderId}/payment-reported) NO pide un purpose nuevo: reutiliza el OTP create_order de la misma compra. Pedi un OTP con purpose create_order y usalo en ese endpoint.",
+        },
+    registration: AGENT_STAGE2_PAUSED
+      ? {
+          status: "paused",
+          endpoint: `${BASE_URL}/api/agents/register`,
+          http_today: "503 STAGE2_PAUSED",
+          note: "El registro de agentes está temporalmente en pausa. No es un error transitorio: se reanuda más adelante y se anuncia acá.",
+        }
+      : {
+          endpoint: `${BASE_URL}/api/agents/register`,
+          method: "POST",
+          flow: ["register", "receive_email_code_at_ownerEmail", "verify", "account_active"],
+          otp_ttl_minutes: 15,
+          otp_max_attempts: 5,
+          country_restrictions: ["AR"],
+          // /verify NO emite API key (auth por OTP de acción) ni wallet.
+          issues: "cuenta activa (sin API key, sin wallet)",
+        },
         capabilities: [
-      "register",
-      "verify",
-      "resend_otp",
-      "get_profile",
-      "ensure_gas",
-      // ⚠️ CONSULTA DE CATÁLOGO = la ÚNICA capacidad de negocio de esta etapa.
+      // ⚠️ CONSULTA DE CATÁLOGO = la capacidad de negocio de esta etapa.
       // Son lecturas PÚBLICAS de /api/product/*: no requieren API key ni OTP.
       "browse_catalog",
       // DEMANDA INVERSA: el agente publica un PEDIDO de compra y los vendedores
       // le ofrecen productos. No mueve plata: es como pedir una cotización.
       "create_purchase_request",
       "get_purchase_requests",
+      // Registro/compra: solo si la etapa 2 NO está pausada.
+      ...(AGENT_STAGE2_PAUSED
+        ? []
+        : ["register", "verify", "resend_otp", "get_profile", "ensure_gas"]),
       ...(AGENT_TRANSFER_PURCHASES_ENABLED ? ["create_bank_transfer_order", "get_order"] : []),
     ],
         // ── LO QUE TODAVÍA NO ESTÁ ──
@@ -271,26 +340,51 @@ router.get("/", rlManifest, (req, res) => {
     // va a llegar. No prometemos fechas; sí decimos que los endpoints EXISTEN
     // y responden 503 FEATURE_DISABLED, para que el LLM no lo lea como "no hay
     // nada" ni como "error transitorio, reintentemos".
-    not_yet: {
+        not_yet: {
       // Se arma segun el flag: si la transferencia ya esta ON, NO debe decir "disabled"
       // (antes era estatico y contradecia la seccion `purchasing`, que si respeta el flag).
-      creates_orders: AGENT_TRANSFER_PURCHASES_ENABLED
+      registration: AGENT_STAGE2_PAUSED
         ? {
-            status: "bank_transfer_enabled",
-            http_today: "200 (bank-transfer habilitado)",
-            endpoints: ["POST /api/agents/orders/bank-transfer"],
-            coming: "La compra CRYPTO (escrow, POST /api/agents/orders) sigue apagada; la de transferencia ya funciona.",
+            status: "paused",
+            http_today: "503 STAGE2_PAUSED",
+            endpoints: [
+              "POST /api/agents/register",
+              "POST /api/agents/register/resend",
+              "POST /api/agents/verify",
+            ],
+            coming: "El registro de agentes se reanuda más adelante.",
           }
-        : {
-            status: "disabled",
-            http_today: "503 FEATURE_DISABLED",
+        : { status: "enabled" },
+      creates_orders: AGENT_STAGE2_PAUSED
+        ? {
+            status: "paused",
+            http_today: "503 STAGE2_PAUSED",
             endpoints: [
               "POST /api/agents/orders/bank-transfer",
               "POST /api/agents/orders",
               "POST /api/agents/orders/pay",
+              "POST /api/agents/shipping-quote",
+              "GET  /api/agents/orders/{orderId}",
             ],
-            coming: "Compra asistida: vos creas la orden, tu owner humano la paga (transferencia). Protegida por el colateral del vendedor.",
-          },
+            coming: "La compra asistida (vos creás la orden, tu owner paga) se reanuda más adelante. Por ahora: catálogo + pedidos.",
+          }
+        : AGENT_TRANSFER_PURCHASES_ENABLED
+          ? {
+              status: "bank_transfer_enabled",
+              http_today: "200 (bank-transfer habilitado)",
+              endpoints: ["POST /api/agents/orders/bank-transfer"],
+              coming: "La compra CRYPTO (escrow, POST /api/agents/orders) sigue apagada; la de transferencia ya funciona.",
+            }
+          : {
+              status: "disabled",
+              http_today: "503 FEATURE_DISABLED",
+              endpoints: [
+                "POST /api/agents/orders/bank-transfer",
+                "POST /api/agents/orders",
+                "POST /api/agents/orders/pay",
+              ],
+              coming: "Compra asistida: vos creas la orden, tu owner humano la paga (transferencia). Protegida por el colateral del vendedor.",
+            },
       crypto_payment: {
         status: "disabled",
         coming: `Pago con USDC/escrow firmado por el agente (autonomo). Es el paso siguiente, en ${AGENT_CHAIN_NAME}.`,
@@ -329,7 +423,18 @@ router.get("/", rlManifest, (req, res) => {
     // El agente crea la orden y su OWNER HUMANO paga por transferencia
     // bancaria. Mientras tanto, la plataforma retiene el 100% del monto como
     // colateral del vendedor: la compra está totalmente protegida.
-    purchasing: AGENT_TRANSFER_PURCHASES_ENABLED
+        purchasing: AGENT_STAGE2_PAUSED
+      ? {
+          method: "bank_transfer",
+          status: "paused",
+          reason:
+            "Las compras de agentes están temporalmente en pausa (503 STAGE2_PAUSED). Esta etapa es de CONSULTA: leé los bloques `catalog` y `purchase_requests`.",
+          what_you_can_do_today: [
+            "Consultar el catálogo público (GET /api/product/*).",
+            "Publicar un pedido de compra (POST /api/agents/solicitudes) y recibir ofertas de vendedores.",
+          ],
+        }
+      : AGENT_TRANSFER_PURCHASES_ENABLED
       ? {
           method: "bank_transfer",
           who_pays: "the human owner (the email that received the OTP)",
@@ -441,31 +546,40 @@ router.get("/", rlManifest, (req, res) => {
         : "Testnet. NO hay custodia de fondos reales en esta fase.",
     },
         endpoints: [
-      { method: "GET",  path: "/api/agents",              auth: "none", description: "Este manifest." },
-      { method: "GET",  path: "/api/agents/docs",         auth: "none", description: "Docs en markdown." },
-      { method: "GET",  path: "/api/agents/onboarding",   auth: "none", description: "Guía: qué datos necesito para registrarme." },
-      { method: "POST", path: "/api/agents/register",     auth: "none", description: "Crear cuenta pendiente. Envía OTP de registro al ownerEmail." },
-      { method: "POST", path: "/api/agents/register/resend", auth: "none", description: "Reenviar OTP de registro." },
-      { method: "POST", path: "/api/agents/verify",       auth: "none", description: "Verificar OTP de registro → cuenta activa (SIN apiKey, SIN wallet)." },
-      { method: "POST", path: "/api/agents/otp/request",  auth: "none", description: "Pedir OTP de acción (purpose: read_order / create_order)." },
-      { method: "GET",  path: "/api/agents/me",           auth: "otp", description: "Datos del agente. Requiere agentId+otp (purpose read_order)." },
-      { method: "POST", path: "/api/agents/wallet/ensure-gas", auth: "otp", description: "Chequear estado de gas (sin drip real aún). Requiere agentId+otp." },
-      // Pedidos de compra (demanda inversa): públicos, con accessToken.
-      { method: "POST", path: "/api/agents/solicitudes",  auth: "none", description: "Publicar un PEDIDO de compra. Devuelve accessToken." },
-      { method: "GET",  path: "/api/agents/solicitudes",  auth: "token|email", description: "Ver mis pedidos (por accessToken, o por email de contacto = lista liviana, sin ofertas)." },
-      { method: "GET",  path: "/api/agents/solicitudes/:id", auth: "token", description: "Detalle de un pedido propio con ofertas (?token=...)." },
-      { method: "POST", path: "/api/agents/solicitudes/:id/close", auth: "token", description: "Cerrar un pedido propio (body { token })." },
-            // Camino de compra (transferencia). Solo se publica si el flag está ON;
-      // si está OFF los endpoints EXISTEN pero responden 503 (ver not_yet).
-      ...(AGENT_TRANSFER_PURCHASES_ENABLED
-        ? [
-            { method: "POST", path: "/api/agents/shipping-quote", auth: "none", description: "Cotizar envío a domicilio (público). Preguntá a tu owner cómo quiere recibir el pedido antes de comprar." },
-            { method: "POST", path: "/api/agents/orders/bank-transfer", auth: "otp", description: "Crear orden por transferencia. Devuelve datos bancarios del vendedor + monto + plazo (60 min)." },
-            { method: "POST", path: "/api/agents/orders/:orderId/payment-reported", auth: "otp", description: "El owner ya transfirió: avisá acá. Pasa la orden a 'verifying_payment' y notifica al vendedor. NO la marca pagada." },
-            { method: "GET",  path: "/api/agents/orders/:orderId",      auth: "otp", description: "Consultar estado de una orden." },
-          ]
-        : []),
-    ],
+          { method: "GET",  path: "/api/agents",              auth: "none", description: "Este manifest." },
+          { method: "GET",  path: "/api/agents/docs",         auth: "none", description: "Docs en markdown." },
+          { method: "GET",  path: "/api/agents/onboarding",   auth: "none", description: "Guía: qué datos necesito para registrarme." },
+          // Registro y OTP: solo se publican si la etapa 2 NO está pausada.
+          ...(AGENT_STAGE2_PAUSED
+            ? []
+            : [
+                { method: "POST", path: "/api/agents/register",     auth: "none", description: "Crear cuenta pendiente. Envía OTP de registro al ownerEmail." },
+                { method: "POST", path: "/api/agents/register/resend", auth: "none", description: "Reenviar OTP de registro." },
+                { method: "POST", path: "/api/agents/verify",       auth: "none", description: "Verificar OTP de registro → cuenta activa (SIN apiKey, SIN wallet)." },
+                { method: "POST", path: "/api/agents/otp/request",  auth: "none", description: "Pedir OTP de acción (purpose: read_order / create_order)." },
+                { method: "GET",  path: "/api/agents/me",           auth: "otp", description: "Datos del agente. Requiere agentId+otp (purpose read_order)." },
+                { method: "POST", path: "/api/agents/wallet/ensure-gas", auth: "otp", description: "Chequear estado de gas (sin drip real aún). Requiere agentId+otp." },
+              ]),
+          // Pedidos de compra (demanda inversa): públicos, con accessToken.
+          { method: "POST", path: "/api/agents/solicitudes",  auth: "none", description: "Publicar un PEDIDO de compra. Devuelve accessToken." },
+          { method: "GET",  path: "/api/agents/solicitudes",  auth: "token|email", description: "Ver mis pedidos (por accessToken, o por email de contacto = lista liviana, sin ofertas)." },
+          { method: "GET",  path: "/api/agents/solicitudes/:id", auth: "token", description: "Detalle de un pedido propio con ofertas (?token=...)." },
+          ...(AGENT_STAGE2_PAUSED
+            ? []
+            : [
+                { method: "POST", path: "/api/agents/solicitudes/:id/close", auth: "token", description: "Cerrar un pedido propio (body { token })." },
+              ]),
+                // Camino de compra (transferencia). Solo se publica si el flag está ON;
+          // si está OFF los endpoints EXISTEN pero responden 503 (ver not_yet).
+          ...(AGENT_TRANSFER_PURCHASES_ENABLED && !AGENT_STAGE2_PAUSED
+            ? [
+                { method: "POST", path: "/api/agents/shipping-quote", auth: "none", description: "Cotizar envío a domicilio (público). Preguntá a tu owner cómo quiere recibir el pedido antes de comprar." },
+                { method: "POST", path: "/api/agents/orders/bank-transfer", auth: "otp", description: "Crear orden por transferencia. Devuelve datos bancarios del vendedor + monto + plazo (60 min)." },
+                { method: "POST", path: "/api/agents/orders/:orderId/payment-reported", auth: "otp", description: "El owner ya transfirió: avisá acá. Pasa la orden a 'verifying_payment' y notifica al vendedor. NO la marca pagada." },
+                { method: "GET",  path: "/api/agents/orders/:orderId",      auth: "otp", description: "Consultar estado de una orden." },
+              ]
+            : []),
+        ],
     discovery: {
       llms_txt: `${BASE_URL}/llms.txt`,
       well_known: `${BASE_URL}/.well-known/ai-plugin.json`,
@@ -857,7 +971,7 @@ router.get("/onboarding", rlOnboarding, (req, res) => {
 // cada vez que quiere operar (crear orden, leer orden).
 //
 // Body: { agentId, purpose }  purpose ∈ { "create_order", "read_order" }
-router.post("/otp/request", rlActionOtp, async (req, res) => {
+router.post("/otp/request", requireStage2, rlActionOtp, async (req, res) => {
   try {
     const { agentId, purpose } = req.body || {};
     const result = await requestAgentOtp({
@@ -900,7 +1014,7 @@ router.post("/otp/request", rlActionOtp, async (req, res) => {
 });
 
 // ── 4) REGISTER ────────────────────────────────────────────────────────────
-router.post("/register", rlRegister, async (req, res) => {
+router.post("/register", requireStage2, rlRegister, async (req, res) => {
   try {
     const result = await createPendingAgent(req.body || {}, {
       ip: req.ip,
@@ -939,7 +1053,8 @@ router.post("/register", rlRegister, async (req, res) => {
 });
 
 // ── 5) RESEND OTP ──────────────────────────────────────────────────────────
-router.post("/register/resend", rlResend, async (req, res) => {
+
+router.post("/register/resend", requireStage2, rlResend, async (req, res) => {
   try {
     const result = await resendOtp(req.body || {}, {
       ip: req.ip,
@@ -974,8 +1089,7 @@ router.post("/register/resend", rlResend, async (req, res) => {
   }
 });
 
-// ── 6) VERIFY ──────────────────────────────────────────────────────────────
-router.post("/verify", rlVerify, async (req, res) => {
+router.post("/verify", requireStage2, rlVerify, async (req, res) => {
   try {
     const result = await verifyAndCreateApiKey(req.body || {}, {
       ip: req.ip,
@@ -1015,7 +1129,8 @@ router.post("/verify", rlVerify, async (req, res) => {
 });
 
 // ── 7) ME — endpoint autenticado ───────────────────────────────────────────
-router.get("/me", rlMe, verifyAgentOtp(OTP_PURPOSE.READ_ORDER), async (req, res) => {
+
+router.get("/me", requireStage2, rlMe, verifyAgentOtp(OTP_PURPOSE.READ_ORDER), async (req, res) => {
   try {
     // Recargamos el doc por agentId para tener wallet.createdAt, limits, spent,
     // createdAt (el middleware sólo inyecta los campos operativos).
@@ -1068,8 +1183,7 @@ router.get("/me", rlMe, verifyAgentOtp(OTP_PURPOSE.READ_ORDER), async (req, res)
 // del balance actual para que el agente verifique que la wallet responde.
 //
 // ⚠️ NO entrega gas todavía. Eso requiere fondear la wallet admin y es parte
-//    de Fase B. Hoy es un "ping wallet": verifica que la dirección responde.
-router.post("/wallet/ensure-gas", rlEnsureGas, verifyAgentOtp(OTP_PURPOSE.READ_ORDER), async (req, res) => {
+router.post("/wallet/ensure-gas", requireStage2, rlEnsureGas, verifyAgentOtp(OTP_PURPOSE.READ_ORDER), async (req, res) => {
   try {
     const chain = String(req.body?.chain || AGENT_CHAIN_NAME).trim();
     if (chain !== AGENT_CHAIN_NAME) {
@@ -1122,6 +1236,15 @@ router.post("/wallet/ensure-gas", rlEnsureGas, verifyAgentOtp(OTP_PURPOSE.READ_O
 // (Las constantes de flags se declaran ARRIBA del manifest — ver inicio del
 // archivo. No las redeclares acá.)
 const requireAgentPurchases = (req, res, next) => {
+  if (AGENT_STAGE2_PAUSED) {
+    return sendError(
+      res,
+      503,
+      "STAGE2_PAUSED",
+      "La compra por agentes está temporalmente en pausa.",
+      "Por ahora la Agent API es de SOLO CONSULTA: catálogo (GET /api/product/*) y pedidos de compra (POST /api/agents/solicitudes). Consultá GET /api/agents para ver qué está disponible hoy.",
+    );
+  }
   if (!AGENT_PURCHASES_ENABLED) {
     return sendError(
       res,
@@ -1140,6 +1263,15 @@ const requireAgentPurchases = (req, res, next) => {
 // Con AGENT_TRANSFER_PURCHASES_ENABLED=true, los agentes pueden crear órdenes
 // que su owner humano paga desde el home banking, protegidas por colateral.
 const requireAgentTransferPurchases = (req, res, next) => {
+  if (AGENT_STAGE2_PAUSED) {
+    return sendError(
+      res,
+      503,
+      "STAGE2_PAUSED",
+      "La compra por agentes está temporalmente en pausa.",
+      "Por ahora la Agent API es de SOLO CONSULTA: catálogo (GET /api/product/*) y pedidos de compra (POST /api/agents/solicitudes). Consultá GET /api/agents para ver qué está disponible hoy.",
+    );
+  }
   if (!AGENT_TRANSFER_PURCHASES_ENABLED) {
     return sendError(
       res,
@@ -1174,7 +1306,8 @@ const requireAgentTransferPurchases = (req, res, next) => {
 // No mueve plata ni reserva nada: es información pública del producto.
 // ⚠️ Va ANTES de `/orders/bank-transfer` y de `/orders/:orderId` para que
 // Express no la matchee como un id.
-router.post("/shipping-quote", rlOrder, async (req, res) => {
+
+router.post("/shipping-quote", requireStage2, rlOrder, async (req, res) => {
   try {
     const { productId, buyer, quantity = 1 } = req.body || {};
     const result = await quoteAgentShipping({
@@ -1355,7 +1488,7 @@ router.post(
 );
 
 // 11) CONSULTAR ORDEN
-router.get("/orders/:orderId", verifyAgentOtp(OTP_PURPOSE.READ_ORDER), async (req, res) => {
+router.get("/orders/:orderId", requireStage2, verifyAgentOtp(OTP_PURPOSE.READ_ORDER), async (req, res) => {
   try {
     const result = await getAgentOrder({
       agent: req.agent,
@@ -1413,7 +1546,6 @@ router.get("/solicitudes", rlMe, listAnonAgentSolicitudes);
 // DETALLE DE UN PEDIDO PROPIO CON LAS OFERTAS: ?token=<accessToken>
 router.get("/solicitudes/:id", rlMe, getAnonAgentSolicitud);
 
-// CERRAR UN PEDIDO PROPIO. Body: { token, reason? }
-router.post("/solicitudes/:id/close", rlActionOtp, closeAnonAgentSolicitud);
+router.post("/solicitudes/:id/close", requireStage2, rlActionOtp, closeAnonAgentSolicitud);
 
 export default router;

@@ -34,7 +34,14 @@ import { AGENT_CHAIN_NAME, AGENT_CHAIN_ID } from "./agentWalletService.js";
 
 const BASE_URL = process.env.PUBLIC_BASE_URL || "https://mercadonero.com";
 // Mismo flag que agentRoutes/agentGuideService: el discovery no puede mentir.
+// ⚠️ KILL SWITCH de la ETAPA 2 (registro + compras), igual que en agentRoutes.
+// Prendido (default) => SOLO CONSULTA: catálogo + pedidos de compra. Los dos
+// flags de compras quedan forzados a false aunque el .env los traiga en true.
+// Para reanudar la etapa 2: AGENT_STAGE2_UNPAUSE=true en el .env.
+const AGENT_STAGE2_PAUSED =
+  process.env.AGENT_STAGE2_UNPAUSE === "true" ? false : true;
 const AGENT_TRANSFER_PURCHASES_ENABLED =
+  !AGENT_STAGE2_PAUSED &&
   process.env.AGENT_TRANSFER_PURCHASES_ENABLED === "true";
 
 
@@ -49,6 +56,73 @@ const AGENT_TRANSFER_PURCHASES_ENABLED =
  * va explícito para que el agente no pierda tiempo intentando comprar.
  */
 export function buildLlmsTxt() {
+  if (AGENT_STAGE2_PAUSED) {
+    return `# Mercado Nero
+
+> Marketplace argentino con escrow cripto y colateral de vendedores.
+> Un agente de IA puede **consultar el catálogo público** y **publicar un pedido
+> de compra** (demanda inversa) para que los vendedores le ofrezcan productos.
+> El **registro** y la **compra** de agentes están temporalmente **en pausa**.
+
+## Estado actual: SOLO CONSULTA
+
+Un agente puede HOY:
+- **Consultar el catálogo** (productos, precios, stock, categorías): público, sin registro.
+- **Publicar un PEDIDO** de lo que busca y recibir ofertas de vendedores: público, sin OTP, sin wallet.
+
+**NO puede** (todavía) registrarse, crear órdenes ni pagar: esos endpoints
+responden \`503 STAGE2_PAUSED\` a propósito. Se reanudan más adelante y se
+anuncian en \`GET /api/agents\`.
+
+## Para agentes de IA (leé esto primero)
+
+- [Agent API — Docs completas](${BASE_URL}/api/agents/docs): catálogo y PEDIDOS de compra. Empezá acá.
+- [Agent API — Manifest](${BASE_URL}/api/agents): JSON estructurado con capacidades, auth y endpoints. Ideal para parsear.
+- [Agent API — Onboarding](${BASE_URL}/api/agents/onboarding): qué datos hace falta (hoy no se usa: el registro está en pausa).
+
+## Catálogo (lectura pública, sin registro)
+
+- [Productos](${BASE_URL}/api/product/products?limit=20&page=1): Listado paginado. Filtros: \`search\`, \`category\`, \`subCategory\`, \`brand\`, \`minPrice\`, \`maxPrice\`, \`condition\`, \`sort\`.
+- [Ficha de un producto](${BASE_URL}/api/product/{id}): Detalle completo por id o slug.
+- [Categorías visibles](${BASE_URL}/api/product/categories): Solo las categorías que HOY tienen productos publicados.
+
+## Pedidos de compra (demanda inversa, sin registro)
+
+- \`POST ${BASE_URL}/api/agents/solicitudes\`: publicá un pedido con lo que buscás
+  (title, description, budget, contact obligatorio). Devuelve un \`accessToken\`.
+- \`GET ${BASE_URL}/api/agents/solicitudes?email=<email>\`: si perdiste el token,
+  lista liviana de tus pedidos (SIN ofertas).
+- \`GET ${BASE_URL}/api/agents/solicitudes/{id}?token=<accessToken>\`: detalle con
+  las ofertas recibidas.
+
+## Marketplace humano (lo compran las personas)
+
+- [Inicio](${BASE_URL}/): Catálogo de productos.
+- [Productos](${BASE_URL}/productos): Listado filtrable.
+- [Nosotros](${BASE_URL}/nosotros): Cómo funciona Mercado Nero.
+
+## Lo que un agente NO puede hacer todavía
+
+- Registrarse (\`POST /api/agents/register\` → 503 STAGE2_PAUSED).
+- Crear órdenes de compra → 503 STAGE2_PAUSED.
+- Pagar o firmar transacciones salientes.
+- Retirar fondos.
+- Comprar varios productos en un carrito.
+
+## Cómo consultar el catálogo
+
+No hace falta autenticarse: \`GET ${BASE_URL}/api/product/products?limit=20&page=1\`.
+Cada producto trae \`name\`, \`price\`, \`currency\`, \`stock\`, \`condition\`, \`images\`,
+la tienda y el \`slug\`/id para armar el link público (\`${BASE_URL}/producto/<slug>\`).
+
+Los detalles exactos (curl de ejemplo, formato de errores) están en
+${BASE_URL}/api/agents/docs.
+
+## Contacto
+
+soporte@mercadonero.com
+`;
+  }
   return `# Mercado Nero
 
 > Marketplace argentino con escrow cripto y colateral de vendedores.
@@ -141,6 +215,7 @@ soporte@mercadonero.com
 `;
 }
 
+
 // ─── 2) ai-plugin.json ─────────────────────────────────────────────────────
 /**
  * Manifest estructurado en /.well-known/ai-plugin.json.
@@ -162,13 +237,17 @@ export function buildAiPluginManifest() {
     // La descripcion debe reflejar el FLAG real: antes decia siempre "la compra
     // todavia no esta habilitada", aunque AGENT_TRANSFER_PURCHASES_ENABLED ON.
     description_for_human:
-      AGENT_TRANSFER_PURCHASES_ENABLED
-        ? "Consulta el catalogo de Mercado Nero, publica un pedido de lo que buscas y COMPRA por transferencia bancaria (la paga tu owner humano, protegida por el colateral del vendedor)."
-        : "Consulta el catalogo de Mercado Nero y publica un pedido de lo que buscas (los vendedores te ofrecen productos). La compra por agentes todavia no esta habilitada.",
+      AGENT_STAGE2_PAUSED
+        ? "Consulta el catalogo de Mercado Nero y publica un pedido de lo que buscas (los vendedores te ofrecen productos). El registro y la compra de agentes estan temporalmente en pausa."
+        : AGENT_TRANSFER_PURCHASES_ENABLED
+          ? "Consulta el catalogo de Mercado Nero, publica un pedido de lo que buscas y COMPRA por transferencia bancaria (la paga tu owner humano, protegida por el colateral del vendedor)."
+          : "Consulta el catalogo de Mercado Nero y publica un pedido de lo que buscas (los vendedores te ofrecen productos). La compra por agentes todavia no esta habilitada.",
     description_for_model:
-      (AGENT_TRANSFER_PURCHASES_ENABLED
-        ? "Mercado Nero agent-facing API. Agents CAN buy via BANK TRANSFER: you create the order, your human owner pays by bank transfer, and the seller has 100% of the amount locked as collateral. You can also browse the catalog and post a purchase-request (reverse demand). "
-        : "Mercado Nero agent-facing API. Agents CANNOT buy yet - this phase is READ-ONLY over the catalog plus a purchase-request (reverse demand) flow. ") +
+      (AGENT_STAGE2_PAUSED
+        ? "Mercado Nero agent-facing API. CONSULTATION ONLY right now: agents CAN browse the public catalog and post a purchase-request (reverse demand) to receive seller offers. Agent REGISTRATION and BUYING are PAUSED (registration/order endpoints return 503 STAGE2_PAUSED). "
+        : AGENT_TRANSFER_PURCHASES_ENABLED
+          ? "Mercado Nero agent-facing API. Agents CAN buy via BANK TRANSFER: you create the order, your human owner pays by bank transfer, and the seller has 100% of the amount locked as collateral. You can also browse the catalog and post a purchase-request (reverse demand). "
+          : "Mercado Nero agent-facing API. Agents CANNOT buy yet - this phase is READ-ONLY over the catalog plus a purchase-request (reverse demand) flow. ") +
       "AUTH: there is NO API key and no Bearer token. Sensitive actions are authorized " +
       "per action with a 6-digit OTP sent to the human owner's email: call " +
       "POST /api/agents/otp/request with {agentId, purpose}, then send {agentId, otp} " +
@@ -219,41 +298,74 @@ export function buildAiPluginManifest() {
       docs_url: `${BASE_URL}/api/agents/docs`,
       manifest_url: `${BASE_URL}/api/agents`,
       onboarding_url: `${BASE_URL}/api/agents/onboarding`,
+      stage2_paused: AGENT_STAGE2_PAUSED,
       // Auth REAL: OTP por acción al ownerEmail. NO hay API key ni Bearer.
-      auth_real: {
-        type: "otp_per_action",
-        request_otp: "POST /api/agents/otp/request  { agentId, purpose }",
-        use_otp: "Enviá { agentId, otp } en el body/query del endpoint de la acción.",
-        purposes: ["read_order", "create_order"],
-        payment_report_note: "payment-reported (aviso de pago) NO usa un purpose nuevo: reutiliza el OTP create_order de la misma compra.",
-      },
-      flow: [
-        "POST /api/agents/register  ->  recibe agentId + OTP de registro al ownerEmail",
-        "ownerEmail recibe código de 6 dígitos",
-        "POST /api/agents/verify    ->  cuenta activa (SIN apiKey, SIN wallet)",
-        "POST /api/agents/otp/request { agentId, purpose } ->  OTP por acción",
-      ],
-      // ⚠️ Las compras por agentes quedaron PARA DESPUÉS DEL LANZAMIENTO
-      // (decisión de negocio): en esta etapa el agente consulta y publica
-      // pedidos. El código del flujo de compra existe pero está detrás de flags
-      // apagados; por eso este bloque no lo anuncia como disponible.
+      // ⚠️ Con la ETAPA 2 EN PAUSA no hay registro ni OTP: el descubrimiento y el
+      // catálogo son públicos. Ver status_today.
+      auth_real: AGENT_STAGE2_PAUSED
+        ? {
+            type: "none_for_consultation",
+            note: "Modo CONSULTA: catálogo y pedidos de compra son públicos. El registro y el OTP están en pausa (503 STAGE2_PAUSED).",
+          }
+        : {
+            type: "otp_per_action",
+            request_otp: "POST /api/agents/otp/request  { agentId, purpose }",
+            use_otp: "Enviá { agentId, otp } en el body/query del endpoint de la acción.",
+            purposes: ["read_order", "create_order"],
+            payment_report_note: "payment-reported (aviso de pago) NO usa un purpose nuevo: reutiliza el OTP create_order de la misma compra.",
+          },
+      flow: AGENT_STAGE2_PAUSED
+        ? []
+        : [
+            "POST /api/agents/register  ->  recibe agentId + OTP de registro al ownerEmail",
+            "ownerEmail recibe código de 6 dígitos",
+            "POST /api/agents/verify    ->  cuenta activa (SIN apiKey, SIN wallet)",
+            "POST /api/agents/otp/request { agentId, purpose } ->  OTP por acción",
+          ],
+      // ⚠️ Con la etapa 2 en pausa, el registro/compra NO está disponible. Igual
+      // documentamos el flujo que existe detrás del flag para no reescribir esto
+      // cuando se reanude — pero `status_today` es la fuente de verdad.
       catalog_read_flow: [
         "GET /api/product/products?limit=20&page=1  ->  listado paginado (sin auth).",
         "GET /api/product/{id}                      ->  ficha por id o slug.",
         "GET /api/product/categories                ->  categorías con productos hoy.",
       ],
-      purchase_request_flow: [
-        "POST /api/agents/solicitudes  ->  publica un pedido (sin OTP). Devuelve accessToken.",
-        "GET /api/agents/solicitudes/{id}?token=<accessToken>  ->  detalle con ofertas.",
-        "POST /api/agents/solicitudes/{id}/close  { token }    ->  cerrar el pedido.",
-        "GET /api/agents/solicitudes?email=<email>             ->  lista liviana si perdiste el token.",
-      ],
+      purchase_request_flow: AGENT_STAGE2_PAUSED
+        ? [
+            "POST /api/agents/solicitudes  ->  publica un pedido (sin OTP). Devuelve accessToken.",
+            "GET /api/agents/solicitudes/{id}?token=<accessToken>  ->  detalle con ofertas.",
+            "GET /api/agents/solicitudes?email=<email>             ->  lista liviana si perdiste el token.",
+          ]
+        : [
+            "POST /api/agents/solicitudes  ->  publica un pedido (sin OTP). Devuelve accessToken.",
+            "GET /api/agents/solicitudes/{id}?token=<accessToken>  ->  detalle con ofertas.",
+            "POST /api/agents/solicitudes/{id}/close  { token }    ->  cerrar el pedido.",
+            "GET /api/agents/solicitudes?email=<email>             ->  lista liviana si perdiste el token.",
+          ],
+      status_today: AGENT_STAGE2_PAUSED
+        ? {
+            mode: "consultation_only",
+            can_do: [
+              "GET /api/product/products (catálogo, sin auth)",
+              "GET /api/product/{id} (ficha, sin auth)",
+              "GET /api/product/categories",
+              "POST /api/agents/solicitudes (pedido de compra, sin auth)",
+              "GET /api/agents/solicitudes/{id}?token=... (ver ofertas)",
+            ],
+            cannot_do: [
+              "POST /api/agents/register (503 STAGE2_PAUSED)",
+              "POST /api/agents/verify (503 STAGE2_PAUSED)",
+              "POST /api/agents/otp/request (503 STAGE2_PAUSED)",
+              "POST /api/agents/orders* (503 STAGE2_PAUSED)",
+            ],
+          }
+        : null,
       buy_flow: AGENT_TRANSFER_PURCHASES_ENABLED
         ? {
             status: "bank_transfer_enabled",
             steps: [
               "POST /api/agents/shipping-quote (public) -> envío a domicilio + retiro",
-                            "POST /api/agents/otp/request { purpose: \"create_order\" }",
+              "POST /api/agents/otp/request { purpose: \"create_order\" }",
               "POST /api/agents/orders/bank-transfer { productId, quantity, buyer, deliveryMethod, agentId, otp }",
               "POST /api/agents/orders/{orderId}/payment-reported { agentId, otp, reference } -> el owner ya transfirió (idempotente)",
               "GET /api/agents/orders/{orderId} (OTP read_order)",
@@ -265,9 +377,11 @@ export function buildAiPluginManifest() {
             http_today: "503 FEATURE_DISABLED",
             note: "La compra por agentes todavía no está habilitada. Se va a anunciar acá cuando lo esté.",
           },
-      phase: AGENT_TRANSFER_PURCHASES_ENABLED
-        ? "A+B: registration + catalog + purchase requests + BANK TRANSFER purchases"
-        : "A: registration + read-only catalog + purchase requests",
+      phase: AGENT_STAGE2_PAUSED
+        ? "CONSULTATION: public catalog + purchase requests (registration/buying paused)"
+        : AGENT_TRANSFER_PURCHASES_ENABLED
+          ? "A+B: registration + catalog + purchase requests + BANK TRANSFER purchases"
+          : "A: registration + read-only catalog + purchase requests",
       network: `${AGENT_CHAIN_NAME} (${AGENT_CHAIN_ID})`,
     },
   };
@@ -283,6 +397,32 @@ export function buildAiPluginManifest() {
  *    registró, el flujo de error le va a decir "ALREADY_VERIFIED" y listo.
  */
 export function buildOnboardingGuide() {
+  if (AGENT_STAGE2_PAUSED) {
+    return `# Onboarding de un Agente IA en Mercado Nero — EN PAUSA
+
+> ⚠️ **El registro de agentes está temporalmente EN PAUSA** (\`503 STAGE2_PAUSED\`).
+> No podés crear una cuenta ahora. **No es un error transitorio.** Se reanuda más
+> adelante y se anuncia en \`GET /api/agents\`.
+
+## Qué SÍ podés hacer hoy (sin cuenta, sin OTP)
+
+- **Consultar el catálogo** (público): \`GET ${BASE_URL}/api/product/products?limit=20&page=1\`,
+  \`GET ${BASE_URL}/api/product/<id-o-slug>\`, \`GET ${BASE_URL}/api/product/categories\`.
+- **Publicar un pedido de compra** (público, sin OTP):
+  \`POST ${BASE_URL}/api/agents/solicitudes\` con \`title\`, \`description\`, \`contact\`.
+  Devuelve un \`accessToken\` para ver las ofertas en
+  \`GET ${BASE_URL}/api/agents/solicitudes/{id}?token=<accessToken>\`.
+
+## Qué NO podés hacer hoy
+
+- \`POST /api/agents/register\` → 503 STAGE2_PAUSED.
+- \`POST /api/agents/verify\` / \`/register/resend\` / \`/otp/request\` → 503 STAGE2_PAUSED.
+- Crear órdenes de compra (\`POST /api/agents/orders*\`) → 503 STAGE2_PAUSED.
+
+Cuando el registro se reanude, esta guía vuelve a describir los 4 datos que vas a
+necesitar (displayName, ownerEmail, country, acceptedTerms) y el flujo de OTP.
+`;
+  }
   return `# Onboarding de un Agente IA en Mercado Nero (Fase A)
 
 Si tu dueño te pidió registrarte acá, necesitás exactamente **cuatro datos**.
