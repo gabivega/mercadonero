@@ -400,11 +400,16 @@ export const prerenderHome = async (req, res) => {
       "@type": "WebSite",
       name: SITE_NAME,
       url: canonical,
+      // ⚠️ El target tiene que ser la URL REAL del buscador (la ruta del SPA
+      // es `/search?q=`). Antes apuntaba a
+      // `/productos?search=`, una ruta que NO existe en el router del front
+      // (la ruta es `/search?q=`): le estábamos dando a Google un enlace que
+      // 404ea, así que el sitelinks-searchbox se descarta.
       potentialAction: {
         "@type": "SearchAction",
         target: {
           "@type": "EntryPoint",
-          urlTemplate: `${SITE_URL}/productos?search={search_term_string}`,
+          urlTemplate: `${SITE_URL}/search?q={search_term_string}`,
         },
         "query-input": "required name=search_term_string",
       },
@@ -433,7 +438,7 @@ ${products
   )
   .join("\n")}
 </ul>
-<a class="cta" href="${escapeHtml(`${SITE_URL}/productos`)}">Ver todo el catálogo</a>
+<a class="cta" href="${escapeHtml(`${SITE_URL}/search`)}">Ver todo el catálogo</a>
 `;
 
     // Dos bloques JSON-LD: el principal va en el <head>, el ItemList al body.

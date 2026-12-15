@@ -33,6 +33,10 @@ Disallow: /mensajes
 Disallow: /compras
 Disallow: /order/
 Disallow: /publicaciones
+# Perfil de usuario: privado (requiere sesion) y sin valor SEO.
+# Ademas del Disallow, el front manda noindex (ver UserProfilePage.jsx):
+# el Disallow solo frena el rastreo, no la indexacion por enlaces.
+Disallow: /user/
 Disallow: /favoritos
 Disallow: /historial
 Disallow: /checkout/
@@ -107,6 +111,10 @@ Disallow: /mensajes
 Disallow: /compras
 Disallow: /order/
 Disallow: /publicaciones
+# Perfil de usuario: privado (requiere sesion) y sin valor SEO.
+# Ademas del Disallow, el front manda noindex (ver UserProfilePage.jsx):
+# el Disallow solo frena el rastreo, no la indexacion por enlaces.
+Disallow: /user/
 Disallow: /favoritos
 Disallow: /historial
 Disallow: /checkout/

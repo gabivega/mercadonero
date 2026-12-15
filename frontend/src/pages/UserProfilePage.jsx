@@ -23,6 +23,10 @@ import ProductCard from "../components/ProductCard";
 import VerificationBadge from "../components/VerificationBadge";
 import LoadingSpinner from "../components/LoadingSpinner";
 import genericProfile from "../assets/img/generic-profile.png";
+// SEO: el perfil de usuario es PRIVADO (requiere sesion). No debe indexarse:
+// el contenido real ni siquiera es accesible para un bot, y la reputacion y las
+// resenas son datos del usuario que no queremos expuestos como ficha publica.
+import { applyPageSeo, SITE_ORIGIN } from "../Utils/seo";
 
 const BASE = import.meta.env.VITE_SERVER_URL;
 
@@ -78,6 +82,17 @@ export default function UserProfilePage() {
     }
   };
 
+  // SEO: el perfil es privado -> siempre noindex. Se aplica una sola vez al
+  // montar (no depende de si hay sesión: incluso la pantalla de login del
+  // perfil no debe indexarse).
+  useEffect(() => {
+    applyPageSeo({
+      title: `Perfil de usuario | Mercado Nero`,
+      description: `Perfil privado de Mercado Nero.`,
+      canonical: `${SITE_ORIGIN}/user/${id}`,
+      noindex: true,
+    });
+  }, [id]);
   // Carga el perfil solo cuando ya está autenticado (y recarga si recién
   // inicia sesión en esta misma página).
   useEffect(() => {

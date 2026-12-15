@@ -98,8 +98,8 @@ anuncian en \`GET /api/agents\`.
 ## Marketplace humano (lo compran las personas)
 
 - [Inicio](${BASE_URL}/): Catálogo de productos.
-- [Productos](${BASE_URL}/productos): Listado filtrable.
-- [Nosotros](${BASE_URL}/nosotros): Cómo funciona Mercado Nero.
+- [Productos](${BASE_URL}/search): Listado filtrable.
+- [Nosotros](${BASE_URL}/equipo): Cómo funciona Mercado Nero.
 
 ## Lo que un agente NO puede hacer todavía
 
@@ -166,8 +166,8 @@ ${AGENT_TRANSFER_PURCHASES_ENABLED ? "- **Comprar por transferencia bancaria**: 
 ## Marketplace humano (lo compran las personas)
 
 - [Inicio](${BASE_URL}/): Catálogo de productos.
-- [Productos](${BASE_URL}/productos): Listado filtrable.
-- [Nosotros](${BASE_URL}/nosotros): Cómo funciona Mercado Nero.
+- [Productos](${BASE_URL}/search): Listado filtrable.
+- [Nosotros](${BASE_URL}/equipo): Cómo funciona Mercado Nero.
 
 ## Lo que un agente YA puede hacer
 - **Consultar el catalogo completo**: productos, precios, stock, categorias.
