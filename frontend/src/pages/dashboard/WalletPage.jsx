@@ -12,7 +12,7 @@ import TokenIcon from '../../components/TokenIcon';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import { useUserStore } from '../../store/useUserStore';
 import { useSyncUser } from '../../Utils/userSync';
-import { ensureUserWallet, sendToken, activateForChains, APP_EVM_CHAINS, isDeviceActivatedForAll } from '../../Utils/crossmintWallet';
+import { ensureUserWallet, sendToken, activateForChains, APP_EVM_CHAINS, isDeviceActivatedForAll, deviceNeedsRecovery } from '../../Utils/crossmintWallet';
 import { isJwtExpiredError, handleUnauthorized } from '../../Utils/axiosAuth';
 import { ensureGas } from '../../Utils/ensureGas';
 import { checkOpRateLimit, registerOp, describeLimit } from '../../Utils/opRateLimit';
@@ -211,8 +211,13 @@ export default function WalletPage() {
     const [isLoading, setIsLoading] = useState(false);
     const [isCreatingWallet, setIsCreatingWallet] = useState(false);
     const [isActivating, setIsActivating] = useState(false);
-  // ¿El dispositivo ya está activado en todas las redes? Se relee tras activar.
+    // ¿El dispositivo ya está activado en todas las redes? Se relee tras activar.
   const [activatedAll, setActivatedAll] = useState(false);
+  // ¿Este dispositivo necesita recuperar el acceso a la wallet?
+  // Crossmint guarda el "device signer" POR dispositivo: en un equipo/navegador
+  // nuevo (o si se borró el storage), hay que volver a autorizarlo con un
+  // código por email. Lo consultamos para mostrar el botón "Recuperar acceso".
+  const [needsRecoveryOnDevice, setNeedsRecoveryOnDevice] = useState(false);
 
   // Historial de movimientos on-chain (ingresos/egresos de las stablecoins).
   // Se calcula a partir de los eventos ERC-20 `Transfer` leídos con getLogs;
@@ -361,10 +366,12 @@ export default function WalletPage() {
       if (failed.length && failed.length === results.length) {
         throw new Error(failed[0]?.error || "No se pudo activar la billetera.");
       }
-      // Recalculamos el estado tras activar (el flag local se marcó por red).
+            // Recalculamos el estado tras activar (el flag local se marcó por red).
       setActivatedAll(
         isDeviceActivatedForAll({ address: walletAddress, chains: APP_EVM_CHAINS }),
       );
+      // Tras completar la activación, este dispositivo ya no "necesita recuperar".
+      setNeedsRecoveryOnDevice(false);
       Swal.fire({
         title: "¡Billetera activada!",
         text:
@@ -987,10 +994,15 @@ export default function WalletPage() {
         fetchAllBalances();
         // Movimientos on-chain (ingresos/egresos) de las stablecoins.
         fetchRecentTransfers();
-        // ¿Ya está activado el dispositivo en todas las redes? (flag local)
+                // ¿Ya está activado el dispositivo en todas las redes? (flag local)
         setActivatedAll(
           isDeviceActivatedForAll({ address: walletAddress, chains: APP_EVM_CHAINS }),
         );
+        // ¿Este dispositivo necesita recuperar el acceso? (solo CONSULTA: no
+        // dispara ningún OTP. Si es true, mostramos el botón de recuperación).
+        deviceNeedsRecovery().then((needs) => {
+          setNeedsRecoveryOnDevice(Boolean(needs));
+        });
       }
     }
     // `walletNetworks.length` en deps: cuando la config del backend carga
@@ -1130,12 +1142,66 @@ export default function WalletPage() {
           {/* Política anti-abuso: se muestra como referencia. Hoy OP_POLICY.enforce
               está en false (sólo aviso), por lo que no bloquea; el texto igual
               informa los límites para que el usuario sepa a qué atenerse. */}
-          <p className="text-[11px] text-blue-600/60 dark:text-blue-400/60 mt-1">
+                    <p className="text-[11px] text-blue-600/60 dark:text-blue-400/60 mt-1">
             Límite de envíos: hasta {getOpLimit("send").maxPerHour} por hora ·
             mínimo US$ {getOpLimit("send").minUsd} por envío.
           </p>
         </div>
       </div>    
+
+      {/* ────────────────────────────────────────────────
+          SEGURIDAD DE TU BILLETERA — RECUPERACIÓN DE ACCESO
+          ──────────────────────────────────────────────── */}
+      <section className="p-5 bg-white dark:bg-[#252525] rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm">
+        <div className="flex items-start gap-3">
+          <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 shrink-0">
+            <ShieldCheck className="text-emerald-600" size={20} />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h3 className="font-bold text-base dark:text-white">Seguridad de tu billetera</h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+              Tu billetera es <b>autocustodiada</b>: no almacenamos ni tenemos acceso a tus
+              llaves privadas. Si cambiaste de dispositivo o navegador, o borraste los datos
+              del navegador, vas a poder recuperar el acceso autorizando este dispositivo con
+              un <b>código por email</b> que envía nuestro proveedor <b>Crossmint</b> (no llega
+              desde Mercado Nero).
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                onClick={handleActivate}
+                disabled={isActivating}
+                className="px-4 py-2.5 rounded-xl font-bold text-sm bg-[#F26722] hover:brightness-110 text-white disabled:opacity-60 flex items-center gap-2"
+              >
+                {isActivating ? (
+                  <>
+                    <LoadingSpinner size="sm" />
+                    Recuperando...
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck size={16} />
+                    Recuperar acceso en este dispositivo
+                  </>
+                )}
+              </button>
+              {needsRecoveryOnDevice && !activatedAll && (
+                <span className="text-[11px] text-amber-600 dark:text-amber-400 font-bold uppercase tracking-wide">
+                  Este dispositivo aún no está autorizado
+                </span>
+              )}
+              {activatedAll && (
+                <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold uppercase tracking-wide">
+                  Dispositivo autorizado
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-2">
+              El código se verifica una sola vez por dispositivo. Después, las firmas son
+              silenciosas. Ver <a href="/ayuda" className="underline hover:text-[#F26722]">Ayuda</a>.
+            </p>
+          </div>
+        </div>
+      </section>    
             {/* Saldos por red: la MISMA address en todas las redes EVM soportadas. */}
       <div className="space-y-5">
                 {walletNetworks.map((net) => (
