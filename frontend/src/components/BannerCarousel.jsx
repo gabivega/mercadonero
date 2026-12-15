@@ -26,15 +26,6 @@ const desktopBanners = [
     overlay: "bg-black/60",
   },
   {
-    image: "/assets/img/banner-desktop/referidos2.webp",
-    title: "Ganá en USD sin inversión",
-    subtitle:
-      "Compartí productos y ganá una comisión en USD por cada conversión. ",
-    button: "Comenzar a ganar",
-    url: "/referidos",
-    overlay: "bg-black/50",
-  },
-  {
     image: "/assets/img/banner-desktop/blockchain.webp",
     title: "Tecnología blockchain para todos",
     subtitle:
@@ -42,6 +33,15 @@ const desktopBanners = [
     button: "Empezar a vender",
     url: "/vender",
     overlay: "bg-black/50", // Un poco más oscuro si la imagen brilla mucho
+  },
+  {
+    image: "/assets/img/banner-desktop/cashback.webp",
+    title: "Ganá en USD sin inversión",
+    subtitle:
+      "Compartí productos y ganá una comisión en USD por cada conversión. ",
+    button: "Comenzar a ganar",
+    url: "/referidos",
+    overlay: "bg-black/50",
   },
   {
     image: "/assets/img/banner-desktop/cobra-adelantado.webp",
