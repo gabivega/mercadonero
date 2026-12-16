@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { applyPageSeo } from "../Utils/seo";
 import {
   ArrowRight,
   Wallet,
@@ -95,12 +97,24 @@ const INCLUDED = [
 ];
 
 export default function SellingBenefits({ onWantToSell, showCta = true }) {
+  // SEO de la landing comercial (/vender).
+  // Los textos para el BOT los sirve el backend (prerenderContentPages.js);
+  // esto cubre la navegacion dentro de la SPA y lo que Google renderiza.
+  useEffect(() => {
+    applyPageSeo({
+      title: "Vender en Mercado Nero | Comisión 3% fija y cobro por adelantado",
+      description:
+        "Vendé en Mercado Nero: comisión fija del 3%, sin costos mensuales, cobro por adelantado por transferencia o en USDC/USDT.",
+      canonical: "https://mercadonero.com/vender",
+    });
+  }, []);
+
   return (
     <section className="w-full max-w-5xl mx-auto px-4 py-10 space-y-10 text-gray-900 dark:text-white">
       {/* ── Copy de apertura ───────────────────────────────────────────── */}
       <div className="text-center max-w-3xl mx-auto space-y-4">
         <h1 className="text-2xl md:text-4xl font-black tracking-tight leading-tight">
-          Vendé en Mercado Nero y ganá más por cada venta
+          Vendé en Mercado Nero: comisión 3% fija y cobro por adelantado
         </h1>
         <p className="text-sm md:text-base text-gray-600 dark:text-zinc-400 leading-relaxed">
           Somos el único marketplace construido sobre blockchain, que permite pagos seguros mediante transferencia bancaria o criptomonedas. <br/>

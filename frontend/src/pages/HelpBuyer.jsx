@@ -1,7 +1,21 @@
+import { useEffect } from "react";
+import { applyPageSeo } from "../Utils/seo";
 import React, { useState } from "react";
 import { ShieldCheck, Wallet, ShoppingCart, HelpCircle, ChevronDown, ArrowRightLeft, Truck, AlertTriangle } from "lucide-react";
 
 export default function HelpBuyer() {
+
+  // SEO: title/description/canonical de esta pagina de ayuda. Los textos
+  // para el BOT los sirve el backend (prerenderContentPages.js).
+  useEffect(() => {
+    applyPageSeo({
+      title: "Guía para compradores | Mercado Nero — compra protegida",
+      description:
+        "Cómo comprar seguro en Mercado Nero: protección del 100% con contratos inteligentes, pagos por transferencia o USDC y qué hacer si algo sale mal.",
+      canonical: "https://mercadonero.com/ayuda/comprar",
+    });
+  }, []);
+
   // Estado para manejar qué acordeón está abierto (null = todos cerrados)
   const [openFaq, setOpenFaq] = useState(0);
 

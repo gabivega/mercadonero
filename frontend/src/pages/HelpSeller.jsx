@@ -1,7 +1,21 @@
+import { useEffect } from "react";
+import { applyPageSeo } from "../Utils/seo";
 import React, { useState } from "react";
 import { Shield, Wallet, Cpu, HelpCircle, ChevronDown, CheckCircle, AlertTriangle, Percent } from "lucide-react";
 
 export default function HelpSeller() {
+
+  // SEO: title/description/canonical de esta pagina de ayuda. Los textos
+  // para el BOT los sirve el backend (prerenderContentPages.js).
+  useEffect(() => {
+    applyPageSeo({
+      title: "Guía para vendedores | Mercado Nero — cobrá por adelantado",
+      description:
+        "Cómo vender en Mercado Nero: cobro por adelantado, comisión fija del 3%, garantía (colateral) en contratos inteligentes y qué pasa en caso de disputa.",
+      canonical: "https://mercadonero.com/ayuda/vender",
+    });
+  }, []);
+
   // Estado para manejar qué acordeón está abierto (null = todos cerrados)
   const [openFaq, setOpenFaq] = useState(0);
 

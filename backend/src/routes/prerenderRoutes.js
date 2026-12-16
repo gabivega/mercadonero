@@ -25,6 +25,12 @@ import {
   prerenderHome,
   prerenderCategory,
 } from "../services/prerenderService.js";
+import {
+  prerenderVender,
+  prerenderAyuda,
+  prerenderAyudaVender,
+  prerenderAyudaComprar,
+} from "../services/prerenderContentPages.js";
 
 const router = express.Router();
 
@@ -45,5 +51,13 @@ router.get("/c/:slug", botLimit, prerenderCategory);
 // `/__prerender/` por comodidad al testear a mano.
 router.get("/__prerender/home", botLimit, prerenderHome);
 router.get("/__prerender/", botLimit, prerenderHome);
+
+// ── PÁGINAS DE CONTENIDO (captación: vendedor / comprador) ──────────────
+// Mismo HTML + JSON-LD para bots que la SPA muestra al humano. La fuente del
+// texto vive en services/contentPageData.js (compartida, ver comentario ahí).
+router.get("/vender", botLimit, prerenderVender);
+router.get("/ayuda", botLimit, prerenderAyuda);
+router.get("/ayuda/vender", botLimit, prerenderAyudaVender);
+router.get("/ayuda/comprar", botLimit, prerenderAyudaComprar);
 
 export default router;
