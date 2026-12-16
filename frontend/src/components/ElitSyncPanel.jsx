@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { usePrivy } from "../Utils/authClient";
 import Swal from 'sweetalert2';
 import {
@@ -93,11 +93,21 @@ function SyncRow({ row, selection, onToggle, onMarkupChange }) {
       ? row.markupAtual
       : DEFAULT_MARKUP;
 
-  const [markupPct, setMarkupPct] = useState(
+    const [markupPct, setMarkupPct] = useState(
     selection.markupPct !== undefined
       ? selection.markupPct
       : Number((initialMarkup * 100).toFixed(1))
   );
+
+  // Si el bulk action cambia selection.markupPct, el input local debe reflejarlo.
+  // Sin esto, el estado del input queda desincronizado del selection tras
+  // "Todo subió costo" y el precio calculado no coincide con lo que se envía.
+  const selectionMarkupPct = selection.markupPct;
+  useEffect(() => {
+    if (selectionMarkupPct !== undefined) {
+      setMarkupPct(selectionMarkupPct);
+    }
+  }, [selectionMarkupPct]);
 
   // Costo de referencia: el nuevo de Elit si lo tenemos; si no, el registrado.
   const cost = Number(row.elitCost ?? row.costPvpArs) || 0;
@@ -301,7 +311,7 @@ export default function ElitSyncPanel() {
   const [fetchedAt, setFetchedAt] = useState(null);
   const [includeUnchanged, setIncludeUnchanged] = useState(false);
 
-  // Selección por producto: { [productId]: { applyStock, applyPrice, markRemoved, markupPct } }
+    // Selección por producto: { [productId]: { applyStock, applyPrice, markRemoved, markupPct } }
   const [selection, setSelection] = useState({});
 
   const selectedCount = useMemo(
@@ -379,6 +389,9 @@ export default function ElitSyncPanel() {
     });
   }, []);
 
+    // Bulk action por estado. removed -> pausar; cost_up/cost_down -> aplicar
+  // precio con el MISMO markup que ya tiene cada fila (row.markupAtual, o
+  // DEFAULT_MARKUP si no se pudo inferir); stock_* -> aplicar stock.
   const selectAllOfStatus = (status) => {
     const next = { ...selection };
     rows
@@ -387,6 +400,16 @@ export default function ElitSyncPanel() {
         const cur = next[r.productId] || {};
         if (status === 'removed') {
           next[r.productId] = { ...cur, markRemoved: true };
+        } else if (status === 'cost_up' || status === 'cost_down') {
+          const markupPct =
+            cur.markupPct !== undefined
+              ? cur.markupPct
+              : Number(
+                  ((r.markupAtual !== null && r.markupAtual !== undefined
+                    ? r.markupAtual
+                    : DEFAULT_MARKUP) * 100).toFixed(1)
+                );
+          next[r.productId] = { ...cur, applyPrice: true, markupPct };
         } else {
           next[r.productId] = {
             ...cur,
@@ -397,6 +420,15 @@ export default function ElitSyncPanel() {
       });
     setSelection(next);
   };
+
+  // Conteo por estado para mostrarlo en los botones de bulk.
+  const countByStatus = useMemo(() => {
+    const acc = {};
+    for (const r of rows) {
+      acc[r.status] = (acc[r.status] || 0) + 1;
+    }
+    return acc;
+  }, [rows]);
 
   const clearSelection = () => setSelection({});
 
@@ -461,7 +493,19 @@ export default function ElitSyncPanel() {
         return change;
       });
 
-      const data = await applyElitSync(token, changes);
+            // El backend acota cada request a 200 cambios (`changes.slice(0,200)`),
+      // así que enviamos en TANDAS y sumamos los resultados. Si hay <=200 es un
+      // solo request, igual que antes.
+      const CHUNK = 200;
+      let data = { updated: 0, skipped: 0, errors: 0 };
+      for (let i = 0; i < changes.length; i += CHUNK) {
+        const part = await applyElitSync(token, changes.slice(i, i + CHUNK));
+        data = {
+          updated: (data.updated || 0) + (part.updated || 0),
+          skipped: (data.skipped || 0) + (part.skipped || 0),
+          errors: (data.errors || 0) + (part.errors || 0),
+        };
+      }
 
       await Swal.fire({
         title: '¡Sincronización aplicada!',
@@ -628,17 +672,47 @@ export default function ElitSyncPanel() {
             {/* Barra de acciones masivas */}
             {hasRows && (
               <div className="mb-3 flex flex-wrap items-center gap-2">
-                <button
+                                <button
                   onClick={() => selectAllOfStatus('out_of_stock')}
-                  className="px-3 py-1.5 rounded-lg bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300 text-[11px] font-bold hover:bg-gray-200 dark:hover:bg-white/10 transition-all"
+                  disabled={!countByStatus.out_of_stock}
+                  className="px-3 py-1.5 rounded-lg bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300 text-[11px] font-bold hover:bg-gray-200 dark:hover:bg-white/10 transition-all disabled:opacity-40"
                 >
-                  Aplicar todo "sin stock"
+                  Todo "sin stock" ({countByStatus.out_of_stock || 0})
                 </button>
                 <button
                   onClick={() => selectAllOfStatus('stock_down')}
-                  className="px-3 py-1.5 rounded-lg bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300 text-[11px] font-bold hover:bg-gray-200 dark:hover:bg-white/10 transition-all"
+                  disabled={!countByStatus.stock_down}
+                  className="px-3 py-1.5 rounded-lg bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300 text-[11px] font-bold hover:bg-gray-200 dark:hover:bg-white/10 transition-all disabled:opacity-40"
                 >
-                  Aplicar todo "bajó stock"
+                  Todo "bajó stock" ({countByStatus.stock_down || 0})
+                </button>
+                <button
+                  onClick={() => selectAllOfStatus('stock_up')}
+                  disabled={!countByStatus.stock_up}
+                  className="px-3 py-1.5 rounded-lg bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300 text-[11px] font-bold hover:bg-gray-200 dark:hover:bg-white/10 transition-all disabled:opacity-40"
+                >
+                  Todo "subió stock" ({countByStatus.stock_up || 0})
+                </button>
+                <button
+                  onClick={() => selectAllOfStatus('cost_up')}
+                  disabled={!countByStatus.cost_up}
+                  className="px-3 py-1.5 rounded-lg bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300 text-[11px] font-bold hover:bg-gray-200 dark:hover:bg-white/10 transition-all disabled:opacity-40"
+                >
+                  Todo "subió costo" ({countByStatus.cost_up || 0})
+                </button>
+                <button
+                  onClick={() => selectAllOfStatus('cost_down')}
+                  disabled={!countByStatus.cost_down}
+                  className="px-3 py-1.5 rounded-lg bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300 text-[11px] font-bold hover:bg-gray-200 dark:hover:bg-white/10 transition-all disabled:opacity-40"
+                >
+                  Todo "bajó costo" ({countByStatus.cost_down || 0})
+                </button>
+                <button
+                  onClick={() => selectAllOfStatus('removed')}
+                  disabled={!countByStatus.removed}
+                  className="px-3 py-1.5 rounded-lg bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300 text-[11px] font-bold hover:bg-gray-200 dark:hover:bg-white/10 transition-all disabled:opacity-40"
+                >
+                  Todo "baja proveedor" ({countByStatus.removed || 0})
                 </button>
                 <button
                   onClick={clearSelection}
