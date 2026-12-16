@@ -305,6 +305,10 @@ export default function ElitSyncPanel() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState(false);
+  // Progreso del apply: { done, total } mientras se aplican las tandas.
+  // Se muestra tipo "Actualizando 101/200" para que el usuario sepa que está
+  // trabajando (el apply puede tardar por las tandas de 200).
+  const [applyProgress, setApplyProgress] = useState(null);
   const [error, setError] = useState(null);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [summary, setSummary] = useState(null);
@@ -496,15 +500,19 @@ export default function ElitSyncPanel() {
             // El backend acota cada request a 200 cambios (`changes.slice(0,200)`),
       // así que enviamos en TANDAS y sumamos los resultados. Si hay <=200 es un
       // solo request, igual que antes.
-      const CHUNK = 200;
+            const CHUNK = 200;
+      const totalChanges = changes.length;
+      setApplyProgress({ done: 0, total: totalChanges });
       let data = { updated: 0, skipped: 0, errors: 0 };
-      for (let i = 0; i < changes.length; i += CHUNK) {
-        const part = await applyElitSync(token, changes.slice(i, i + CHUNK));
+            for (let i = 0; i < changes.length; i += CHUNK) {
+        const batch = changes.slice(i, i + CHUNK);
+        const part = await applyElitSync(token, batch);
         data = {
           updated: (data.updated || 0) + (part.updated || 0),
           skipped: (data.skipped || 0) + (part.skipped || 0),
           errors: (data.errors || 0) + (part.errors || 0),
         };
+        setApplyProgress({ done: i + batch.length, total: totalChanges });
       }
 
       await Swal.fire({
@@ -532,8 +540,9 @@ export default function ElitSyncPanel() {
         confirmButtonColor: '#F26722',
         customClass: { popup: 'rounded-3xl border border-gray-800' },
       });
-    } finally {
+        } finally {
       setApplying(false);
+      setApplyProgress(null);
     }
   };
 
@@ -721,14 +730,43 @@ export default function ElitSyncPanel() {
                   Limpiar selección
                 </button>
 
-                <button
+                                <button
                   onClick={handleApply}
                   disabled={applying || selectedCount === 0}
                   className="ml-auto flex items-center gap-2 px-4 py-2 rounded-xl bg-green-600 text-white text-xs font-bold uppercase tracking-tight hover:bg-green-700 transition-all disabled:opacity-40"
                 >
-                  <CheckSquare size={15} />
-                  Aplicar seleccionados ({selectedCount})
+                  <RefreshCw size={15} className={applying ? 'animate-spin' : ''} />
+                  {applying && applyProgress
+                    ? `Actualizando ${applyProgress.done}/${applyProgress.total}`
+                    : `Aplicar seleccionados (${selectedCount})`}
                 </button>
+              </div>
+            )}
+
+                        {/* Progreso del apply (barra + texto) */}
+            {applying && (
+              <div className="mb-3 flex items-center gap-3 px-4 py-3 rounded-2xl bg-[#F26722]/10 border border-[#F26722]/20">
+                <RefreshCw size={16} className="text-[#F26722] animate-spin flex-shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-bold text-gray-800 dark:text-white">
+                    {applyProgress
+                      ? `Actualizando ${applyProgress.done}/${applyProgress.total}…`
+                      : 'Aplicando cambios…'}
+                  </p>
+                  <p className="text-[10px] text-gray-500 dark:text-gray-400">
+                    No cierres ni recargues esta página.
+                  </p>
+                </div>
+                {applyProgress && applyProgress.total > 0 && (
+                  <div className="w-32 h-1.5 rounded-full bg-[#F26722]/20 overflow-hidden flex-shrink-0">
+                    <div
+                      className="h-full bg-[#F26722] transition-all"
+                      style={{
+                        width: `${Math.min(100, (applyProgress.done / applyProgress.total) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             )}
 
