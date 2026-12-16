@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import { Mail, ArrowRight, X, CheckCircle2 } from "lucide-react";
 import Swal from "sweetalert2";
 import { supabase } from "../Utils/supabaseClient";
 import LoadingSpinner from "./LoadingSpinner";
+import TurnstileWidget from "./TurnstileWidget";
 
 /**
  * Traduce los errores comunes de Supabase Auth al español.
@@ -40,6 +41,10 @@ function translateAuthError(error) {
   if (/signups not allowed|user not found/i.test(raw)) {
     return "No pudimos enviarte el enlace a ese email.";
   }
+  // Captcha de Supabase (Turnstile): token vencido, inválido o ausente.
+  if (/captcha/i.test(raw)) {
+    return "No pudimos validar la verificación de seguridad. Esperá un momento y probá de nuevo.";
+  }
 
   // Fallback: mensaje original, o uno genérico en español.
   return raw || "No pudimos enviar el enlace. Verificá el email e intentá de nuevo.";
@@ -73,6 +78,10 @@ export default function SupabaseLogin({
   const [isSent, setIsSent] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  // Token de Cloudflare Turnstile (captcha de Supabase Auth). Es de un solo
+  // uso: después de cada intento hay que resetear el widget y pedir otro.
+  const [captchaToken, setCaptchaToken] = useState(null);
+  const turnstileRef = useRef(null);
 
   if (!isOpen) return null;
 
@@ -82,11 +91,24 @@ export default function SupabaseLogin({
   const handleSendMagicLink = async (e) => {
     e.preventDefault();
     if (!email) return;
+    // Sin token de Turnstile no llamamos a Supabase (evita un 400 y deja el
+    // botón en estado raro si el widget todavía está resolviendo).
+    if (!captchaToken) {
+      Swal.fire({
+        title: "Verificación pendiente",
+        text: "Esperá unos segundos a que se complete la verificación de seguridad y probá de nuevo.",
+        icon: "warning",
+        background: "#1A1A1A",
+        color: "#fff",
+        confirmButtonColor: "#F26722",
+      });
+      return;
+    }
     setIsLoading(true);
     try {
       const { error } = await supabase.auth.signInWithOtp({
         email,
-        options: { emailRedirectTo: redirectUrl },
+        options: { emailRedirectTo: redirectUrl, captchaToken },
       });
       if (error) throw error;
       setIsSent(true);
@@ -101,6 +123,9 @@ export default function SupabaseLogin({
       });
     } finally {
       setIsLoading(false);
+      // El token es de un solo uso → reseteamos el widget para el próximo
+      // intento (si el envío salió bien, el widget quedó montado igual).
+      turnstileRef.current?.reset();
     }
   };
 
@@ -180,6 +205,16 @@ export default function SupabaseLogin({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
+              />
+
+              {/* Verificación de seguridad (Cloudflare Turnstile). Supabase
+                  exige este token en `captchaToken` cuando la Captcha
+                  protection está activa. No aplica a Google OAuth ni a la
+                  Agent API. */}
+              <TurnstileWidget
+                ref={turnstileRef}
+                onToken={setCaptchaToken}
+                onExpire={() => setCaptchaToken(null)}
               />
 
               <button
