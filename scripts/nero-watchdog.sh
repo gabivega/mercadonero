@@ -154,11 +154,29 @@ $detail"
 }
 
 # ── 1 & 2. Health HTTP + DB ──────────────────────────────────────────────────
+# VENTANA DE GRACIA: un restart (deploy o crash recuperado) tarda ~15-30s en
+# volver a responder /health (Mongo + modelos). Para no alertar por ese
+# transitorio, si el primer intento falla REINTENTAMOS antes de declarar la
+# caida. Solo si falla en TODOS los intentos -> alerta real.
+# (Antes: un deploy disparaba "🔴 Backend NO responde" + "✅ Recuperado".)
+HEALTH_GRACE_RETRIES=3     # intentos totales
+HEALTH_GRACE_SLEEP=8       # segundos entre intentos (3 x 8s = ~16-24s de gracia)
+
 HTTP_CODE=000
-HEALTH_BODY=""
-HEALTH_BODY=$(curl -s --max-time "$HEALTH_TIMEOUT" -w $'\n%{http_code}' "$HEALTH_URL" 2>/dev/null || true)
-HTTP_CODE=$(printf '%s' "$HEALTH_BODY" | tail -n1)
-BODY=$(printf '%s' "$HEALTH_BODY" | sed '$d')
+BODY=""
+for attempt in $(seq 1 "$HEALTH_GRACE_RETRIES"); do
+  HEALTH_BODY=$(curl -s --max-time "$HEALTH_TIMEOUT" -w $'\n%{http_code}' "$HEALTH_URL" 2>/dev/null || true)
+  HTTP_CODE=$(printf '%s' "$HEALTH_BODY" | tail -n1)
+  BODY=$(printf '%s' "$HEALTH_BODY" | sed '$d')
+  # Si dio 200 y success:true -> ya esta OK (aunque sea a mitad de un arranque).
+  if [ "$HTTP_CODE" = "200" ] && printf '%s' "$BODY" | grep -q '"success":true'; then
+    break
+  fi
+  # No respondio todavia: esperamos y reintentamos (arranque en curso o blip).
+  if [ "$attempt" -lt "$HEALTH_GRACE_RETRIES" ]; then
+    sleep "$HEALTH_GRACE_SLEEP"
+  fi
+done
 
 if [ "$HTTP_CODE" = "200" ] && printf '%s' "$BODY" | grep -q '"success":true'; then
   DB_STATE=$(printf '%s' "$BODY" | grep -o '"db":"[a-z]*"' | cut -d'"' -f4 || true)
