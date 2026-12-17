@@ -39,12 +39,45 @@ ok()    { echo -e "${GREEN}  ✓ $*${NC}"; }
 warn()  { echo -e "${YELLOW}  ⚠ $*${NC}"; }
 fail()  { echo -e "${RED}  ✗ $*${NC}"; }
 
+# ── Notificación por Telegram ───────────────────────────────────────────────
+# Lee el bot token + chat id del .env del backend (mismo chat del admin).
+# Es best-effort: si falta algo, se saltea en silencio (el deploy NO depende
+# de que Telegram responda).
+#
+# ⚠️ NO escapamos < > & acá: los textos del deploy son controlados por
+# nosotros e incluyen tags HTML intencionales (<b>, <code>) que Telegram debe
+# interpretar (parse_mode=HTML). Escaparlos los convierte en &lt;b&gt; y llegan
+# como texto literal. Si algún día se mete un dato de usuario (mensaje de
+# commit con caracteres raros, etc.), escapar SOLO ese dato — nunca todo.
+tg_notify() {
+  local text="$1"
+  local env_file="$BACKEND_DIR/.env"
+  [ -f "$env_file" ] || return 0
+  local token chat
+  # tr quita CR y comillas; sed recorta espacios al inicio/fin (un .env con
+  # "TELEGRAM_BOT_TOKEN= 123..." rompe la URL del bot).
+  token=$(grep -m1 '^TELEGRAM_BOT_TOKEN=' "$env_file" | cut -d= -f2- | tr -d '\r"' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+  chat=$(grep -m1 '^TELEGRAM_ADMIN_CHAT_ID=' "$env_file" | cut -d= -f2- | tr -d '\r"' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+  [ -n "$token" ] && [ -n "$chat" ] || return 0
+  # JSON no admite saltos de línea reales dentro de un string: los pasamos a
+  # la secuencia de escape \n (dos caracteres) para que el payload sea válido.
+  local safe="${text//$'\n'/\\n}"
+  curl -sf --max-time 8 -o /dev/null \
+    -H 'Content-Type: application/json' \
+    -d "{\"chat_id\":\"$chat\",\"text\":\"$safe\",\"parse_mode\":\"HTML\",\"disable_web_page_preview\":true}" \
+    "https://api.telegram.org/bot$token/sendMessage" 2>/dev/null || true
+}
+
 # ── Estado para rollback ───────────────────────────────────────────────────
 PREVIOUS_COMMIT=""
 ROLLBACK_NEEDED=false
 
 rollback() {
   local reason="$1"
+  # El motivo es texto controlado por nosotros pero puede incluir nombres de
+  # paquetes o rutas; escapar < > & por las dudas antes de meterlo en el
+  # mensaje HTML de Telegram (se escapa SOLO el motivo, no el template).
+  local REASON_ESC="${reason//&/&amp;}"; REASON_ESC="${REASON_ESC//</&lt;}"; REASON_ESC="${REASON_ESC//>/&gt;}"
   echo ""
   echo -e "${RED}${BOLD}═══════════════════════════════════════════${NC}"
   echo -e "${RED}${BOLD}  DEPLOY FALLÓ: $reason${NC}"
@@ -59,6 +92,7 @@ rollback() {
     cd "$BACKEND_DIR" && npm ci --omit=dev --legacy-peer-deps --no-audit --no-fund >/dev/null 2>&1 || true
 
     echo -e "${YELLOW}  Reiniciando backend...${NC}"
+    export GIT_SHA=$(git -C "$APP_DIR" rev-parse --short HEAD 2>/dev/null || echo "unknown")
     pm2 restart "$PM2_APP" --update-env >/dev/null 2>&1 || true
 
     # Reintentos: el backend tarda en levantar (Mongo + modelos). Un solo
@@ -74,12 +108,24 @@ rollback() {
 
     if [ "$RB_OK" = "true" ]; then
       echo -e "${GREEN}  ✓ Rollback exitoso. Servicio restaurado en $PREVIOUS_COMMIT${NC}"
+      tg_notify "⚠️ <b>Deploy con ROLLBACK</b>
+
+Motivo: $REASON_ESC
+Volvió a: <code>${PREVIOUS_COMMIT:0:7}</code>
+El servicio quedó operativo." || true
     else
       echo -e "${RED}  ✗ El rollback NO restauró el servicio. REVISAR MANUALMENTE.${NC}"
       echo -e "${RED}    pm2 logs $PM2_APP --lines 50${NC}"
+      tg_notify "🚨 <b>Deploy FALLÓ y el rollback NO restauró el servicio</b>
+
+Motivo: $REASON_ESC
+REVISAR A MANO (ssh nero → pm2 logs $PM2_APP)." || true
     fi
   else
     echo -e "${RED}  No hay commit previo registrado; no se pudo revertir.${NC}"
+    tg_notify "🚨 <b>Deploy FALLÓ (sin commit previo para revertir)</b>
+
+Motivo: $REASON_ESC" || true
   fi
 
   exit 1
@@ -191,6 +237,9 @@ ok "Build generado ($(du -sh "$FRONTEND_DIR/dist" | cut -f1))"
 
 # ── 6. Recargar servicios ──────────────────────────────────────────────────
 step "7/8  Recargando backend (pm2)"
+# Exportamos GIT_SHA para que /health lo exponga: así el watchdog y los logs
+# saben qué commit corre en cada momento (y deploy.sh puede verificarlo).
+export GIT_SHA="${NEW_COMMIT:0:7}"
 pm2 restart "$PM2_APP" --update-env >/dev/null 2>&1
 ok "PM2 reiniciado"
 
@@ -243,3 +292,13 @@ echo "    cd $APP_DIR && git reset --hard $PREVIOUS_COMMIT"
 echo "    cd $BACKEND_DIR && npm ci --omit=dev --legacy-peer-deps"
 echo "    pm2 restart $PM2_APP"
 echo ""
+
+# Aviso de éxito por Telegram (después de la salida a consola: es accesorio).
+# El asunto del commit es texto libre (puede traer < & >) → se escapa SOLO ese
+# dato antes de meterlo en el mensaje HTML.
+COMMIT_SUBJ=$(git -C "$APP_DIR" log -1 --format='%s' "$NEW_COMMIT" 2>/dev/null || true)
+COMMIT_SUBJ="${COMMIT_SUBJ//&/&amp;}"; COMMIT_SUBJ="${COMMIT_SUBJ//</&lt;}"; COMMIT_SUBJ="${COMMIT_SUBJ//>/&gt;}"
+tg_notify "✅ <b>Deploy OK</b>
+
+${PREVIOUS_COMMIT:0:7} → ${NEW_COMMIT:0:7}
+$COMMIT_SUBJ" || true

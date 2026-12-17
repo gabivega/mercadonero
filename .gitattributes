@@ -1,0 +1,4 @@
+# Los scripts de shell SIEMPRE con LF: el server es Linux y un CRLF
+# ("\r") al final de la línea rompe bash con errores crípticos
+# (ej. "bash: ./deploy.sh: /usr/bin/env: bad interpreter: No such file").
+*.sh text eol=lf

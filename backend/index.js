@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import mongoose from 'mongoose';
 import connectDB from './src/config/database.js';
 import authRoutes from './src/routes/authRoutes.js';
 import productRoutes from './src/routes/productRoutes.js';
@@ -203,9 +204,41 @@ try {
     }
   });
 
-  // Healthcheck: no toca DB ni logica de negocio. Lo usa deploy.sh para rollback.
-  app.get('/health', (req, res) => {
-    res.json({ success: true, status: 'ok', uptime: Math.floor(process.uptime()), timestamp: new Date().toISOString() });
+      // Healthcheck: lo usa deploy.sh para rollback y el watchdog de la VPS para
+  // avisar por Telegram si la app se cae o la DB no responde.
+  //
+  // CONTRATO: `success` y el status 200 quedan SIEMPRE iguales cuando todo
+  // esta bien (deploy.sh no cambia). Si la DB no responde, devolvemos 503 con
+  // success:false para que el watchdog lo detecte como DOWN.
+  //
+  // El ping a Mongo es rapido pero tiene timeout duro (1s): si la DB esta
+  // colgada, NO queremos que /health se cuelgue (eso lo haria inutil).
+  app.get('/health', async (req, res) => {
+    let dbOk = false;
+    try {
+      if (mongoose.connection?.readyState === 1) {
+        await Promise.race([
+          mongoose.connection.db.admin().ping(),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('db ping timeout')), 1000)),
+        ]);
+        dbOk = true;
+      }
+    } catch (err) {
+      console.error('[health] DB ping fallo:', err.message);
+    }
+
+    const payload = {
+      success: dbOk,
+      status: dbOk ? 'ok' : 'degraded',
+      db: dbOk ? 'ok' : 'down',
+      uptime: Math.floor(process.uptime()),
+      // version = commit actual, util para verificar que el deploy tomo.
+      version: process.env.GIT_SHA || 'dev',
+      // instance = id de pm2 (util cuando pasemos a cluster mode).
+      instance: process.env.pm_id ?? '0',
+      timestamp: new Date().toISOString(),
+    };
+    res.status(dbOk ? 200 : 503).json(payload);
   });
   app.get('/', (req, res) => res.json({ success: true, message: 'API running' }));
   app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
