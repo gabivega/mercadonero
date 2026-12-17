@@ -240,8 +240,13 @@ try {
     };
     res.status(dbOk ? 200 : 503).json(payload);
   });
-  app.get('/', (req, res) => res.json({ success: true, message: 'API running' }));
-  app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+    app.get('/', (req, res) => res.json({ success: true, message: 'API running' }));
+  // BIND SOLO A LOOPBACK: el backend SOLO debe ser alcanzable por Nginx
+  // (127.0.0.1:4000) y por el healthcheck/watchdog local. Antes escuchaba en
+  // *:4000 (todas las interfaces) → cualquiera con la IP del server podia
+  // pegarle directo al backend, saltando Nginx, Cloudflare y el rate limit.
+  // Todo el trafico externo debe entrar por 443 (CF → Nginx → acá).
+  app.listen(PORT, '127.0.0.1', () => console.log(`Server running on 127.0.0.1:${PORT}`));
 
     // Iniciar el servicio de limpieza de órdenes
   startOrderCleanup();
