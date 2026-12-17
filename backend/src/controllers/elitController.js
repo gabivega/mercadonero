@@ -6,6 +6,7 @@ import {
   DEFAULT_ELIT_MARKUP,
 } from '../services/elitService.js';
 import { buildSyncPreview, applySyncChanges } from '../services/elitSyncService.js';
+import { buildCsvSyncPreview, applyCsvSyncChanges } from '../services/elitCsvSyncService.js';
 import {
   elitToProduct,
   buildElitProviderRef,
@@ -287,6 +288,75 @@ export const applyElitSync = async (req, res) => {
   }
 };
 
+
+/**
+ * POST /api/elit/sync/csv/preview
+ *
+ * Igual que /sync/preview pero la fuente es el CSV que Elit exporta desde
+ * Tiendanube. CERO llamadas a la API de Elit: todo el catalogo viene en el
+ * archivo (precio, stock, SKU, nombre).
+ *
+ * Body: { csv: string, defaultMarkup?: number, includeUnchanged?: boolean }
+ */
+export const previewElitCsvSync = async (req, res) => {
+  try {
+    const { csv, defaultMarkup, includeUnchanged } = req.body || {};
+
+    if (!csv || typeof csv !== 'string' || !csv.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Envia el contenido del CSV en el campo "csv".',
+      });
+    }
+
+    const preview = await buildCsvSyncPreview(csv, { defaultMarkup, includeUnchanged });
+    return res.json({ success: true, ...preview });
+  } catch (error) {
+    console.error('[Elit] Error en preview CSV:', error?.message || error);
+    const status = error?.status && error.status >= 400 && error.status < 600 ? error.status : 500;
+    return res.status(status).json({
+      success: false,
+      message: error?.message || 'No se pudo procesar el CSV de Elit.',
+    });
+  }
+};
+
+/**
+ * POST /api/elit/sync/csv/apply
+ *
+ * Aplica los cambios seleccionados por el usuario usando el MISMO motor que el
+ * sync por API (applySyncChanges). El body es identico al de /sync/apply.
+ */
+export const applyElitCsvSync = async (req, res) => {
+  try {
+    const { changes } = req.body || {};
+
+    if (!Array.isArray(changes) || changes.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Envia un array "changes" con al menos un cambio a aplicar.',
+      });
+    }
+
+    const limited = changes.slice(0, 200);
+    const result = await applyCsvSyncChanges(limited);
+
+    return res.json({
+      success: result.errors.length === 0,
+      updated: result.updated.length,
+      skipped: result.skipped.length,
+      errors: result.errors.length,
+      detail: result,
+    });
+  } catch (error) {
+    console.error('[Elit] Error al aplicar sync CSV:', error?.message || error);
+    const status = error?.status && error.status >= 400 && error.status < 600 ? error.status : 500;
+    return res.status(status).json({
+      success: false,
+      message: error?.message || 'No se pudieron aplicar los cambios del CSV.',
+    });
+  }
+};
 // ─────────────────────────────────────────────────────────────────────────────
 // IMPORTACIÓN A LA TIENDA (individual y masiva)
 //

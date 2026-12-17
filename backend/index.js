@@ -96,7 +96,9 @@ app.use(cors({
   // asi que las exponemos explicitamente.
   exposedHeaders: ['X-Kit-Short-Url', 'X-Kit-Clicks', 'Retry-After', 'ETag']
 }));
-app.use(express.json());
+// Limite ampliado a 25mb: el sync de Elit por CSV envia el archivo completo en el body
+// (~500KB el catalogo de 1900 productos). El default de 100kb da 413.
+app.use(express.json({ limit: '25mb' }));
 
 try {
   await connectDB();

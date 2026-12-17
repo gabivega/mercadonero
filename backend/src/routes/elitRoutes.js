@@ -5,6 +5,8 @@ import {
   importElitImages,
   previewElitSync,
   applyElitSync,
+  previewElitCsvSync,
+  applyElitCsvSync,
   importElitProduct,
   bulkImportElit,
 } from '../controllers/elitController.js';
@@ -38,6 +40,12 @@ router.post('/import-images', ...gate, importElitImages);
 // apply:   aplica únicamente los cambios seleccionados por el usuario.
 router.post('/sync/preview', ...gate, previewElitSync);
 router.post('/sync/apply', ...gate, applyElitSync);
+
+// ── Sincronizacion por CSV (export de Elit desde Tiendanube) ─────────────
+// Mismo flujo que el sync por API pero SIN llamar a la API de Elit: la fuente
+// es el archivo CSV. Preview compara, apply aplica lo seleccionado.
+router.post('/sync/csv/preview', ...gate, previewElitCsvSync);
+router.post('/sync/csv/apply', ...gate, applyElitCsvSync);
 
 // ── Importación a la tienda (individual y masiva) ─────────────────────────
 // Además del gate de proveedor, exigimos requireSellerOnboarding: publicar
