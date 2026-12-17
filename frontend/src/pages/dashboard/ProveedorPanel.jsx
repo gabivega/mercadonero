@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { Server, Package, RefreshCw, Wine, Car, ShoppingBag } from 'lucide-react';
+import { Server, Package, RefreshCw, Wine, Car, ShoppingBag, FileSpreadsheet } from 'lucide-react';
 import { useUserStore } from '../../store/useUserStore';
 import ElitCatalogExplorer from '../../components/ElitCatalogExplorer.jsx';
 import ElitSyncPanel from '../../components/ElitSyncPanel.jsx';
+import ElitCsvSyncPanel from '../../components/ElitCsvSyncPanel.jsx';
 import FlamingCatalogExplorer from '../../components/FlamingCatalogExplorer.jsx';
 import DirectcarCatalogExplorer from '../../components/DirectcarCatalogExplorer.jsx';
 import TiendanubeCatalogExplorer from '../../components/TiendanubeCatalogExplorer.jsx';
@@ -39,6 +40,7 @@ const TABS_BY_PROVIDER = {
   elit: [
     { id: 'catalogo', label: 'Catálogo', icon: Package },
     { id: 'sync', label: 'Sincronizar stock/precios', icon: RefreshCw },
+    { id: 'sync-csv', label: 'Sync por CSV', icon: FileSpreadsheet },
   ],
   flaming: [
     { id: 'catalogo', label: 'Catálogo', icon: Package },
@@ -169,6 +171,7 @@ export default function ProveedorPanel() {
       {/* Contenido de la pestaña */}
       {activeProvider === 'elit' && activeTab === 'catalogo' && <ElitCatalogExplorer />}
       {activeProvider === 'elit' && activeTab === 'sync' && <ElitSyncPanel />}
+      {activeProvider === 'elit' && activeTab === 'sync-csv' && <ElitCsvSyncPanel />}
       {activeProvider === 'flaming' && activeTab === 'catalogo' && <FlamingCatalogExplorer />}
       {activeProvider === 'directcar' && activeTab === 'catalogo' && <DirectcarCatalogExplorer />}
       {activeProvider === 'tiendanube' && activeTab === 'catalogo' && <TiendanubeCatalogExplorer />}

@@ -46,3 +46,37 @@ export const applyElitSync = async (token, changes = []) => {
   );
   return data;
 };
+
+/**
+ * Pide la tabla de diferencias usando el CSV exportado de Elit (Tiendanube)
+ * como fuente. NO llama a la API de Elit ni escribe nada en la base.
+ *
+ * @param {string} token
+ * @param {string} csv            Contenido completo del archivo CSV.
+ * @param {{ defaultMarkup?: number, includeUnchanged?: boolean }} [opts]
+ * @returns {Promise<Object>}
+ */
+export const previewElitCsvSync = async (token, csv, opts = {}) => {
+  const { data } = await axios.post(
+    `${serverUrl}/api/elit/sync/csv/preview`,
+    { csv, ...opts },
+    { headers: authHeaders(token) }
+  );
+  return data;
+};
+
+/**
+ * Aplica los cambios seleccionados (mismo body que el sync por API).
+ *
+ * @param {string} token
+ * @param {Array<Object>} changes
+ * @returns {Promise<Object>}
+ */
+export const applyElitCsvSync = async (token, changes = []) => {
+  const { data } = await axios.post(
+    `${serverUrl}/api/elit/sync/csv/apply`,
+    { changes },
+    { headers: authHeaders(token) }
+  );
+  return data;
+};

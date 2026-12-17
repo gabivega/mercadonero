@@ -16,7 +16,12 @@ import {
   Eye,
 } from 'lucide-react';
 import { InlineLoadingSpinner } from './LoadingSpinner.jsx';
-import { previewElitSync, applyElitSync } from '../Utils/elitSyncApi.js';
+import {
+  previewElitSync,
+  applyElitSync,
+  previewElitCsvSync,
+  applyElitCsvSync,
+} from '../Utils/elitSyncApi.js';
 import { DEFAULT_MARKUP, priceWithMarkup } from '../Utils/elitAdapter.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -83,7 +88,7 @@ const STATUS_META = {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-function SyncRow({ row, selection, onToggle, onMarkupChange }) {
+export function SyncRow({ row, selection, onToggle, onMarkupChange }) {
   const meta = STATUS_META[row.status] || STATUS_META.cost_changed;
   const { Icon } = meta;
 
