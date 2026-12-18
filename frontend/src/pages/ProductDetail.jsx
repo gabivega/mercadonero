@@ -8,10 +8,11 @@ import {
   Shield,
   CreditCard,
   CheckCircle,
-  Star,
+    Star,
   MapPin,
-    Award,
-    MessageCircle,
+  Award,
+  MessageCircle,
+  Share2,
 } from "lucide-react";
 import ProductCarousel from "../components/ProductCarousel"; // Reutilizamos para relacionados y compras grupales
 import VerificationBadge from "../components/VerificationBadge"; // Badge azul/dorado del vendedor
@@ -274,7 +275,49 @@ export default function ProductDetail() {
     if (quantity > 1) {
       updateQuantity(product._id, quantity);
     }
-    navigate(`/checkout/${product.seller._id || product.seller}`);
+        navigate(`/checkout/${product.seller._id || product.seller}`);
+  };
+
+  // Compartir el ENLACE DIRECTO del producto (NO es el enlace de referidos:
+  // no lleva ?ref= ni beneficio asociado). Usa el Web Share API nativo en
+  // mobile si está disponible; si no, copia al portapapeles y avisa.
+  const handleShare = async () => {
+    const shareUrl = productUrl(product);
+    const shareData = {
+      title: product.name,
+      text: `Mirá ${product.name} en Mercado Nero`,
+      url: shareUrl,
+    };
+    try {
+      if (navigator.share) {
+        await navigator.share(shareData);
+        return;
+      }
+      // Fallback: copiar al portapapeles.
+      await navigator.clipboard.writeText(shareUrl);
+      Swal.fire({
+        toast: true,
+        position: "top-end",
+        icon: "success",
+        title: "Enlace copiado",
+        showConfirmButton: false,
+        timer: 1800,
+        timerProgressBar: true,
+      });
+    } catch (err) {
+      // Si el usuario cancela el share nativo, no es un error real.
+      if (err?.name === "AbortError") return;
+      console.error("Error al compartir:", err);
+      Swal.fire({
+        toast: true,
+        position: "top-end",
+        icon: "error",
+        title: "No se pudo compartir",
+        showConfirmButton: false,
+        timer: 2200,
+        timerProgressBar: true,
+      });
+    }
   };
 
   const handleAddToCart = () => {
@@ -756,12 +799,24 @@ export default function ProductDetail() {
                     >
                       Comprar ahora
                     </button>
-                                        <button
-                                          className="w-full bg-[#3483fa1a] hover:bg-[#3483fa26] text-[#3483fa] py-2.5 rounded-md font-semibold text-sm transition-colors"
-                                          onClick={() => handleAddToCart()}
-                                        >
-                                          Agregar al carrito
-                                        </button>
+                                                                                <div className="flex gap-2">
+                                          <button
+                                            className="flex-1 bg-[#3483fa1a] hover:bg-[#3483fa26] text-[#3483fa] py-2.5 rounded-md font-semibold text-sm transition-colors"
+                                            onClick={() => handleAddToCart()}
+                                          >
+                                            Agregar al carrito
+                                          </button>
+                                          {/* Compartir enlace DIRECTO del producto (NO el de referidos) */}
+                                          <button
+                                            type="button"
+                                            onClick={handleShare}
+                                            aria-label="Compartir producto"
+                                            title="Compartir enlace del producto"
+                                            className="shrink-0 w-11 flex items-center justify-center bg-[#3483fa1a] hover:bg-[#3483fa26] text-[#3483fa] rounded-md transition-colors"
+                                          >
+                                            <Share2 size={18} />
+                                          </button>
+                                        </div>
 
                                         {/* NOTA: la compra en grupo NO tiene botón acá a propósito.
                                             El acceso es el banner "Comprá en grupo y pagá menos"
