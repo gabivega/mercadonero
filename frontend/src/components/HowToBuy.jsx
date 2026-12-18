@@ -50,7 +50,7 @@ export default function HowToBuy() {
             />
           </h2>
           <p className="text-xs md:text-sm text-gray-500 dark:text-zinc-400 font-medium max-w-2xl">
-Te registrás fácil, rápido y sin dar tus datos biométricos. Todas las compras están protegidas por contratos inteligentes, aunque pagues con cripto o transferencia bancaria.
+Te registrás fácil, rápido y sin dar tus datos biométricos. Todas las compras están protegidas por contratos inteligentes, pagando con cripto o transferencia bancaria.
           </p>
         </div>
 
