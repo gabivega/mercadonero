@@ -82,16 +82,31 @@ const ShippingForm = ({ orderId, onUpdate }) => {
         <h3 className="font-black uppercase tracking-tight dark:text-white">Despachar y agregar Numero de Seguimiento</h3>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label className="text-[10px] font-bold uppercase text-zinc-400 ml-2">Proveedor de Correo</label>
-          <select 
-            className="w-full mt-1 bg-zinc-100 dark:bg-zinc-800 border-none rounded-2xl p-3 font-bold dark:text-white focus:ring-2 focus:ring-[#F26722] outline-none"
-            value={shipping.provider}
-            onChange={(e) => setShipping({...shipping, provider: e.target.value})}
-          >
-            {providers.map(p => <option key={p} value={p}>{p}</option>)}
-          </select>
+            <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Proveedor y tracking en UNA fila en desktop (grid 2 col), apilados en mobile. */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="text-[10px] font-bold uppercase text-zinc-400 ml-2">Proveedor de Correo</label>
+            <select 
+              className="w-full mt-1 bg-zinc-100 dark:bg-zinc-800 border-none rounded-2xl p-3 font-bold dark:text-white focus:ring-2 focus:ring-[#F26722] outline-none"
+              value={shipping.provider}
+              onChange={(e) => setShipping({...shipping, provider: e.target.value})}
+            >
+              {providers.map(p => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </div>
+
+          <div>
+            <label className="text-[10px] font-bold uppercase text-zinc-400 ml-2">Número de Seguimiento</label>
+            <input 
+              type="text"
+              placeholder="Ej: AR123456789"
+              className="w-full mt-1 bg-zinc-100 dark:bg-zinc-800 border-none rounded-2xl p-3 font-mono font-bold dark:text-white outline-none focus:ring-2 focus:ring-[#F26722]"
+              value={shipping.trackingNumber}
+              onChange={(e) => setShipping({...shipping, trackingNumber: e.target.value})}
+              required
+            />
+          </div>
         </div>
 
         {shipping.provider === 'Otro' && (
@@ -103,18 +118,6 @@ const ShippingForm = ({ orderId, onUpdate }) => {
             required
           />
         )}
-
-        <div>
-          <label className="text-[10px] font-bold uppercase text-zinc-400 ml-2">Número de Seguimiento</label>
-          <input 
-            type="text"
-            placeholder="Ej: AR123456789"
-            className="w-full mt-1 bg-zinc-100 dark:bg-zinc-800 border-none rounded-2xl p-3 font-mono font-bold dark:text-white outline-none focus:ring-2 focus:ring-[#F26722]"
-            value={shipping.trackingNumber}
-            onChange={(e) => setShipping({...shipping, trackingNumber: e.target.value})}
-            required
-          />
-        </div>
 
         <button
           disabled={loading}
