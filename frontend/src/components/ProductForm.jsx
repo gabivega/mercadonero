@@ -287,7 +287,7 @@ const ProductForm = ({ handleSubmit, isSubmitting, initialData }) => {
 
       // Si es anidado (como sale.price)
       const [parent, child] = name.split(".");
-      return {
+            return {
         ...prev,
         [parent]: {
           ...prev[parent],
@@ -297,6 +297,18 @@ const ProductForm = ({ handleSubmit, isSubmitting, initialData }) => {
         },
       };
     });
+  };
+
+  // ── STOCK ──────────────────────────────────────────────────────────────
+  // Antes era un `type=number` sin límites: aceptaba negativos, decimales y
+  // valores absurdos (999999999). Lo normalizamos a ENTERO >= 1 con tope
+  // MAX_STOCK. Si el input queda vacío, dejamos "" (el submit lo valida).
+  const MAX_STOCK = 99999;
+  const handleStockChange = (e) => {
+    const digits = e.target.value.replace(/\D/g, "").slice(0, 5);
+    let val = digits === "" ? "" : Number(digits);
+    if (val !== "" && val > MAX_STOCK) val = MAX_STOCK;
+    setProduct((prev) => ({ ...prev, stock: val }));
   };
       // ── SOCIAL SELLING ────────────────────────────────────────────────
   // Toggle de habilitación. Al activarlo limpia el sale.price (son excluyentes).
@@ -467,8 +479,15 @@ const ProductForm = ({ handleSubmit, isSubmitting, initialData }) => {
     );
   })();
 
-        const internalSubmit = (e) => {
+                const internalSubmit = (e) => {
     e.preventDefault(); // Evitamos que recargue la página
+    // Stock válido: entero >= 1. Antes aceptaba 0/negativo/decimal.
+    if (!Number.isInteger(Number(product.stock)) || Number(product.stock) < 1) {
+      setExclusionError(
+        "Ingresá un stock válido (número entero mayor o igual a 1).",
+      );
+      return;
+    }
     if (socialSellingHasErrors) {
       setProduct((prev) => prev); // fuerza re-render sin cambios
       return; // bloqueamos el submit si hay errores de social selling
@@ -668,12 +687,15 @@ const ProductForm = ({ handleSubmit, isSubmitting, initialData }) => {
             <label className="text-xs font-black text-gray-400 uppercase">
               Stock
             </label>
-            <input
+                        <input
               name="stock"
-              type="number"
+              type="text"
+              inputMode="numeric"
+              maxLength={5}
               className="input-nero"
               value={product.stock}
-              onChange={handleInputChange}
+              onChange={handleStockChange}
+              placeholder="1"
             />
           </div>
         </div>
