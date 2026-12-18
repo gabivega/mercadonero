@@ -8,6 +8,7 @@ import {
   summarizeAudit,
 } from '../services/collateralAuditService.js';
 import { notifyAdmin, escapeTelegramHtml as tgEsc } from '../services/telegramService.js';
+import { createNotification } from '../services/notificationService.js';
 
 export const getAllOrders = async (req, res) => {
   try {
@@ -528,8 +529,29 @@ export const adminModerateProduct = async (req, res) => {
         `Vendedor: ${tgEsc(product.seller?.shop?.name || product.seller?.username || "")}`,
         action === "reject" ? `Motivo: ${tgEsc(String(reason).trim())}` : "",
       ].filter(Boolean),
-      data: { productId: product._id },
+            data: { productId: product._id },
     }).catch(() => {});
+
+    // Notificación in-app al VENDEDOR (campanita). Antes solo se avisaba al
+    // admin por Telegram y el vendedor no se enteraba del resultado de la
+    // moderación salvo que entrara a mirar el estado en su panel.
+    const sellerId = product.seller?._id || product.seller;
+    if (sellerId) {
+      const approved = action === "approve";
+      createNotification({
+        recipient: sellerId,
+        type: approved ? "product_approved" : "product_rejected",
+        title: approved ? "Publicación aprobada" : "Publicación rechazada",
+        message: approved
+          ? `Tu publicación "${product.name}" fue aprobada y ya está visible en el catálogo.`
+          : `Tu publicación "${product.name}" fue rechazada. Motivo: ${String(reason).trim()}`,
+        data: {
+          productId: product._id,
+          moderationStatus: approved ? "approved" : "rejected",
+          ...(approved ? {} : { reason: String(reason).trim() }),
+        },
+      }).catch(() => {});
+    }
 
     res.status(200).json({
       success: true,
@@ -628,8 +650,55 @@ export const adminModerateProductsBulk = async (req, res) => {
           `${nBulk} publicación(es)${search ? ` (filtro: "${tgEsc(search)}")` : ""}`,
           action === "reject" ? `Motivo: ${tgEsc(String(reason).trim())}` : "",
         ].filter(Boolean),
-        data: { modifiedCount: nBulk },
+                data: { modifiedCount: nBulk },
       }).catch(() => {});
+    }
+
+    // Notificación in-app a los VENDEDORES afectados (una por vendedor,
+    // agrupando sus productos para no spamear si aprobó 50 en bloque).
+    if (nBulk > 0) {
+      try {
+        const affected = await Product.find(match)
+          .select("_id name seller")
+          .lean();
+        const approved = action === "approve";
+        const reasonTxt = String(reason).trim();
+        // Agrupamos por vendedor.
+        const bySeller = new Map();
+        for (const p of affected) {
+          const sid = String(p.seller || "");
+          if (!sid) continue;
+          if (!bySeller.has(sid)) bySeller.set(sid, []);
+          bySeller.get(sid).push(p.name || "tu publicación");
+        }
+        for (const [sellerId, names] of bySeller) {
+          const count = names.length;
+          const label =
+            count === 1
+              ? `"${names[0]}"`
+              : `${count} publicaciones`;
+          createNotification({
+            recipient: sellerId,
+            type: approved ? "product_approved" : "product_rejected",
+            title: approved
+              ? count === 1
+                ? "Publicación aprobada"
+                : "Publicaciones aprobadas"
+              : count === 1
+                ? "Publicación rechazada"
+                : "Publicaciones rechazadas",
+            message: approved
+              ? `${label} ${count === 1 ? "fue aprobada" : "fueron aprobadas"} y ya ${count === 1 ? "está" : "están"} visible${count === 1 ? "" : "s"} en el catálogo.`
+              : `${label} ${count === 1 ? "fue rechazada" : "fueron rechazadas"}. Motivo: ${reasonTxt}`,
+            data: {
+              moderationStatus: approved ? "approved" : "rejected",
+              ...(approved ? {} : { reason: reasonTxt }),
+            },
+          }).catch(() => {});
+        }
+      } catch (e) {
+        console.error("[bulk moderate] notif sellers:", e);
+      }
     }
 
 

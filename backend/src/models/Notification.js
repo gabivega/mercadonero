@@ -53,6 +53,9 @@ const notificationSchema = new mongoose.Schema(
         "order_dispute_evidence", // El comprador adjuntó el comprobante ante un reporte de pago no recibido
         "order_dispute_resolved", // El admin resolvió una disputa de pago no recibido
         "order_issue_reported", // Un usuario reportó un problema en una orden (aviso al admin)
+        // ── Moderación de publicaciones (aviso al vendedor) ──
+        "product_approved", // El admin aprobó una publicación del vendedor
+        "product_rejected", // El admin rechazó una publicación del vendedor
       ],
       default: "general",
     },
