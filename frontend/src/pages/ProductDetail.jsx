@@ -634,9 +634,9 @@ export default function ProductDetail() {
                               <p className="text-green-500 text-sm font-medium">
                                 Envío gratis a todo el país
                               </p>
-                              <p className="text-gray-500 text-xs">
+                              {/* <p className="text-gray-500 text-xs">
                                 A través de Mercado Nero Envíos
-                              </p>
+                              </p> */}
                             </div>
                           </div>
                         ) : product.shipping?.delivery?.homeDeliveryMode === "fixed" ? (
