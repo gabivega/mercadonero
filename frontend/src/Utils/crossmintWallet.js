@@ -631,21 +631,29 @@ export function isDeviceActivatedForAll({ address, chains = APP_EVM_CHAINS } = {
  * @returns {Promise<{ chain: string, alreadyReady: boolean }>}
  */
 export async function activateDeviceSigner({ chain = CROSSMINT_CHAIN } = {}) {
-  const wallet = await getSignableWallet({ chain });
-  const needs = typeof wallet.needsRecovery === "function"
-    ? Boolean(wallet.needsRecovery())
-    : false;
-  let alreadyReady = true;
-  if (needs) {
-    if (typeof wallet.recover === "function") {
-      // Dispara el OTP real (onAuthRequired → CrossmintOtpModal).
-      await wallet.recover();
-      alreadyReady = false;
+  // ⚠️ Envolvemos con withFreshWalletRetry: la wallet de `walletCache` puede
+  // estar construida con un JWT de Supabase que luego VENCIÓ. Al disparar
+  // `recover()` (que pide OTP), Crossmint responde ERROR_JWT_EXPIRED. El retry
+  // limpia la caché y reconstruye el cliente con un token FRESCO
+  // (getFreshAccessToken refresca la sesión de Supabase), evitando que el
+  // usuario tenga que cerrar sesión y volver a entrar a mano.
+  return withFreshWalletRetry(async () => {
+    const wallet = await getSignableWallet({ chain });
+    const needs = typeof wallet.needsRecovery === "function"
+      ? Boolean(wallet.needsRecovery())
+      : false;
+    let alreadyReady = true;
+    if (needs) {
+      if (typeof wallet.recover === "function") {
+        // Dispara el OTP real (onAuthRequired → CrossmintOtpModal).
+        await wallet.recover();
+        alreadyReady = false;
+      }
     }
-  }
-  // Si no hizo falta OTP, el device signer ya servía → también queda activado.
-  markDeviceActivated({ address: wallet.address, chain });
-  return { chain, alreadyReady };
+    // Si no hizo falta OTP, el device signer ya servía → también queda activado.
+    markDeviceActivated({ address: wallet.address, chain });
+    return { chain, alreadyReady };
+  });
 }
 
 /**
@@ -662,7 +670,15 @@ export async function activateForChains(chains = APP_EVM_CHAINS) {
       const r = await activateDeviceSigner({ chain });
       results.push({ chain, ok: true, alreadyReady: r.alreadyReady });
     } catch (error) {
-      results.push({ chain, ok: false, error: error?.message || "Error" });
+      results.push({
+        chain,
+        ok: false,
+        error: error?.message || "Error",
+        // Expone si el fallo fue por JWT vencido (tras el retry). El caller
+        // (WalletPage) lo usa para cerrar sesión + avisar "tu sesión expiró"
+        // en vez de mostrar un error genérico.
+        jwtExpired: isJwtError(error),
+      });
     }
   }
   return results;

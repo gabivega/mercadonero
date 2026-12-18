@@ -359,10 +359,24 @@ export default function WalletPage() {
     });
     if (!confirm.isConfirmed) return;
 
-        setIsActivating(true);
+                setIsActivating(true);
     try {
       const results = await activateForChains(APP_EVM_CHAINS);
       const failed = results.filter((r) => !r.ok);
+      // Si el fallo es por JWT vencido (y el retry automático tampoco lo
+      // resolvió), la sesión ya está muerta: cerramos + avisamos explícitamente
+      // "tu sesión expiró" y redirigimos a login. No mostramos un error genérico.
+      const jwtExpired = failed.some((r) => r.jwtExpired);
+      if (jwtExpired) {
+        await Swal.fire({
+          title: "Tu sesión expiró",
+          text: "Por seguridad, cerramos tu sesión. Volvé a ingresar para continuar.",
+          icon: "warning",
+          confirmButtonColor: "#F26722",
+        });
+        await handleUnauthorized();
+        return;
+      }
       if (failed.length && failed.length === results.length) {
         throw new Error(failed[0]?.error || "No se pudo activar la billetera.");
       }
@@ -1259,7 +1273,7 @@ export default function WalletPage() {
               </button>
               {needsRecoveryOnDevice && !activatedAll && (
                 <span className="text-[11px] text-amber-600 dark:text-amber-400 font-bold uppercase tracking-wide">
-                  Este dispositivo aún no está autorizado
+                  Este dispositivo aún no está autorizado/Firma expirada
                 </span>
               )}
               {activatedAll && (

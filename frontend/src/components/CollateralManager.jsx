@@ -20,6 +20,7 @@ import {
   activateDeviceSigner,
   isDeviceActivated,
 } from "../Utils/crossmintWallet";
+import { isJwtExpiredError, handleUnauthorized } from "../Utils/axiosAuth";
 // Gas patrocinado + anti-abuso (rate limit por operación + monto mínimo).
 import { ensureGas } from "../Utils/ensureGas";
 import { checkOpRateLimit, registerOp, describeLimit } from "../Utils/opRateLimit";
@@ -427,7 +428,7 @@ export default function CollateralManager() {
     });
     if (!confirm.isConfirmed) return;
 
-    setActivating(true);
+        setActivating(true);
     try {
       const r = await activateDeviceSigner({ chain: network.chainName });
       setNeedsActivation(false);
@@ -438,6 +439,18 @@ export default function CollateralManager() {
           : `Billetera activada en ${network.label}.`,
       });
     } catch (error) {
+      // Si el retry interno no pudo con el JWT (sesión muerta), cerramos +
+      // avisamos "tu sesión expiró" en vez de un error genérico.
+      if (isJwtExpiredError(error)) {
+        await Swal.fire({
+          title: "Tu sesión expiró",
+          text: "Por seguridad, cerramos tu sesión. Volvé a ingresar para continuar.",
+          icon: "warning",
+          confirmButtonColor: "#F26722",
+        });
+        await handleUnauthorized();
+        return;
+      }
       if (error?.code !== "AUTH_REJECTED") {
         console.error(error);
       }
