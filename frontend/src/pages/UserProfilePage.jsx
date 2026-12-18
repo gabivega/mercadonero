@@ -23,10 +23,6 @@ import ProductCard from "../components/ProductCard";
 import VerificationBadge from "../components/VerificationBadge";
 import LoadingSpinner from "../components/LoadingSpinner";
 import genericProfile from "../assets/img/generic-profile.png";
-// SEO: el perfil de usuario es PRIVADO (requiere sesion). No debe indexarse:
-// el contenido real ni siquiera es accesible para un bot, y la reputacion y las
-// resenas son datos del usuario que no queremos expuestos como ficha publica.
-import { applyPageSeo, SITE_ORIGIN } from "../Utils/seo";
 
 const BASE = import.meta.env.VITE_SERVER_URL;
 
@@ -82,17 +78,6 @@ export default function UserProfilePage() {
     }
   };
 
-  // SEO: el perfil es privado -> siempre noindex. Se aplica una sola vez al
-  // montar (no depende de si hay sesión: incluso la pantalla de login del
-  // perfil no debe indexarse).
-  useEffect(() => {
-    applyPageSeo({
-      title: `Perfil de usuario | Mercado Nero`,
-      description: `Perfil privado de Mercado Nero.`,
-      canonical: `${SITE_ORIGIN}/user/${id}`,
-      noindex: true,
-    });
-  }, [id]);
   // Carga el perfil solo cuando ya está autenticado (y recarga si recién
   // inicia sesión en esta misma página).
   useEffect(() => {
@@ -565,8 +550,7 @@ export default function UserProfilePage() {
               </div>
             ) : (
               <div className="space-y-4">
-                {visibleReviews.map((review) => {
-                  const authorId = review.author?._id;
+                                {visibleReviews.map((review) => {
                   const authorName =
                     review.author?.name ||
                     review.author?.username ||
@@ -579,25 +563,18 @@ export default function UserProfilePage() {
                       className="bg-white dark:bg-[#121212] border dark:border-zinc-800 rounded-2xl p-5"
                     >
                       <div className="flex items-start gap-3">
-                        <Link
-                          to={`/user/${authorId}`}
-                          className="shrink-0 group"
-                        >
+                                                <div className="shrink-0">
                           <img
                             src={review.author?.avatar || genericProfile}
                             alt={authorName}
-                            className="w-11 h-11 rounded-full object-cover border border-gray-200 dark:border-zinc-700 group-hover:ring-2 group-hover:ring-[#3483fa]/50 transition-all"
+                            className="w-11 h-11 rounded-full object-cover border border-gray-200 dark:border-zinc-700"
                           />
-                        </Link>
+                        </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <Link
-                              to={`/user/${authorId}`}
-                              className="text-sm font-bold dark:text-white truncate capitalize hover:text-[#3483fa] hover:underline"
-                              title={`Ver el perfil de ${authorName}`}
-                            >
+                                                        <span className="text-sm font-bold dark:text-white truncate capitalize">
                               {authorName}
-                            </Link>
+                            </span>
                             <span
                               className={`text-[10px] font-black uppercase tracking-wide px-2 py-0.5 rounded-full ${
                                 isSellerType
