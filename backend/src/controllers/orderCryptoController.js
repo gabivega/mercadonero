@@ -500,7 +500,34 @@ export const confirmEscrowFunding = async (req, res) => {
       }
     }
 
-    await order.save();
+        await order.save();
+
+    // ── Aviso al ADMIN (Telegram): el comprador pagó (fondeó el contrato) ──
+    // Antes el admin solo recibía "orden creada (cripto)" y luego NADA hasta
+    // que alguien confirmaba recepción. Ese paso (el comprador realmente pagó)
+    // puede tardar o no suceder. Best-effort: nunca rompe el fondeo.
+    (async () => {
+      try {
+        const { notifyAdmin } = await import("../services/telegramService.js");
+        const shortId = order._id.toString().slice(-6).toUpperCase();
+        notifyAdmin("order_paid", {
+          header: order.isGroupBuy
+            ? "🪙 <b>Comprador fondeó en un grupo de compra</b>"
+            : "🪙 <b>Comprador pagó una orden (cripto)</b>",
+          lines: [
+            `#${shortId} · ${order.totalAmount} ARS`,
+            `Token: ${order.payment?.token || "USDT"}`,
+            `Red: chain ${order.payment?.chainId}`,
+            order.isGroupBuy
+              ? "Grupo de compra: fondos retenidos hasta cerrar el grupo."
+              : "Fondos retenidos en el contrato. El vendedor ya puede despachar.",
+          ],
+          data: { orderId: order._id },
+        }).catch(() => {});
+      } catch (notifyErr) {
+        console.error("[Escrow] Falló aviso al admin de pago crypto:", notifyErr?.message);
+      }
+    })();
 
     // ── COMPRA GRUPAL: materializar el Pool AHORA que hay pago on-chain ──
     // El Pool NO existía antes de pagar (flujo "pago primero, grupo después").
