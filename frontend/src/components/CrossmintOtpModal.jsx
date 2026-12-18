@@ -131,13 +131,19 @@ export default function CrossmintOtpModal() {
             <label className="block text-xs font-bold uppercase tracking-wider text-gray-500">
               Código recibido
             </label>
-            <input
+                        <input
               ref={inputRef}
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              // Solo dígitos, máximo 9 (el código de Crossmint es de 9 dígitos).
+              // Antes aceptaba infinitos caracteres/números; lo limitamos para
+              // evitar que se pegue un número de 20 dígitos y falle el verify.
+              onChange={(e) =>
+                setCode(e.target.value.replace(/\D/g, "").slice(0, 9))
+              }
               inputMode="numeric"
               autoComplete="one-time-code"
-              placeholder="123456"
+              maxLength={9}
+              placeholder="123456789"
               disabled={state.verifying}
               className="w-full text-center tracking-[0.4em] text-xl font-mono px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-[#1f1f1f] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#F26722] disabled:opacity-60"
             />

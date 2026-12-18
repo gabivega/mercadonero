@@ -233,12 +233,19 @@ export async function sendOtpNow() {
  */
 export async function submitOtp(code) {
   if (!pending) return false;
-  const clean = String(code || "").trim();
+  // Solo dígitos, y el código de Crossmint es de 9. Normalizamos igual que en
+  // el input para no depender de que la UI ya lo haya filtrado.
+  const clean = String(code || "").replace(/\D/g, "");
   if (!clean) {
     pending.error =
       pending.signerType === "phone"
         ? "Ingresá el código que recibiste por mensaje de texto."
         : "Ingresá el código que te llegó por email.";
+    emit();
+    return false;
+  }
+  if (clean.length !== 9) {
+    pending.error = "El código debe tener 9 dígitos. Revisalo y probá de nuevo.";
     emit();
     return false;
   }
