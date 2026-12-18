@@ -461,8 +461,8 @@ export const sendOrderCancelledToVendor = async ({
             <p style="margin: 5px 0 0 0;"><strong>Importe:</strong> $${amount} ARS</p>
           </div>
           ${withRefund
-            ? `<p style="font-size: 13px; color: #555;">Confirmaste el reembolso al comprador y tu colateral fue liberado desde el Escrow.</p>`
-            : `<p style="font-size: 13px; color: #555;">Tu colateral fue liberado desde el Escrow, ya que la orden se canceló sin pago.</p>`}
+            ? `<p style="font-size: 13px; color: #555;">Confirmaste el reembolso al comprador y tu colateral fue liberado desde el contrato.</p>`
+            : `<p style="font-size: 13px; color: #555;">Tu colateral fue liberado desde el contrato, ya que la orden se canceló sin pago.</p>`}
         </div>
       `,
     });
@@ -558,11 +558,11 @@ export const sendOrderCreatedToBuyerEscrow = async ({
     const { data, error } = await resend.emails.send({
       from: FROM_EMAIL,
       to: [buyerEmail],
-      subject: `🔒 Orden #${shortOrderId} creada - Fondéa tu escrow USDT`,
+      subject: `🔒 Orden #${shortOrderId} creada - Fondéa tu orden con USDC`,
       html: `
         <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 8px;">
           <h2 style="color: #111;">¡Tu orden en cripto fue iniciada!</h2>
-          <p>Tu compra <strong>#${shortOrderId}</strong> pagará con USDT. Tus fondos quedan <strong>100% protegidos en el contrato escrow</strong> y se liberan al vendedor recién cuando confirmes la recepción del pedido.</p>
+          <p>Tu compra <strong>#${shortOrderId}</strong> pagará con USDC. Tus fondos quedan <strong>100% protegidos en el contrato inteligente</strong> y se liberan al vendedor recién cuando confirmes la recepción del pedido.</p>
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0 0 8px 0; font-size: 13px; font-weight: bold; color: #333;">Productos:</p>
             ${productListHtml}
@@ -570,10 +570,10 @@ export const sendOrderCreatedToBuyerEscrow = async ({
           <div style="background-color: #fff7ed; border: 1px solid #fdba74; padding: 14px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0 0 6px 0; font-weight: bold; color: #9a3412;">✋ IMPORTANTE</p>
             <p style="margin: 0 0 6px 0; font-size: 13px; color: #7c2d12;">
-              Para completar la compra ingresá a la plataforma, abrí la orden y <strong>firmá la transacción para fondear el escrow</strong> con
+              Para completar la compra ingresá a la plataforma, abrí la orden y <strong>firmá la transacción para fondear el contrato</strong> con
               ${amountUsdt != null ? `<strong>US$ ${amountUsdt} USDT</strong>` : ""} desde tu billetera.
             </p>
-            <p style="margin: 0; font-size: 12px; color: #9a3412;">La orden no se despacha hasta que los USDT estén depositados en el escrow.</p>
+            <p style="margin: 0; font-size: 12px; color: #9a3412;">La orden no se despacha hasta que los USDT estén depositados en el contrato.</p>
           </div>
         </div>
       `,
@@ -583,10 +583,10 @@ export const sendOrderCreatedToBuyerEscrow = async ({
 
     // ── Espejo en TELEGRAM (solo admin) ──
     notifyAdmin("order_created", {
-      header: "🔒 <b>Nueva orden (cripto / escrow)</b>",
+      header: "🔒 <b>Nueva orden (pago con criptomonedas)</b>",
       lines: [
         `#${shortOrderId}${amountUsdt != null ? ` · US$ ${amountUsdt}` : ""}`,
-        "Esperando fondeo del escrow por el comprador.",
+        "Esperando fondeo del contrato por el comprador.",
       ],
       data: { orderId },
     }).catch(() => {});
@@ -907,7 +907,7 @@ export const sendEscrowReleaseReminderToBuyer = async ({
       html: `
         <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 8px;">
           <h2 style="color: #111;">Tu pago sigue retenido en garantía</h2>
-          <p>Tu orden <strong>#${shortOrderId}</strong> fue pagada con USD y los fondos siguen retenidos en el escrow${daysSinceFunded ? ` desde hace ${daysSinceFunded} días` : ""}.</p>
+          <p>Tu orden <strong>#${shortOrderId}</strong> fue pagada con USDC y los fondos siguen retenidos en el contrato${daysSinceFunded ? ` desde hace ${daysSinceFunded} días` : ""}.</p>
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0;"><strong>Número de orden:</strong> #${shortOrderId}</p>
             ${amountUsdt != null ? `<p style="margin: 5px 0 0 0;"><strong>Monto retenido:</strong> US$ ${amountUsdt} USD</p>` : ""}
@@ -943,11 +943,11 @@ export const sendEscrowReleasedToVendor = async ({
     const { data, error } = await resend.emails.send({
       from: FROM_EMAIL,
       to: [vendorEmail],
-      subject: `Escrow liberado - Orden #${shortOrderId}`,
+      subject: `Fondos liberados - Orden #${shortOrderId}`,
       html: `
         <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 8px;">
           <h2 style="color: #111;">¡Tus fondos fueron liberados!</h2>
-          <p>El escrow de la orden <strong>#${shortOrderId}</strong> fue liberado y los USD ya fueron enviados a tu billetera.</p>
+          <p>El contrato de la orden <strong>#${shortOrderId}</strong> fue liberado y los USDC ya fueron enviados a tu billetera.</p>
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0;"><strong>Número de orden:</strong> #${shortOrderId}</p>
             ${sellerNetUsd != null ? `<p style="margin: 5px 0 0 0;"><strong>Monto recibido (neto):</strong> US$ ${sellerNetUsd} USD</p>` : ""}
@@ -982,7 +982,7 @@ export const sendEscrowRefundedToBuyer = async ({
       html: `
         <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 8px;">
           <h2 style="color: #111;">Tu reembolso fue enviado</h2>
-          <p>La orden <strong>#${shortOrderId}</strong> fue cancelada y los USD del escrow fueron devueltos a tu billetera.</p>
+          <p>La orden <strong>#${shortOrderId}</strong> fue cancelada y los USDC del contrato fueron devueltos a tu billetera.</p>
           <div style="background-color: #f4f4f5; padding: 15px; border-radius: 6px; margin: 15px 0;">
             <p style="margin: 0;"><strong>Número de orden:</strong> #${shortOrderId}</p>
             ${amountUsdt != null ? `<p style="margin: 5px 0 0 0;"><strong>Monto reembolsado:</strong> US$ ${amountUsdt} USD</p>` : ""}
