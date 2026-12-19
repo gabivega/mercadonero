@@ -22,6 +22,13 @@
 //   stock, reservedStock, images, specifications, description, warranty,
 //   moderation, sale (descuentos manuales), status, providerRef, slug.
 //
+// ⚠️ CONTRADICCION CON LA POLITICA DE SOLO-RETIRO:
+//   Este script pone shipping.delivery.homeDelivery = true. Hoy la decision de
+//   negocio es que los productos Elit sean SOLO RETIRO EN SUCURSAL (ver
+//   scripts/setElitPickupOnly.mjs). Si corrés este script, despues VOLVÉ A
+//   CORRER setElitPickupOnly.mjs --apply, o los productos vuelven a ofrecer
+//   envio a domicilio (venta a perdida).
+//
 // USO:
 //   node scripts/repriceElitProducts.mjs                → dry-run (resumen)
 //   node scripts/repriceElitProducts.mjs --explain      → dry-run + tabla por producto
