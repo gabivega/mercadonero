@@ -10,6 +10,7 @@
 // QUÉ CAMBIA (solo productos con providerRef.provider == 'elit'):
 //   shipping.delivery.homeDelivery = false
 //   shipping.delivery.pickup       = true
+//   shipping.free                  = false   (con retiro no se muestra 'envío gratis')
 //
 // QUÉ NO TOCA: price, stock, images, categorías, moderación, etc.
 //
@@ -47,6 +48,7 @@ const pending = await Product.countDocuments({
   $or: [
     { 'shipping.delivery.homeDelivery': { $ne: false } },
     { 'shipping.delivery.pickup': { $ne: true } },
+    { 'shipping.free': true },
   ],
 });
 
@@ -63,6 +65,7 @@ const res = await Product.updateMany(filter, {
   $set: {
     'shipping.delivery.homeDelivery': false,
     'shipping.delivery.pickup': true,
+    'shipping.free': false,
   },
 });
 

@@ -303,6 +303,9 @@ export async function applyCsvSyncChanges(changes = [], opts = {}) {
             $set: {
               'shipping.delivery.homeDelivery': false,
               'shipping.delivery.pickup': true,
+              // Con retiro en sucursal no aplica el tag de 'envío gratis'
+              // (si algún día se habilita envío se vuelve a evaluar por margen).
+              'shipping.free': false,
             },
           }
         );
