@@ -1,10 +1,11 @@
 import Product from '../models/Product.js';
 import { parseElitCsv } from '../utils/elitCsvParser.js';
+import { parseElitXlsx } from '../utils/elitXlsxParser.js';
 import { applySyncChanges } from './elitSyncService.js';
 import { priceWithMarkup, DEFAULT_ELIT_MARKUP } from './elitService.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SINCRONIZACIÓN POR CSV (export de Elit desde Tiendanube)
+// SINCRONIZACIÓN POR ARCHIVO DE ELIT
 //
 // POR QUÉ EXISTE:
 //   El sync por API (elitSyncService.buildSyncPreview) consulta Elit id por id:
@@ -12,19 +13,30 @@ import { priceWithMarkup, DEFAULT_ELIT_MARKUP } from './elitService.js';
 //   al proveedor. Si el catálogo se sincroniza seguido, satura la API.
 //
 //   Este servicio usa el MISMO motor de aplicación (`applySyncChanges`) pero la
-//   fuente de los datos es el CSV que Elit exporta desde Tiendanube. Cero
-//   llamadas a la API: un solo archivo trae TODO el catálogo.
+//   fuente de los datos son los archivos que Elit exporta. Cero llamadas a la
+//   API: todo el catálogo viene en el archivo.
 //
-//   La salida es la MISMA estructura de filas que usa ElitSyncPanel
-//   (status, localStock, elitStock, costPvpArs, elitCost, markupAtual,
-//   suggestedPrice, costChanged, costDirection, costDeltaPct, …) para que el
-//   front reutilice la tabla de diff sin cambios.
+// FUENTES (la de EXISTENCIA es siempre el CSV; el XLSX es opcional):
+//   - CSV de Tiendanube (obligatorio): catálogo COMPLETO con columna Stock.
+//     Es la verdad de "existe / hay stock". Además trae precio (pvp_ars).
+//   - XLSX "listado de precios" (opcional): SOLO productos con stock, trae el
+//     ID de Elit directo y el PRECIO EN ARS final (con IVA y cotización ya
+//     aplicadas). Se usa para corregir el costo si está presente.
 //
-// MATCHEO: el CSV no trae el `id` de Elit explícito, pero el identificador de
-// URL de Tiendanube empieza con el id de Elit ("21049-aio-hp-…" → 21049).
-//   → 1º por providerRef.id (más confiable, único en Elit)
-//   → 2º por SKU (providerRef.codigo_producto / product.sku)
-//   → si no matchea ninguno, no se toca (se reporta como no encontrado).
+//   Por qué el CSV manda: el XLSX viene filtrado a los que tienen stock, así
+//   que NO puede usarse para bajar stock (un producto que falta en el XLSX
+//   podría estar sin stock, no dado de baja). El CSV sí tiene la columna.
+//
+// POLÍTICA DE ENVÍO (default de negocios para productos Elit):
+//   Los productos Elit se venden SOLO CON RETIRO EN SUCURSAL (central de Elit
+//   en Capital). Motivo: despachar ida y vuelta entre Elit y el comprador come
+//   el margen (dos fletes + 4-5 días). Al aplicar un sync por archivo, los
+//   productos quedan con homeDelivery=false, pickup=true.
+//
+// MATCHEO por proveedor:
+//   - CSV: el id de Elit sale del prefijo del identificador de URL
+//     ("21049-aio-hp-…" → 21049) o por SKU.
+//   - XLSX: la columna ID trae el id directo.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const DIFF_STATUS = {
@@ -36,6 +48,10 @@ const DIFF_STATUS = {
   REMOVED: 'removed',
 };
 
+// Markup por defecto para el sync por archivo. 15% es el piso del negocio:
+// 3% de comisión de plataforma + embalaje + impuestos se comen un 10%.
+export const ARCHIVE_DEFAULT_MARKUP = Number(process.env.ELIT_ARCHIVE_MARKUP) || 0.15;
+
 /** Markup implícito en el precio de venta actual. */
 const inferMarkup = (salePrice, cost) => {
   const p = Number(salePrice) || 0;
@@ -45,18 +61,20 @@ const inferMarkup = (salePrice, cost) => {
 };
 
 /**
- * Construye la TABLA DE DIFERENCIAS comparando el CSV de Elit contra nuestra
- * base. NO escribe nada.
+ * Construye la TABLA DE DIFERENCIAS comparando los archivos de Elit contra
+ * nuestra base. NO escribe nada.
  *
- * @param {string} csvText           Contenido del archivo.
+ * @param {string} csvText           Contenido del CSV de Tiendanube (obligatorio).
  * @param {Object} [opts]
- * @param {number} [opts.defaultMarkup=DEFAULT_ELIT_MARKUP]
+ * @param {Buffer|Uint8Array} [opts.xlsxBuffer]  XLSX de precios (opcional).
+ * @param {number} [opts.defaultMarkup=ARCHIVE_DEFAULT_MARKUP]
  * @param {boolean} [opts.includeUnchanged=false]
  * @returns {Promise<Object>} mismo shape que buildSyncPreview
  */
 export async function buildCsvSyncPreview(csvText, opts = {}) {
-  const defaultMarkup = Number(opts.defaultMarkup ?? DEFAULT_ELIT_MARKUP);
+  const defaultMarkup = Number(opts.defaultMarkup ?? ARCHIVE_DEFAULT_MARKUP);
   const includeUnchanged = Boolean(opts.includeUnchanged);
+  const xlsxBuffer = opts.xlsxBuffer || null;
 
   const parsed = parseElitCsv(csvText);
   if (!parsed.ok) {
@@ -66,6 +84,22 @@ export async function buildCsvSyncPreview(csvText, opts = {}) {
   }
 
   const { items, skipped } = parsed;
+
+  // ── Capa opcional de costo/precio del XLSX (sólo si lo subieron) ──
+  const xlsxById = new Map();
+  let xlsxMeta = null;
+  if (xlsxBuffer) {
+    const x = await parseElitXlsx(xlsxBuffer);
+    if (!x.ok) {
+      const err = new Error(x.error || 'No se pudo leer el XLSX de Elit.');
+      err.status = 400;
+      throw err;
+    }
+    for (const it of x.items) {
+      if (Number.isFinite(it.providerId)) xlsxById.set(it.providerId, it);
+    }
+    xlsxMeta = { items: x.items.length, skipped: x.skipped };
+  }
 
   // Índices del CSV para matchear: por id de Elit y por SKU.
   const csvById = new Map();
@@ -79,7 +113,9 @@ export async function buildCsvSyncPreview(csvText, opts = {}) {
 
   // Productos locales vinculados a Elit.
   const localProducts = await Product.find({ 'providerRef.provider': 'elit' })
-    .select('name stock reservedStock price sku status providerRef images')
+    .select(
+      'name stock reservedStock price sku status providerRef images shipping'
+    )
     .lean();
 
   const rows = [];
@@ -124,6 +160,7 @@ export async function buildCsvSyncPreview(csvText, opts = {}) {
           costDelta: 0,
           costDeltaPct: null,
           matchedBy: null,
+          costSource: null,
         });
       }
       continue;
@@ -133,7 +170,13 @@ export async function buildCsvSyncPreview(csvText, opts = {}) {
     else usedCsvKeys.add(`id:${csvItem.providerId}`);
 
     const elitStock = csvItem.stock;
-    const elitCost = csvItem.price;
+
+    // Costo: si hay XLSX con este id, su PRECIO EN ARS manda (trae IVA y
+    // cotización aplicada por Elit). Si no, el pvp_ars del CSV.
+    const xlsxItem = Number.isFinite(providerId) ? xlsxById.get(providerId) : null;
+    const elitCost = xlsxItem?.price > 0 ? xlsxItem.price : csvItem.price;
+    const costSource = xlsxItem?.price > 0 ? 'xlsx' : 'csv';
+
     const markupAtual = inferMarkup(localPrice, costRecorded || elitCost);
     const suggestedPrice = priceWithMarkup(elitCost, defaultMarkup);
 
@@ -171,6 +214,7 @@ export async function buildCsvSyncPreview(csvText, opts = {}) {
       costDelta: elitCost - costRecorded,
       costDeltaPct: costRecorded > 0 ? (elitCost - costRecorded) / costRecorded : null,
       matchedBy: csvById.get(providerId) ? 'id' : 'sku',
+      costSource,
     });
   }
 
@@ -219,6 +263,10 @@ export async function buildCsvSyncPreview(csvText, opts = {}) {
       price: it.price,
       stock: it.stock,
     })),
+    xlsxItems: xlsxMeta?.items ?? 0,
+    xlsxUsed: xlsxMeta ? true : false,
+    defaultMarkup,
+    costFromXlsx: rows.filter((r) => r.costSource === 'xlsx').length,
   };
 }
 
@@ -227,11 +275,45 @@ export async function buildCsvSyncPreview(csvText, opts = {}) {
  * motor que el sync por API), así que el guard de stock reservado, el estado
  * coherente y la trazabilidad de `costPvpArs` se mantienen idénticos.
  *
+ * Además, si `opts.pickupOnly` es true (default: TRUE), fuerza en cada
+ * producto que se actualiza la política de "solo retiro en sucursal":
+ *   shipping.delivery.homeDelivery = false
+ *   shipping.delivery.pickup = true
+ * Esto responde a la decisión de negocio: los productos Elit se retiran en la
+ * central de Elit; ofrecer envío a domicilio come el margen.
+ *
  * @param {Array<Object>} changes
+ * @param {{ pickupOnly?: boolean }} [opts]
  * @returns {Promise<Object>}
  */
-export async function applyCsvSyncChanges(changes = []) {
-  return applySyncChanges(changes);
+export async function applyCsvSyncChanges(changes = [], opts = {}) {
+  const pickupOnly = opts.pickupOnly !== false; // default true
+
+  const result = await applySyncChanges(changes);
+
+  if (pickupOnly && result.updated.length > 0) {
+    // Aplicamos la política de envío a los productos actualizados en un solo
+    // bulkWrite (más barato que uno por uno) y sin tocar price/stock.
+    const ids = result.updated.map((u) => u.productId).filter(Boolean);
+    if (ids.length) {
+      try {
+        await Product.updateMany(
+          { _id: { $in: ids } },
+          {
+            $set: {
+              'shipping.delivery.homeDelivery': false,
+              'shipping.delivery.pickup': true,
+            },
+          }
+        );
+      } catch (err) {
+        // No rompemos el apply si esto falla: el precio/stock ya se aplicó.
+        result.pickupOnlyError = err?.message || 'error al fijar solo-retiro';
+      }
+    }
+  }
+
+  return result;
 }
 
-export default { buildCsvSyncPreview, applyCsvSyncChanges };
+export default { buildCsvSyncPreview, applyCsvSyncChanges, ARCHIVE_DEFAULT_MARKUP };

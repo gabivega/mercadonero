@@ -300,7 +300,7 @@ export const applyElitSync = async (req, res) => {
  */
 export const previewElitCsvSync = async (req, res) => {
   try {
-    const { csv, defaultMarkup, includeUnchanged } = req.body || {};
+    const { csv, xlsxBase64, defaultMarkup, includeUnchanged } = req.body || {};
 
     if (!csv || typeof csv !== 'string' || !csv.trim()) {
       return res.status(400).json({
@@ -309,7 +309,26 @@ export const previewElitCsvSync = async (req, res) => {
       });
     }
 
-    const preview = await buildCsvSyncPreview(csv, { defaultMarkup, includeUnchanged });
+    // El XLSX de precios es OPCIONAL: si viene, base64 → Buffer, y corrige el
+    // costo (PRECIO EN ARS con IVA y cotización ya aplicados).
+    let xlsxBuffer = null;
+    if (typeof xlsxBase64 === 'string' && xlsxBase64.trim()) {
+      try {
+        xlsxBuffer = Buffer.from(xlsxBase64, 'base64');
+      } catch {
+        return res.status(400).json({
+          success: false,
+          message: 'El campo "xlsxBase64" no es un base64 válido.',
+        });
+      }
+      if (!xlsxBuffer.length) xlsxBuffer = null;
+    }
+
+    const preview = await buildCsvSyncPreview(csv, {
+      defaultMarkup,
+      includeUnchanged,
+      xlsxBuffer,
+    });
     return res.json({ success: true, ...preview });
   } catch (error) {
     console.error('[Elit] Error en preview CSV:', error?.message || error);
@@ -339,7 +358,11 @@ export const applyElitCsvSync = async (req, res) => {
     }
 
     const limited = changes.slice(0, 200);
-    const result = await applyCsvSyncChanges(limited);
+    // Por defecto, los productos Elit quedan SOLO RETIRO EN SUCURSAL (decision
+    // de negocio: el envio ida y vuelta come el margen). Se puede pasar
+    // pickupOnly:false si alguna vez se quiere respetar el envio del producto.
+    const pickupOnly = req.body?.pickupOnly !== false;
+    const result = await applyCsvSyncChanges(limited, { pickupOnly });
 
     return res.json({
       success: result.errors.length === 0,

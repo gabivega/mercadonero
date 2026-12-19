@@ -286,7 +286,10 @@ export async function applySyncChanges(changes = []) {
 
         if (Number(change.newPrice) > 0) {
           // El front ya calculó el precio final (editable).
-          newPrice = roundCommercial(Number(change.newPrice));
+          // Si viene exactPrice:true (el usuario fijó el precio A MANO)
+          // respetamos el valor exacto; si no, redondeamos a múltiplo de 10.
+          const rawNewPrice = Number(change.newPrice);
+          newPrice = change.exactPrice ? rawNewPrice : roundCommercial(rawNewPrice);
         } else if (Number.isFinite(markup) && cost > 0) {
           newPrice = priceWithMarkup(cost, markup);
         } else {
