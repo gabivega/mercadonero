@@ -34,6 +34,11 @@ export default function ElitCsvSyncPanel() {
 
   const [csvText, setCsvText] = useState('');
   const [fileName, setFileName] = useState('');
+  // XLSX de precios (OPCIONAL): aporta el costo en ARS con IVA y cotización
+  // ya aplicados. El CSV sigue siendo la fuente de stock.
+  const [xlsxBase64, setXlsxBase64] = useState('');
+  const [xlsxName, setXlsxName] = useState('');
+  const xlsxInputRef = useRef(null);
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -72,6 +77,41 @@ export default function ElitCsvSyncPanel() {
     }
   };
 
+  // Leer el XLSX de precios como base64 (se manda al backend en el preview).
+  const handleXlsxChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      let binary = '';
+      const bytes = new Uint8Array(buf);
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      setXlsxBase64(btoa(binary));
+      setXlsxName(file.name);
+      setHasLoaded(false);
+    } catch (err) {
+      Swal.fire({
+        title: 'Error al leer el XLSX',
+        text: 'No se pudo leer el archivo de precios.',
+        icon: 'error',
+        background: '#1A1A1A',
+        color: '#ffffff',
+        confirmButtonColor: '#F26722',
+        customClass: { popup: 'rounded-3xl border border-gray-800' },
+      });
+    }
+  };
+
+  const clearXlsx = () => {
+    setXlsxBase64('');
+    setXlsxName('');
+    setHasLoaded(false);
+    if (xlsxInputRef.current) xlsxInputRef.current.value = '';
+  };
+
   const clearFile = () => {
     setCsvText('');
     setFileName('');
@@ -105,7 +145,10 @@ export default function ElitCsvSyncPanel() {
       try {
         const token = await getAccessToken();
         const inc = includeUnchangedOverride ?? includeUnchanged;
-        const data = await previewElitCsvSync(token, csvText, { includeUnchanged: inc });
+        const data = await previewElitCsvSync(token, csvText, {
+          includeUnchanged: inc,
+          xlsxBase64: xlsxBase64 || undefined,
+        });
 
         setRows(data?.rows || []);
         setSummary(data?.summary || null);
@@ -141,7 +184,7 @@ export default function ElitCsvSyncPanel() {
         setLoading(false);
       }
     },
-    [csvText, getAccessToken, includeUnchanged]
+    [csvText, xlsxBase64, getAccessToken, includeUnchanged]
   );
 
   // ── Selección (igual que el panel por API) ──
@@ -221,7 +264,7 @@ export default function ElitCsvSyncPanel() {
 
     const confirm = await Swal.fire({
       title: `¿Aplicar ${entries.length} cambio(s)?`,
-      text: 'Se actualizará el stock y/o el precio de los productos marcados.',
+      text: 'Se actualiza el stock y/o el precio. Los productos quedan SOLO RETIRO EN SUCURSAL (central de Elit).',
       icon: 'question',
       showCancelButton: true,
       confirmButtonText: 'Sí, aplicar',
@@ -353,6 +396,41 @@ export default function ElitCsvSyncPanel() {
                 type="button"
                 onClick={clearFile}
                 title="Quitar archivo"
+                className="text-gray-400 hover:text-red-500 transition-all"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
+          {/* XLSX de precios (opcional): corrige el costo con PRECIO EN ARS. */}
+          <input
+            ref={xlsxInputRef}
+            type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            onChange={handleXlsxChange}
+            className="hidden"
+            id="elit-xlsx-file"
+          />
+          {!xlsxName ? (
+            <label
+              htmlFor="elit-xlsx-file"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-gray-300 dark:border-white/15 text-xs font-bold text-gray-600 dark:text-gray-300 hover:border-[#F26722] hover:text-[#F26722] cursor-pointer transition-all"
+              title="Listado de precios de Elit (.xlsx): aporta el costo en ARS con IVA"
+            >
+              <Upload size={15} />
+              XLSX de precios (opcional)
+            </label>
+          ) : (
+            <div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-green-500/10 border border-green-500/20">
+              <FileSpreadsheet size={15} className="text-green-600 flex-shrink-0" />
+              <span className="text-xs font-bold text-gray-700 dark:text-gray-200 truncate max-w-[180px]">
+                {xlsxName}
+              </span>
+              <button
+                type="button"
+                onClick={clearXlsx}
+                title="Quitar XLSX"
                 className="text-gray-400 hover:text-red-500 transition-all"
               >
                 <X size={14} />
@@ -606,8 +684,9 @@ export default function ElitCsvSyncPanel() {
         <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
           Esta vista <b>no modifica nada</b> hasta que presiones
           <b> Aplicar seleccionados</b>. El stock nunca baja por debajo de las
-          unidades reservadas por compras grupales. El <b>markup</b> que edites se
-          usa para recalcular el <i>nuevo precio de venta</i>.
+          unidades reservadas por compras grupales. Podés editar el <b>markup</b> o el
+          <b>precio final</b> (si fijás el precio a mano, ese manda). Al aplicar, los
+          productos quedan <b>solo retiro en sucursal</b> (central de Elit).
         </p>
       </div>
     </div>

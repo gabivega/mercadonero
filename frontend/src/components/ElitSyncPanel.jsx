@@ -88,7 +88,7 @@ const STATUS_META = {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-export function SyncRow({ row, selection, onToggle, onMarkupChange }) {
+export function SyncRow({ row, selection, onToggle, onMarkupChange, onPriceChange }) {
   const meta = STATUS_META[row.status] || STATUS_META.cost_changed;
   const { Icon } = meta;
 
@@ -118,10 +118,23 @@ export function SyncRow({ row, selection, onToggle, onMarkupChange }) {
   const cost = Number(row.elitCost ?? row.costPvpArs) || 0;
 
   // Nuevo precio de venta en vivo, según el markup editado.
+  // Nuevo precio de venta: si el usuario edit� el PRECIO FINAL a mano
+  // (selection.finalPrice), ese manda. Si no, se deriva del markup.
+  const hasFinalPrice =
+    selection.finalPrice !== undefined && Number(selection.finalPrice) > 0;
   const newPrice = useMemo(
-    () => priceWithMarkup(cost, (Number(markupPct) || 0) / 100),
-    [cost, markupPct]
+    () =>
+      hasFinalPrice
+        ? Number(selection.finalPrice)
+        : priceWithMarkup(cost, (Number(markupPct) || 0) / 100),
+    [cost, markupPct, hasFinalPrice, selection.finalPrice]
   );
+
+  // Markup impl�cito del precio final editado (informativo).
+  const impliedMarkupPct =
+    hasFinalPrice && cost > 0
+      ? Number((((Number(selection.finalPrice) - cost) / cost) * 100).toFixed(1))
+      : null;
 
   const canApplyStock = row.status !== 'removed' && row.elitStock !== null;
   const canApplyPrice = row.status !== 'removed' && cost > 0;
@@ -130,6 +143,11 @@ export function SyncRow({ row, selection, onToggle, onMarkupChange }) {
   const handleMarkup = (value) => {
     setMarkupPct(value);
     onMarkupChange(row.productId, value);
+  };
+
+  // Editar el PRECIO FINAL: pisa el markup (pasa a modo "precio fijo").
+  const handleFinalPrice = (value) => {
+    if (onPriceChange) onPriceChange(row.productId, value);
   };
 
   const selected =
@@ -231,10 +249,28 @@ export function SyncRow({ row, selection, onToggle, onMarkupChange }) {
         </div>
       </div>
 
-      {/* Nuevo precio venta (en vivo) */}
-      <div className="col-span-6 md:col-span-1 text-right">
-        <p className="text-[9px] uppercase text-gray-400 font-bold">Nuevo</p>
-        <p className="text-xs font-black text-[#F26722]">{formatMoney(newPrice)}</p>
+      {/* PRECIO FINAL editable. Si lo tocás, manda sobre el markup. */}
+      <div className="col-span-6 md:col-span-2">
+        <p className="text-[9px] uppercase text-gray-400 font-bold mb-0.5">
+          Precio final
+          {hasFinalPrice && (
+            <span className="ml-1 normal-case font-bold text-[#F26722]">
+              (markup {impliedMarkupPct}%)
+            </span>
+          )}
+        </p>
+        <div className="flex items-center gap-1">
+          <span className="text-xs font-bold text-gray-400">$</span>
+          <input
+            type="number"
+            step="1"
+            min="0"
+            disabled={!canApplyPrice}
+            value={Number(newPrice) || ''}
+            onChange={(e) => handleFinalPrice(e.target.value)}
+            className="w-24 px-2 py-1 rounded-lg bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 text-xs font-black text-[#F26722] focus:outline-none focus:border-[#F26722] disabled:opacity-40"
+          />
+        </div>
       </div>
 
       {/* Stock */}
@@ -386,13 +422,24 @@ export default function ElitSyncPanel() {
   const handleMarkupChange = useCallback((productId, markupPct) => {
     setSelection((prev) => {
       const current = prev[productId] || {};
+      // Si venía editando el PRECIO FINAL a mano, al tocar el markup volvemos
+      // al modo "por markup" (borramos finalPrice).
+      const next = { ...current, markupPct, applyPrice: true };
+      delete next.finalPrice;
+      return { ...prev, [productId]: next };
+    });
+  }, []);
+
+  // Editar el PRECIO FINAL: guarda el valor exacto y deja de usar el markup.
+  const handlePriceChange = useCallback((productId, finalPrice) => {
+    setSelection((prev) => {
+      const current = prev[productId] || {};
       return {
         ...prev,
         [productId]: {
           ...current,
-          markupPct,
-          // Tocar el markup implica querer aplicar precio.
-          applyPrice: true,
+          finalPrice: Number(finalPrice) > 0 ? Number(finalPrice) : undefined,
+          applyPrice: Number(finalPrice) > 0,
         },
       };
     });
@@ -497,7 +544,14 @@ export default function ElitSyncPanel() {
           change.applyPrice = true;
           change.elitCost = cost;
           change.markup = markup;
-          change.newPrice = priceWithMarkup(cost, markup);
+          // Si el usuario fijó el PRECIO FINAL a mano, mandamos ese valor
+          // exacto (sin redondeo ni recálculo por markup).
+          if (s.finalPrice !== undefined && Number(s.finalPrice) > 0) {
+            change.newPrice = Number(s.finalPrice);
+            change.exactPrice = true;
+          } else {
+            change.newPrice = priceWithMarkup(cost, markup);
+          }
         }
         return change;
       });
@@ -785,6 +839,7 @@ export default function ElitSyncPanel() {
                     selection={selection[row.productId] || {}}
                     onToggle={handleToggle}
                     onMarkupChange={handleMarkupChange}
+                    onPriceChange={handlePriceChange}
                   />
                 ))}
               </div>
