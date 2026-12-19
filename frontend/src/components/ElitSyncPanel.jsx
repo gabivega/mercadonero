@@ -488,6 +488,20 @@ export default function ElitSyncPanel() {
 
   const clearSelection = () => setSelection({});
 
+  // Seleccionar TODOS los productos visibles con un markup fijo (por defecto
+  // 15%). Útil para la carga inicial: "aplicar 15% a todo".
+  const selectAllWithMarkup = (pct = 15) => {
+    const next = {};
+    for (const r of rows) {
+      if (r.status === 'removed') {
+        next[r.productId] = { markRemoved: true };
+      } else {
+        next[r.productId] = { applyPrice: true, markupPct: pct };
+      }
+    }
+    setSelection(next);
+  };
+
   // ── Aplicar seleccionados ──
   const handleApply = async () => {
     const entries = Object.entries(selection).filter(
@@ -781,6 +795,14 @@ export default function ElitSyncPanel() {
                   className="px-3 py-1.5 rounded-lg bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300 text-[11px] font-bold hover:bg-gray-200 dark:hover:bg-white/10 transition-all disabled:opacity-40"
                 >
                   Todo "baja proveedor" ({countByStatus.removed || 0})
+                </button>
+                <button
+                  onClick={() => selectAllWithMarkup(15)}
+                  disabled={!hasRows}
+                  title="Selecciona TODOS los productos con markup 15% (y marca los dados de baja)"
+                  className="px-3 py-1.5 rounded-lg bg-[#F26722] text-white text-[11px] font-bold hover:bg-[#d9531e] transition-all disabled:opacity-40"
+                >
+                  Todo con markup 15%
                 </button>
                 <button
                   onClick={clearSelection}
