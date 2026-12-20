@@ -19,6 +19,12 @@
 // ══════════════════════════════════════════════════════════════════════════
 
 import { SELLING_BENEFITS_FAQ, SELLING_BENEFITS_ROWS } from "./contentPageData.js";
+import {
+  AFILIADOS_META,
+  AFILIADOS_COMPARISON,
+  AFILIADOS_FAQ,
+  AFILIADOS_LINKS,
+} from "../../../frontend/src/data/afiliadosContent.js";
 
 const SITE_URL = (process.env.SITE_URL || "https://mercadonero.com").replace(/\/$/, "");
 const SITE_NAME = "Mercado Nero";

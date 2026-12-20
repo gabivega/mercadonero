@@ -1359,7 +1359,7 @@ const ProductForm = ({ handleSubmit, isSubmitting, initialData }) => {
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-xl font-black dark:text-white tracking-tighter uppercase italic text-emerald-500">
-                Programa de Referidos
+                Programa de Afiliados
               </h2>
                             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                 Ofrecé un % de reintegro y que tus clientes te traigan nuevos

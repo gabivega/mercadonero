@@ -60,6 +60,8 @@ import Solicitudes from "./pages/Solicitudes";
 import SolicitudDetail from "./pages/SolicitudDetail";
 import MySolicitudes from "./pages/dashboard/MySolicitudes";
 import CrossmintOtpModal from "./components/CrossmintOtpModal";
+import Afiliados from "./pages/Afiliados";
+import DropshippingArgentina from "./pages/DropshippingArgentina";
 
 export default function App() {
   const theme = useSelector((s) => s.theme.mode);
@@ -122,6 +124,8 @@ export default function App() {
             <Route path="/pedidos-buscados" element={<Solicitudes />} />
             <Route path="/pedidos-buscados/:id" element={<SolicitudDetail />} />
             <Route path="referidos" element={<Referrals />} />
+            <Route path="/afiliados" element={<Afiliados />} />
+            <Route path="/dropshipping-en-argentina" element={<DropshippingArgentina />} />
             <Route element={<DashboardLayout />}>
               <Route path="perfil" element={<Profile />} />
               <Route path="billetera" element={<WalletPage />} />

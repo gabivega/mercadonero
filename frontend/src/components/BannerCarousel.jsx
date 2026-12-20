@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
@@ -38,9 +38,9 @@ const desktopBanners = [
     image: "/assets/img/banner-desktop/cashback.webp",
     title: "Ganá en USD sin inversión",
     subtitle:
-      "Compartí productos y ganá una comisión en USD por cada conversión. ",
+      "Comparti productos y gana una comision en USD por cada conversion. Es como el dropshipping, pero sin stock ni inversion.",
     button: "Comenzar a ganar",
-    url: "/referidos",
+    url: "/afiliados",
     overlay: "bg-black/50",
   },
   {
@@ -74,7 +74,7 @@ const desktopBanners = [
       "TODAS tus compras te reintegran el 2.5% del valor del producto, para que ahorres en tus próximas compras.",
     // button: "Empezar a comprar",
     overlay: "bg-black/70",
-    // url: "/referidos", // O la ruta que le hayas asignado a la pestaña de creadores
+    // url: "/afiliados", // O la ruta que le hayas asignado a la pestaña de creadores
   },
   {
     image: "/assets/img/banner-desktop/demanda-inversa.webp", // Tu nueva imagen
@@ -105,9 +105,9 @@ const mobileBanners = [
     image: "/assets/img/banner-desktop/referidos2.webp",
     title: "Ganá en USD sin inversión",
     subtitle:
-      "Compartí productos y ganá una comisión en USD por cada conversión. ",
+      "Comparti productos y gana una comision en USD por cada conversion. Es como el dropshipping, pero sin stock ni inversion.",
     button: "Comenzar a ganar",
-    url: "/referidos",
+    url: "/afiliados",
     overlay: "bg-black/50",
   },
   {
@@ -141,7 +141,7 @@ const mobileBanners = [
       "TODAS tus compras te reintegran el 2.5% del valor del producto, para que ahorres en tus próximas compras.",
     // button: "Empezar a comprar",
     overlay: "bg-black/60",
-    url: "/referidos", // O la ruta que le hayas asignado a la pestaña de creadores
+    url: "/afiliados", // O la ruta que le hayas asignado a la pestaña de creadores
   },
 ];
 

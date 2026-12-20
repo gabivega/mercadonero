@@ -338,7 +338,7 @@ export default function Referrals() {
         <div className="absolute inset-0 bg-black/60" aria-hidden="true" />
         <div className="relative z-10">
         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-white text-[11px] font-bold uppercase tracking-wider mb-3">
-          <Coins size={13} /> Programa de referidos
+          <Coins size={13} /> Programa de afiliados
         </span>
         <div className="flex items-center gap-3 flex-wrap">
           <h2 className="text-2xl md:text-4xl font-black tracking-tight text-white">
@@ -456,10 +456,10 @@ export default function Referrals() {
               <Lock size={22} />
             </div>
             <h3 className="text-lg md:text-xl font-black text-gray-900 dark:text-white">
-              Debés estar registrado para usar el sistema de referidos
+              Estas a un paso de ser afiliado
             </h3>
             <p className="text-xs md:text-sm text-gray-500 dark:text-zinc-400 mt-2 max-w-md mx-auto">
-              Creá tu cuenta y completá tus datos básicos en un minuto para
+              Crea tu cuenta y completa tus datos basicos en un minuto para
               solicitar acceso al programa de referidores.
             </p>
             <button
@@ -589,8 +589,7 @@ export default function Referrals() {
                 {/* ── MINI DASHBOARD (placeholder para la próxima iteración) ── */}
                 <div>
                   <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2 flex items-center gap-2">
-                    <BarChart3 className="w-5 h-5 text-[#F26722]" /> Tu panel de
-                    referidor
+                    <BarChart3 className="w-5 h-5 text-[#F26722]" /> Tu panel de afiliados
                   </h3>
                   <p className="text-xs text-gray-500 dark:text-zinc-400 mb-4">
                     Resumen de las órdenes que ingresaron mediante tus enlaces.

@@ -31,6 +31,12 @@ import {
   prerenderAyudaVender,
   prerenderAyudaComprar,
 } from "../services/prerenderContentPages.js";
+// Landings de afiliados / dropshipping (captación). Texto compartido con el
+// React (frontend/src/data/afiliadosContent.js) para no divergir del copy.
+import {
+  prerenderAfiliados,
+  prerenderDropshipping,
+} from "../services/prerenderAfiliadosPages.js";
 
 const router = express.Router();
 
@@ -59,5 +65,9 @@ router.get("/vender", botLimit, prerenderVender);
 router.get("/ayuda", botLimit, prerenderAyuda);
 router.get("/ayuda/vender", botLimit, prerenderAyudaVender);
 router.get("/ayuda/comprar", botLimit, prerenderAyudaComprar);
+// AFILIADOS / DROPSHIPPING: captura del término + redirección al programa real.
+router.get("/afiliados", botLimit, prerenderAfiliados);
+router.get("/dropshipping-en-argentina", botLimit, prerenderDropshipping);
 
 export default router;
+
