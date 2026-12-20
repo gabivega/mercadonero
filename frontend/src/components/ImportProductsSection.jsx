@@ -322,6 +322,91 @@ export const ImportSection = () => {
     };
 
     // â”€â”€ PROCESAR ARCHIVO EXCEL/CSV â”€â”€
+    // ── IMPORTAR DESDE TIENDANUBE (CSV de export de productos) ──
+    //
+    // Tiendanube exporta un CSV con OTROS nombres de columna (Nombre, Precio,
+    // Stock, Categorías, etc.). Traducimos las que son inequívocas a TODAS
+    // nuestras claves; dejamos categoria/subcategoria VACÍAS a propósito:
+    // las categorías de TN son libres (no coinciden con nuestros slugs) y el
+    // vendedor debe agregar la columna categoria con un slug oficial.
+    //
+    // NOTA IMÁGENES: el CSV de Tiendanube no incluye URLs de imagen. Los
+    // productos se crean sin imagen y el vendedor las carga luego desde el
+    // editor.
+    //
+    // Devuelve un objeto de fila compatible con mapRow (ya normalizado).
+    const mapTiendanubeRow = (row) => {
+      // Precio puede venir con puntos de miles (1.728.911,45) o como float
+      // (1728911.45). Tomamos lo que venga, tratando de ser tolerante.
+      const parseMoney = (v) => {
+        if (v === undefined || v === null || v === '') return 0;
+        if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+        const s = String(v).trim();
+        // Si hay coma decimal (es-AR) → quitamos puntos de miles y coma→punto.
+        if (/,\d{1,2}$/.test(s)) return Number(s.replace(/\./g, '').replace(',', '.')) || 0;
+        return Number(s.replace(/,/g, '')) || 0;
+      };
+      const txt = (v) => (v === undefined || v === null ? '' : String(v).trim());
+
+      const precio = parseMoney(row['precio']);
+      const precioPromo = parseMoney(row['precio_promocional']);
+      // Si hay precio promocional > 0 y menor al precio → oferta real.
+      const tieneOferta = precioPromo > 0 && precioPromo < precio;
+
+      // Nombre preferido: "Nombre" (si falta, cae a SEO título).
+      const nombre = txt(row['nombre']) || txt(row['titulo_para_seo']);
+      const descripcion = txt(row['descripcion']) || txt(row['descripcion_para_seo']);
+
+      // Stock: si viene vacío dejamos 1 (mapRow lo exige ≥1).
+      const stockRaw = Number(row['stock']);
+
+      const envioSinCargo = txt(row['envio_sin_cargo']).toLowerCase();
+      const freeShipping = ['si', 'true', '1', 's', 'y', 'yes'].includes(envioSinCargo);
+
+      // Peso / dimensiones.
+      const weight = parseMoney(row['peso_(kg)'] ?? row['peso_kg']);
+      const height = parseMoney(row['alto_(cm)'] ?? row['alto_cm']);
+      const width = parseMoney(row['ancho_(cm)'] ?? row['ancho_cm']);
+      const length = parseMoney(row['profundidad_(cm)'] ?? row['profundidad_cm']);
+
+      return {
+        // Claves YA en "formato nuestro" para que mapRow las lea tal cual.
+        titulo: nombre,
+        marca: txt(row['marca']),
+        // categoria/subcategoria NO se mapean (TN son libres): el vendedor
+        // debe agregar la columna categoria con un slug oficial.
+        subcategoria: '',
+        descripcion,
+        precio: precio,
+        precio_oferta: tieneOferta ? precioPromo : '',
+        moneda: 'ARS',
+        estado: 'new',
+        stock: Number.isFinite(stockRaw) && stockRaw >= 1 ? stockRaw : 1,
+        // Sin imágenes en el CSV de TN → quedan vacías; ver NOTA arriba.
+        imagen1: '',
+        imagen2: '',
+        imagen3: '',
+        envio_digital: 'NO',
+        link_digital: '',
+        envio_gratis: freeShipping ? 'SI' : 'NO',
+        costo_envio: '',
+        peso_kg: weight || '',
+        largo_cm: length || '',
+        ancho_cm: width || '',
+        alto_cm: height || '',
+        tiempo_despacho: '48h',
+        sku: txt(row['sku']),
+      };
+    };
+
+    // Detecta si el CSV es un export de Tiendanube (por sus headers típicos).
+    const looksLikeTiendanubeCsv = (row) =>
+      row &&
+      (row['identificador_de_url'] !== undefined ||
+        row['nombre'] !== undefined) &&
+      (row['precio'] !== undefined || row['precio_promocional'] !== undefined) &&
+      row['titulo'] === undefined;
+
     const handleFileChange = async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
@@ -365,7 +450,16 @@ export const ImportSection = () => {
           return out;
         };
 
-        const rows = jsonRows.map((rawRow, i) => mapRow(normalizeRowKeys(rawRow), i));
+        // ¿Es un CSV de export de Tiendanube? → traducimos sus columnas a
+        // nuestro formato antes de mapear. Si no, flujo normal.
+        const sampleRow = normalizeRowKeys(jsonRows[0] || {});
+        const isTiendanube = looksLikeTiendanubeCsv(sampleRow);
+
+        const rows = jsonRows.map((rawRow, i) => {
+          const normalized = normalizeRowKeys(rawRow);
+          const effective = isTiendanube ? mapTiendanubeRow(normalized) : normalized;
+          return mapRow(effective, i);
+        });
         setParsedRows(rows);
 
         const validCount = rows.filter((r) => !r.hasErrors).length;
@@ -632,6 +726,15 @@ export const ImportSection = () => {
                 >
                   {parsing ? <Loader2 size={16} className="animate-spin" /> : <FileSpreadsheet size={16} />}
                   {parsing ? 'Procesando...' : 'Subir CSV / Excel'}
+                </button>
+
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Exportá tus productos desde Tiendanube y subí el CSV. Se traducen las columnas automáticamente; agregá la columna categoria con un slug oficial y cargá las imágenes después."
+                  className="md:w-[220px] flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-4 bg-emerald-600 text-white rounded-2xl font-bold text-xs shadow-lg shadow-emerald-500/20 hover:bg-emerald-700 transition-all uppercase tracking-tighter"
+                >
+                  {parsing ? <Loader2 size={16} className="animate-spin" /> : <FileSpreadsheet size={16} />}
+                  {parsing ? 'Procesando...' : 'Importar de Tiendanube'}
                 </button>
 
                 <input
