@@ -12,11 +12,13 @@ import {
   Store,
   UserCheck,
   BellRing,
+  Star,
 } from "lucide-react";
 import AdminOrdersTable from "../components/AdminOrdersTable";
 import AdminUsersTable from "../components/AdminUsersTable";
 import AdminStats from "../components/AdminStats";
 import AdminProductsTable from "../components/AdminProductsTable";
+import AdminFeatured from "../components/AdminFeatured";
 import AdminCollateralAudit from "../components/AdminCollateralAudit";
 import AdminStoreConnections from "../components/AdminStoreConnections";
 import AdminReferralRequests from "../components/AdminReferralRequests";
@@ -34,6 +36,7 @@ const AdminDashboard = () => {
     { id: "stats", label: "Estadísticas", icon: LayoutDashboard },
     { id: "orders", label: "Gestión de Órdenes", icon: Package },
     { id: "collateral", label: "Auditoría de Colateral", icon: Wallet },
+        { id: "featured", label: "Destacados del Home", icon: Star },
         { id: "products", label: "Moderación de Publicaciones", icon: ShieldCheck },
     { id: "stores", label: "Tiendas Tiendanube", icon: Store },
     { id: "referrers", label: "Referidores", icon: UserCheck },
@@ -133,14 +136,16 @@ const AdminDashboard = () => {
                     {activeTab === "stats" && <AdminStats />}
                     {activeTab === "orders" && <AdminOrdersTable />}
                     {activeTab === "collateral" && <AdminCollateralAudit />}
-                                                                                {activeTab === "products" && <AdminProductsTable />}
+                                                                                {activeTab === "featured" && <AdminFeatured />}
+                    {activeTab === "products" && <AdminProductsTable />}
                     {activeTab === "stores" && <AdminStoreConnections />}
                     {activeTab === "referrers" && <AdminReferralRequests />}
                                         {activeTab === "users" && <AdminUsersTable />}
                     {activeTab === "telegram" && <AdminTelegram />}
-                    {activeTab !== "stats" &&
+                                        {activeTab !== "stats" &&
                       activeTab !== "orders" &&
                       activeTab !== "collateral" &&
+                      activeTab !== "featured" &&
                       activeTab !== "products" &&
                       activeTab !== "stores" &&
                       activeTab !== "referrers" &&

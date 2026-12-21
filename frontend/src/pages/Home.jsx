@@ -1,13 +1,18 @@
-import React, { useMemo } from "react";
+import React from "react";
 import ProductCarousel from "../components/ProductCarousel";
 import BannerCarousel from "../components/BannerCarousel";
 import HowToBuy from "../components/HowToBuy";
 // DEMANDA INVERSA: carrusel de pedidos abiertos ("lo que la gente busca").
 // Se auto-oculta si no hay pedidos o si SOLICITUDES_ENABLED está apagada.
 import SolicitudesCarousel from "../components/SolicitudesCarousel";
-// Lista MANUAL de destacados (ids de Mongo). Ver el archivo para instrucciones.
-// Si está vacía, el carousel se auto-oculta (no rompe el Home).
-import { featuredProductIds, FEATURED_LIMIT } from "../config/featuredProducts";
+// ── DESTACADOS ──
+// Ya NO se leen de un archivo del front: la curaduría vive en la base y el
+// admin la maneja desde el panel (Admin → Destacados del Home). El carrusel
+// pide `/api/product/featured` SIN ids y el backend resuelve la lista.
+// `featuredProductIds` quedó SOLO como fallback histórico para el primer
+// arranque (si todavía no hay config guardada en Mongo): ver
+// `backend/src/services/featuredService.js`.
+// (Sin import de ids: ver comentario arriba.)
 
 // Nota histórica: el Home armaba "Novedades" y "Ofertas Destacadas" repitiendo
 // un dataset ESTÁTICO de Mercado Libre commiteado en el repo. Ese dataset se
@@ -19,11 +24,15 @@ import { featuredProductIds, FEATURED_LIMIT } from "../config/featuredProducts";
 // no queda con títulos pelados mientras el catálogo está vacío.
 
 export default function Home() {
-  // Slice defensivo: el backend también lo acota, pero así no pedimos de más.
-  const featuredIds = useMemo(
-    () => featuredProductIds.slice(0, FEATURED_LIMIT),
-    [],
-  );
+  // ── DESTACADOS: curaduría desde el panel de admin (Mongo) ──
+  // Antes: una sola fuente (el archivo del front). Ahora:
+  //   1) pedimos el CONTEO de la config al backend (ver ProductCarousel).
+  //   2) El carrusel llama a /api/product/featured y el backend devuelve los
+  //      productos visibles, BARAJADOS en cada carga.
+  // El archivo del front queda como fallback si la config no existe todavía
+  // (primer deploy) — por eso Home ya no manda ids: deja que el backend decida.
+  // ⚠️ Si `featuredProductIds` está vacío y no hay config, el carrusel se
+  // auto-oculta (ProductCarousel hace `return null` si no hay productos).
 
   return (
     <div className="space-y-8">
@@ -34,15 +43,17 @@ export default function Home() {
           Va PRIMERO: es el espacio premium / monetizable. El orden sale de
           `config/featuredProducts.js`. Si no hay ids, o ninguno es visible, el
           componente se auto-oculta y el Home sigue de largo. */}
-            <ProductCarousel
-        title="Destacados"
-        sectionId="featured"
-        ids={featuredIds}
-        // SIN "Explorar todo": es una curaduría manual por ids y no existe una
-        // página que liste SOLO estos destacados. Con exploreTo="/search" el
-        // botón llevaba al catálogo completo, que no tiene relación con lo que
-        // se está mostrando. Cuando haya una ruta de destacados, se agrega acá.
-      />
+                        <ProductCarousel
+              title="Destacados"
+                            sectionId="featured"
+              featured
+              // SIN `ids`: el carrusel le pide la lista al backend, que la resuelve
+              // desde la curaduría guardada en Mongo (panel de admin) y la devuelve
+              // BARAJADA en cada carga.
+              // SIN "Explorar todo": es una curaduría manual y no existe una página
+              // que liste SOLO estos destacados. Con exploreTo="/search" el botón
+              // llevaba al catálogo completo, que no tiene relación con lo mostrado.
+            />
         <HowToBuy />
 
             {/* "Novedades": recientes del catálogo real (no un JSON estático).

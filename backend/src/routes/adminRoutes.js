@@ -8,9 +8,12 @@ import {
         adminGetProducts,
   adminModerateProduct,
     adminModerateProductsBulk,
-  auditCollateralHandler,
+    auditCollateralHandler,
   adminSetUserStatus,
   adminSetShopStatus,
+  adminSearchProductsForFeatured,
+  adminGetFeatured,
+  adminSetFeatured,
 } from '../controllers/adminController.js';
 import {
   adminCompleteOrder,
@@ -77,6 +80,16 @@ router.patch('/products/:id/moderate', verifyAuth, attachUser, isAdmin, adminMod
 // Aprobar o rechazar EN BLOQUE. Body: { ids: [...], action, reason? }
 // o { selectAll: true, moderation, search, action, reason? } para todo lo filtrado.
 router.post('/products/moderate-bulk', verifyAuth, attachUser, isAdmin, adminModerateProductsBulk);
+
+// ── DESTACADOS DEL HOME (curaduría manual, solo admin) ──
+// Antes eran un array de ids hardcodeado en el front (config/featuredProducts.js);
+// ahora viven en Mongo y se manejan desde el panel.
+// Buscador de publicaciones para elegir (solo lectura).
+router.get('/products-search', verifyAuth, attachUser, isAdmin, adminSearchProductsForFeatured);
+// Lista actual de destacados (en orden) + estado de visibilidad de cada uno.
+router.get('/featured', verifyAuth, attachUser, isAdmin, adminGetFeatured);
+// Reemplaza la lista completa. Body: { productIds: [...] } (el orden importa).
+router.put('/featured', verifyAuth, attachUser, isAdmin, adminSetFeatured);
 
 // CancelaciÃ³n manual de la orden (solo admin). NO libera la garantÃ­a:
 // eso se resuelve aparte de forma manual con release-guarantee.

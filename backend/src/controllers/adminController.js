@@ -9,6 +9,15 @@ import {
 } from '../services/collateralAuditService.js';
 import { notifyAdmin, escapeTelegramHtml as tgEsc } from '../services/telegramService.js';
 import { createNotification } from '../services/notificationService.js';
+// DESTACADOS del Home: la curaduria vive en Mongo (SiteConfig). El service
+// concentra la regla (normalizacion, orden, visibilidad) que comparte con
+// el endpoint publico /api/product/featured.
+import {
+  getFeaturedAdmin,
+  setFeaturedIds,
+  FEATURED_LIMIT,
+  FEATURED_MAX_IDS,
+} from '../services/featuredService.js';
 
 export const getAllOrders = async (req, res) => {
   try {
@@ -1103,10 +1112,194 @@ export const auditCollateralHandler = async (req, res) => {
       summary: summarizeAudit(visible),
       orders: visible,
     });
-  } catch (error) {
+    } catch (error) {
     console.log(error);
     res
       .status(500)
       .json({ success: false, message: "Error al auditar el colateral." });
+  }
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// DESTACADOS DEL HOME (curaduria) — solo admin
+// ═══════════════════════════════════════════════════════════════════════════
+// ANTES: la lista de destacados era un array de ids hardcodeado en el front
+// (`config/featuredProducts.js`). Cambiarla exigia editar un archivo y
+// redeployar. Ahora vive en `SiteConfig.featured.productIds` y se maneja aca.
+//
+// ⚠️ La lista es solo "quienes son candidatos". La VISIBILIDAD la sigue
+// resolviendo el catalogo publico: un producto pausado / pendiente / de una
+// tienda deshabilitada NO se muestra aunque este en la lista. El GET devuelve
+// `visible:false` + `hiddenReason` para que el admin vea POR QUE no se ve.
+
+// GET /api/admin/products/search?search=&page=&limit=
+// Buscador de publicaciones para ELEGIR destacados. Devuelve TODAS (incluso
+// las que hoy no se ven) con un flag de visibilidad, para que el admin sepa
+// que esta eligiendo. Es de solo lectura: no modifica nada.
+export const adminSearchProductsForFeatured = async (req, res) => {
+  try {
+    const { search = "", page = 1, limit = 20 } = req.query;
+
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10) || 20));
+    const skip = (pageNum - 1) * limitNum;
+
+    const match = { status: { $ne: "deleted" } };
+    const term = String(search || "").trim();
+    if (term) {
+      const reg = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      match.$or = [
+        { name: reg },
+        { brand: reg },
+        { category: reg },
+        { sku: reg },
+      ];
+    }
+
+    const [products, total] = await Promise.all([
+      Product.find(match, { description: 0, specifications: 0 })
+        .populate(
+          "seller",
+          "username firstName lastName email shop verificationLevel isVerified walletAddress accountStatus",
+        )
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limitNum)
+        .lean(),
+      Product.countDocuments(match),
+    ]);
+
+    // Estado de visibilidad (misma regla que el catalogo publico) para que el
+    // admin sepa de antemano si el producto que va a destacar se va a VER.
+    const sellerCanSellPublicly = (seller) => {
+      if (!seller || typeof seller !== "object") return false;
+      if ((seller.accountStatus || "active") !== "active") return false;
+      return seller.shop?.active === true && seller.shop?.approved === true;
+    };
+
+    const items = products.map((p) => {
+      let hiddenReason = "";
+      if (p.status !== "active") {
+        hiddenReason =
+          p.status === "paused"
+            ? "Pausada por el vendedor."
+            : "Sin stock.";
+      } else if (p.moderation?.status !== "approved") {
+        hiddenReason =
+          p.moderation?.status === "rejected"
+            ? "Rechazada en moderacion."
+            : "Pendiente de aprobacion.";
+      } else if (!sellerCanSellPublicly(p.seller)) {
+        hiddenReason = !p.seller
+          ? "El vendedor ya no existe."
+          : (p.seller.accountStatus || "active") !== "active"
+            ? "Cuenta del vendedor suspendida."
+            : "Tienda del vendedor no habilitada.";
+      } else if (p.listingType === "product" && !p.seller?.walletAddress) {
+        hiddenReason = "Vendedor sin wallet (producto de pago).";
+      }
+
+      return {
+        _id: String(p._id),
+        name: p.name,
+        slug: p.slug || "",
+        category: p.category || "",
+        brand: p.brand || "",
+        price: p.price,
+        currency: p.currency || "ARS",
+        images: p.images || [],
+        status: p.status,
+        moderationStatus: p.moderation?.status || "pending",
+        seller: p.seller
+          ? {
+              name:
+                p.seller.shop?.name ||
+                [p.seller.firstName, p.seller.lastName].filter(Boolean).join(" ") ||
+                p.seller.username ||
+                "",
+              email: p.seller.email || "",
+            }
+          : null,
+        visible: !hiddenReason,
+        hiddenReason,
+      };
+    });
+
+    res.status(200).json({
+      success: true,
+      products: items,
+      pagination: {
+        page: pageNum,
+        limit: limitNum,
+        total,
+        totalPages: Math.ceil(total / limitNum) || 1,
+      },
+    });
+  } catch (error) {
+    console.log(error);
+    res
+      .status(500)
+      .json({ success: false, message: "Error al buscar publicaciones." });
+  }
+};
+
+// GET /api/admin/featured
+// Lista actual de destacados EN ORDEN, con el estado de cada uno.
+export const adminGetFeatured = async (req, res) => {
+  try {
+    const { productIds, items } = await getFeaturedAdmin();
+    res.status(200).json({
+      success: true,
+      productIds,
+      items,
+      limit: FEATURED_LIMIT,
+      maxIds: FEATURED_MAX_IDS,
+    });
+  } catch (error) {
+    console.log(error);
+    res
+      .status(500)
+      .json({ success: false, message: "Error al obtener los destacados." });
+  }
+};
+
+// PUT /api/admin/featured
+// Body: { productIds: ["id1", "id2", ...] }  -> el ORDEN es la curaduria.
+// Reemplaza la lista completa. Valida ObjectIds y deduplica.
+export const adminSetFeatured = async (req, res) => {
+  try {
+    const { productIds } = req.body || {};
+
+    if (!Array.isArray(productIds)) {
+      return res.status(400).json({
+        success: false,
+        message: "El campo productIds debe ser una lista de ids.",
+      });
+    }
+
+    if (productIds.length > FEATURED_MAX_IDS) {
+      return res.status(400).json({
+        success: false,
+        message: `Como maximo podes destacar ${FEATURED_MAX_IDS} productos.`,
+      });
+    }
+
+    const { ids } = await setFeaturedIds(productIds, req.user._id);
+
+    // Devolvemos la lista ya normalizada + el estado de cada producto, asi el
+    // panel se redibuja sin un segundo request.
+    const { items } = await getFeaturedAdmin();
+
+    res.status(200).json({
+      success: true,
+      message: "Destacados actualizados.",
+      productIds: ids,
+      items,
+    });
+  } catch (error) {
+    console.log(error);
+    res
+      .status(500)
+      .json({ success: false, message: "Error al guardar los destacados." });
   }
 };

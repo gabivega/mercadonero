@@ -8,6 +8,9 @@ import {
   getReferralConfig,
 } from "../services/referralService.js";
 import { notifyAdmin, escapeTelegramHtml as tgEsc } from "../services/telegramService.js";
+// DESTACADOS: la curaduria vive en Mongo (SiteConfig) y la logica en el
+// service, que comparten este endpoint publico y el panel de admin.
+import { getFeaturedProducts } from "../services/featuredService.js";
 
 // Acepta un id (ObjectId) o un slug SEO. Devuelve el filtro de búsqueda
 // adecuado para Mongo. Los slugs siempre contienen guiones y letras, por lo
@@ -1024,7 +1027,7 @@ export const getVisibleCategories = async (req, res) => {
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
-// PRODUCTOS DESTACADOS (carousel del Home) — lista MANUAL por IDs
+// PRODUCTOS DESTACADOS (carousel del Home) — curaduria manual (Mongo)
 // ═══════════════════════════════════════════════════════════════════════════
 // Decisión de producto: el "destacado" NO es un campo del modelo. Es una lista
 // de IDs elegida a mano desde el front (`config/featuredProducts.js`), sin
@@ -1041,69 +1044,19 @@ export const getVisibleCategories = async (req, res) => {
 // debería verse (una publicación eliminada daría 404 al hacer click).
 export const getProductsByIds = async (req, res) => {
   try {
-    const raw = String(req.query.ids || "");
-    // Parseamos, deduplicamos y validamos ObjectIds (un id inválido haría
-    // fallar el cast de Mongo con un error 500 en vez de ignorarse).
-    const ids = [
-      ...new Set(
-        raw
-          .split(",")
-          .map((s) => s.trim())
-          .filter((s) => mongoose.Types.ObjectId.isValid(s) && s.length === 24),
-      ),
-    ].slice(0, 60); // tope defensivo: el carousel no necesita más
+    // Dos formas de llamar al endpoint:
+    //   - `?ids=a,b,c` -> curaduria explicita en el query (compatibilidad:
+    //     el orden del query es el orden del carrusel).
+    //   - sin `ids`    -> usa la lista guardada en Mongo (el caso NORMAL:
+    //     el admin la maneja desde el panel).
+    const raw = String(req.query.ids || "").trim();
+    const ids = raw ? raw.split(",").map((s) => s.trim()).filter(Boolean) : null;
 
-    if (ids.length === 0) {
-      return res.json({ success: true, products: [] });
-    }
+    // La logica (normalizacion, orden, visibilidad publica y badge del
+    // vendedor) vive en el service: la comparte con el panel de admin.
+    const products = await getFeaturedProducts(ids);
 
-    const docs = await Product.find(
-      {
-        _id: { $in: ids },
-        status: "active",
-        "moderation.status": "approved",
-      },
-      { description: 0, specifications: 0 }, // el carousel no los usa
-    )
-            .populate({
-        path: "seller",
-        // `verificationLevel` es necesario para el badge azul/dorado del
-        // vendedor: sin él, `getProductsByIds` (los destacados del Home) no
-        // puede derivarlo y las cards quedan sin check.
-        select: "username name shop isVerified verificationLevel walletAddress accountStatus",
-      })
-      .lean();
-
-    // Mismos filtros que el catálogo público (wallet para productos de pago y
-    // vendedor con cuenta activa + tienda habilitada).
-    const visible = docs.filter((p) => {
-      if (p.listingType === "product" && !p.seller?.walletAddress) return false;
-      return p.seller && sellerCanSellPublicly(p.seller);
-    });
-
-        // Reordenamos según la lista original: Mongo devuelve lo que quiere, pero
-    // el orden de la curaduría es intencional.
-    const byId = new Map(visible.map((p) => [String(p._id), p]));
-    const ordered = ids.map((id) => byId.get(String(id))).filter(Boolean);
-
-    // ═══ NIVEL DE VERIFICACIÓN DEL VENDEDOR (badge azul/dorado) ═══
-    // Igual que en `getProducts`: se deriva en tiempo real desde el `User`
-    // populado, no se confía en el snapshot `sellerIsVerified`.
-    res.json({
-      success: true,
-      products: ordered.map((p) => {
-        const sellerObj = p.seller && typeof p.seller === "object" ? p.seller : null;
-        let level = "none";
-        if (sellerObj) {
-          level =
-            sellerObj.verificationLevel ||
-            (sellerObj.isVerified ? "blue" : "none");
-        } else if (p.sellerIsVerified) {
-          level = "blue";
-        }
-        return { ...p, sellerVerificationLevel: level };
-      }),
-    });
+    res.json({ success: true, products });
   } catch (error) {
     console.error("Error en getProductsByIds:", error);
     res

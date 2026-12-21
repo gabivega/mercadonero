@@ -9,7 +9,7 @@ import axios from 'axios'
 import { useUserStore } from '../store/useUserStore';
 import { useNavigate } from 'react-router-dom';
 
-export default function ProductCarousel({ title, category, subCategory, sectionId = 'carousel', random = false, exploreTo, ids }) {
+export default function ProductCarousel({ title, category, subCategory, sectionId = 'carousel', random = false, exploreTo, ids, featured = false }) {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const { dbUser } = useUserStore()
@@ -32,10 +32,29 @@ export default function ProductCarousel({ title, category, subCategory, sectionI
   // dependemos de ESA, así el efecto solo corre si los ids cambian DE VERDAD.
   const idsKey = Array.isArray(ids) ? ids.join(',') : '';
 
-  useEffect(() => {
+    useEffect(() => {
     const fetchProducts = async () => {
       try {
         setLoading(true);
+
+        // ── MODO DESTACADOS SIN IDS (curaduría desde el panel de admin) ──
+        // El backend lee la lista guardada en Mongo (SiteConfig), aplica la
+        // misma visibilidad pública y la devuelve BARAJADA en cada carga.
+        // `featured` hace que el carrusel use este modo aunque no reciba ids.
+        if (featured && !Array.isArray(ids)) {
+          const response = await axios.get(
+            `${import.meta.env.VITE_SERVER_URL}/api/product/featured`,
+          );
+          const allProducts = response.data.products || [];
+          // Anti-autocompra: mismo criterio que el resto del catálogo.
+          const filtered = dbUser?._id
+            ? allProducts.filter(
+                (p) => (p.seller?._id || p.seller) !== dbUser._id,
+              )
+            : allProducts;
+          setProducts(filtered);
+          return;
+        }
 
         // ── MODO DESTACADOS (lista manual de ids) ──
         // Cuando llega `ids`, no filtramos por categoría: pedimos exactamente
@@ -99,7 +118,7 @@ export default function ProductCarousel({ title, category, subCategory, sectionI
     fetchProducts();
     // Dependemos de idsKey (string estable), no de `ids` (posible array inline).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [category, subCategory, idsKey]);
+  }, [category, subCategory, idsKey, featured]);
 
     if (!loading && products.length === 0) return null;
 
