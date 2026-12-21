@@ -16,16 +16,25 @@ import { priceWithMarkup, DEFAULT_ELIT_MARKUP } from './elitService.js';
 //   fuente de los datos son los archivos que Elit exporta. Cero llamadas a la
 //   API: todo el catálogo viene en el archivo.
 //
-// FUENTES (la de EXISTENCIA es siempre el CSV; el XLSX es opcional):
-//   - CSV de Tiendanube (obligatorio): catálogo COMPLETO con columna Stock.
-//     Es la verdad de "existe / hay stock". Además trae precio (pvp_ars).
-//   - XLSX "listado de precios" (opcional): SOLO productos con stock, trae el
-//     ID de Elit directo y el PRECIO EN ARS final (con IVA y cotización ya
-//     aplicadas). Se usa para corregir el costo si está presente.
+// FUENTES (se puede usar CUALQUIERA de las dos sola, o las dos juntas):
+//   - CSV de Tiendanube: catálogo COMPLETO con columna Stock. Es la verdad de
+//     "existe / hay stock". Su columna Precio es el "pvp_ars" (precio de lista
+//     de Tiendanube), que NO incluye IVA ni la cotización con la que Elit
+//     factura → sirve de respaldo, no de costo real.
+//   - XLSX "listado de precios": SOLO productos con stock, trae el ID de Elit
+//     directo y el PRECIO EN ARS final (con IVA y cotización ya aplicadas) —
+//     el costo REAL que paga el vendedor. NO trae columna de stock, pero como
+//     lista únicamente lo disponible, su presencia equivale a stock ≥ 1.
 //
-//   Por qué el CSV manda: el XLSX viene filtrado a los que tienen stock, así
-//   que NO puede usarse para bajar stock (un producto que falta en el XLSX
-//   podría estar sin stock, no dado de baja). El CSV sí tiene la columna.
+//   ⚠️ MODO XLSX-SOLO (nuevo): si sólo suben el XLSX, alcanza para sincronizar
+//   precio y stock. El stock se toma como "disponible" (= 1 unidad) para los
+//   productos que aparecen en la lista: es la única señal que trae el archivo.
+//   NO se marcan bajas de proveedor en este modo (un producto ausente del
+//   XLSX puede estar sin stock, no discontinuado): sin CSV no hay forma de
+//   distinguirlo, así que se deja el producto como está.
+//
+//   Por qué el CSV manda cuando están los dos: trae el stock EXACTO (unidades)
+//   y permite detectar bajas de proveedor. El XLSX manda en el COSTO (ARS real).
 //
 // POLÍTICA DE ENVÍO (default de negocios para productos Elit):
 //   Los productos Elit se venden SOLO CON RETIRO EN SUCURSAL (central de Elit
@@ -64,9 +73,14 @@ const inferMarkup = (salePrice, cost) => {
  * Construye la TABLA DE DIFERENCIAS comparando los archivos de Elit contra
  * nuestra base. NO escribe nada.
  *
- * @param {string} csvText           Contenido del CSV de Tiendanube (obligatorio).
+ * Se puede llamar con CUALQUIERA de las dos fuentes, o con las dos:
+ *   - sólo CSV   → stock exacto + costo de lista (pvp_ars).
+ *   - sólo XLSX  → costo real en ARS + stock "disponible" (1) por presencia.
+ *   - CSV + XLSX → stock exacto del CSV + costo real del XLSX (lo mejor).
+ *
+ * @param {string|null} csvText    Contenido del CSV de Tiendanube (opcional si hay XLSX).
  * @param {Object} [opts]
- * @param {Buffer|Uint8Array} [opts.xlsxBuffer]  XLSX de precios (opcional).
+ * @param {Buffer|Uint8Array} [opts.xlsxBuffer]  XLSX de precios (opcional si hay CSV).
  * @param {number} [opts.defaultMarkup=ARCHIVE_DEFAULT_MARKUP]
  * @param {boolean} [opts.includeUnchanged=false]
  * @returns {Promise<Object>} mismo shape que buildSyncPreview
@@ -75,18 +89,33 @@ export async function buildCsvSyncPreview(csvText, opts = {}) {
   const defaultMarkup = Number(opts.defaultMarkup ?? ARCHIVE_DEFAULT_MARKUP);
   const includeUnchanged = Boolean(opts.includeUnchanged);
   const xlsxBuffer = opts.xlsxBuffer || null;
+  const hasCsv = typeof csvText === 'string' && csvText.trim() !== '';
 
-  const parsed = parseElitCsv(csvText);
-  if (!parsed.ok) {
-    const err = new Error(parsed.error || 'No se pudo leer el archivo CSV.');
+  if (!hasCsv && !xlsxBuffer) {
+    const err = new Error(
+      'Necesito al menos un archivo: el CSV de Tiendanube o el XLSX de precios.'
+    );
     err.status = 400;
     throw err;
   }
 
-  const { items, skipped } = parsed;
+  // ── Fuente CSV (opcional) ──
+  let items = [];
+  let skipped = 0;
+  if (hasCsv) {
+    const parsed = parseElitCsv(csvText);
+    if (!parsed.ok) {
+      const err = new Error(parsed.error || 'No se pudo leer el archivo CSV.');
+      err.status = 400;
+      throw err;
+    }
+    items = parsed.items;
+    skipped = parsed.skipped;
+  }
 
-  // ── Capa opcional de costo/precio del XLSX (sólo si lo subieron) ──
+  // ── Fuente XLSX (opcional) ──
   const xlsxById = new Map();
+  const xlsxBySku = new Map();
   let xlsxMeta = null;
   if (xlsxBuffer) {
     const x = await parseElitXlsx(xlsxBuffer);
@@ -97,6 +126,7 @@ export async function buildCsvSyncPreview(csvText, opts = {}) {
     }
     for (const it of x.items) {
       if (Number.isFinite(it.providerId)) xlsxById.set(it.providerId, it);
+      if (it.sku) xlsxBySku.set(it.sku.toUpperCase(), it);
     }
     xlsxMeta = { items: x.items.length, skipped: x.skipped };
   }
@@ -120,31 +150,66 @@ export async function buildCsvSyncPreview(csvText, opts = {}) {
 
   const rows = [];
   const usedCsvKeys = new Set(); // para reportar ítems del CSV sin producto local
+  const usedXlsxIds = new Set(); // ídem para el XLSX
 
   for (const local of localProducts) {
     const providerId = Number(local?.providerRef?.id);
     const sku = String(local?.providerRef?.codigo_producto || local?.sku || '').trim();
     const productSku = String(local?.sku || '').trim();
 
-    // Matcheo: primero por id de Elit, sino por SKU (cualquiera de los dos).
+    // Matcheo CSV: primero por id de Elit, sino por SKU.
     let csvItem = Number.isFinite(providerId) ? csvById.get(providerId) : null;
     if (!csvItem && sku) csvItem = csvBySku.get(sku.toUpperCase());
     if (!csvItem && productSku) csvItem = csvBySku.get(productSku.toUpperCase());
+
+    // Matcheo XLSX: id directo, si no por SKU (codigo_producto).
+    let xlsxItem = Number.isFinite(providerId) ? xlsxById.get(providerId) : null;
+    if (!xlsxItem && sku) xlsxItem = xlsxBySku.get(sku.toUpperCase());
+    if (!xlsxItem && productSku) xlsxItem = xlsxBySku.get(productSku.toUpperCase());
 
     const localStock = Math.max(0, Number(local.stock) || 0);
     const reserved = Math.max(0, Number(local.reservedStock) || 0);
     const localPrice = Number(local.price) || 0;
     const costRecorded = Number(local?.providerRef?.costPvpArs) || 0;
 
-    // ── Producto que no aparece en el CSV ──
-    if (!csvItem) {
-      if (!includeUnchanged) {
+    // ── El producto no aparece en NINGUNA de las fuentes subidas ──
+    // Con CSV eso significa "dio de baja en el proveedor". Con XLSX-solo NO
+    // podemos concluir eso (el XLSX lista sólo lo disponible), así que no
+    // marcamos nada: la fila sólo aparece si piden ver los sin cambios.
+    if (!csvItem && !xlsxItem) {
+      if (hasCsv) {
+        if (!includeUnchanged) {
+          rows.push({
+            productId: String(local._id),
+            name: local.name,
+            image: local?.images?.[0]?.url || '',
+            providerRefId: Number.isFinite(providerId) ? providerId : null,
+            status: DIFF_STATUS.REMOVED,
+            localStock,
+            localPrice,
+            reservedStock: reserved,
+            costPvpArs: costRecorded,
+            elitStock: null,
+            elitCost: null,
+            stockChanged: false,
+            costChanged: false,
+            costDirection: null,
+            markupAtual: inferMarkup(localPrice, costRecorded),
+            suggestedPrice: 0,
+            stockDelta: 0,
+            costDelta: 0,
+            costDeltaPct: null,
+            matchedBy: null,
+            costSource: null,
+          });
+        }
+      } else if (includeUnchanged) {
         rows.push({
           productId: String(local._id),
           name: local.name,
           image: local?.images?.[0]?.url || '',
           providerRefId: Number.isFinite(providerId) ? providerId : null,
-          status: DIFF_STATUS.REMOVED,
+          status: 'unchanged',
           localStock,
           localPrice,
           reservedStock: reserved,
@@ -166,22 +231,38 @@ export async function buildCsvSyncPreview(csvText, opts = {}) {
       continue;
     }
 
-    if (csvItem.sku) usedCsvKeys.add(csvItem.sku.toUpperCase());
-    else usedCsvKeys.add(`id:${csvItem.providerId}`);
+    if (csvItem) {
+      if (csvItem.sku) usedCsvKeys.add(csvItem.sku.toUpperCase());
+      else usedCsvKeys.add(`id:${csvItem.providerId}`);
+    }
+    if (xlsxItem) usedXlsxIds.add(xlsxItem.providerId);
 
-    const elitStock = csvItem.stock;
+    // ── STOCK ──
+    // Con CSV manda su columna Stock (unidades EXACTAS).
+    //
+    // ⚠️ Con XLSX-solo el archivo NO trae cantidades: sólo dice "está
+    // disponible". Poner 1 a secas DESTRUIRÍA el stock real (un producto con
+    // 289 unidades pasaría a 1). La regla correcta es:
+    //   - si aparece en la lista y está sin stock local → 1 (reingresa);
+    //   - si aparece y ya tiene stock → se DEJA el stock local como está;
+    //   - si NO tiene stock local (0) → sigue 0 (no lo resucitamos, no hay
+    //     evidencia de que haya vuelto: el XLSX puede listar 0 también).
+    // Es decir: en modo XLSX-solo el stock NUNCA baja, sólo normaliza a 1 los
+    // que estaban en 0 y figuran en la lista.
+    const elitStock = csvItem ? csvItem.stock : localStock === 0 ? 1 : localStock;
+    const stockSource = csvItem ? 'csv' : 'xlsx';
 
-    // Costo: si hay XLSX con este id, su PRECIO EN ARS manda (trae IVA y
-    // cotización aplicada por Elit). Si no, el pvp_ars del CSV.
-    const xlsxItem = Number.isFinite(providerId) ? xlsxById.get(providerId) : null;
-    const elitCost = xlsxItem?.price > 0 ? xlsxItem.price : csvItem.price;
-    const costSource = xlsxItem?.price > 0 ? 'xlsx' : 'csv';
+    // ── COSTO ──
+    // El PRECIO EN ARS del XLSX es el costo real (IVA + cotización aplicada
+    // por Elit). Si no hay XLSX para este ítem, cae al Precio del CSV (lista).
+    const elitCost = xlsxItem?.price > 0 ? xlsxItem.price : (csvItem?.price || 0);
+    const costSource = xlsxItem?.price > 0 ? 'xlsx' : csvItem ? 'csv' : null;
 
     const markupAtual = inferMarkup(localPrice, costRecorded || elitCost);
     const suggestedPrice = priceWithMarkup(elitCost, defaultMarkup);
 
     const stockChanged = elitStock !== localStock;
-    const costChanged = Math.abs(elitCost - costRecorded) > 0.01;
+    const costChanged = elitCost > 0 && Math.abs(elitCost - costRecorded) > 0.01;
     const costDirection = costChanged ? (elitCost > costRecorded ? 'up' : 'down') : null;
 
     let status = null;
@@ -195,9 +276,11 @@ export async function buildCsvSyncPreview(csvText, opts = {}) {
 
     rows.push({
       productId: String(local._id),
-      name: local.name || csvItem.name,
+      name: local.name || csvItem?.name || xlsxItem?.name,
       image: local?.images?.[0]?.url || '',
-      providerRefId: Number.isFinite(providerId) ? providerId : csvItem.providerId,
+      providerRefId: Number.isFinite(providerId)
+        ? providerId
+        : csvItem?.providerId ?? xlsxItem?.providerId ?? null,
       status: status || 'unchanged',
       stockChanged,
       costChanged,
@@ -213,8 +296,9 @@ export async function buildCsvSyncPreview(csvText, opts = {}) {
       stockDelta: elitStock - localStock,
       costDelta: elitCost - costRecorded,
       costDeltaPct: costRecorded > 0 ? (elitCost - costRecorded) / costRecorded : null,
-      matchedBy: csvById.get(providerId) ? 'id' : 'sku',
+      matchedBy: csvById.get(providerId) || xlsxById.get(providerId) ? 'id' : 'sku',
       costSource,
+      stockSource,
     });
   }
 
@@ -225,6 +309,13 @@ export async function buildCsvSyncPreview(csvText, opts = {}) {
     const key = it.sku ? it.sku.toUpperCase() : `id:${it.providerId}`;
     return !usedCsvKeys.has(key);
   });
+
+  // ── Ítems del XLSX que no están en la base ──
+  // El XLSX no trae SKU de forma confiable en todos los exports, así que el
+  // conteo se hace por id de Elit (que sí es directo).
+  const xlsxUnmatched = xlsxMeta
+    ? [...xlsxById.values()].filter((it) => !usedXlsxIds.has(it.providerId)).length
+    : 0;
 
   const summary = rows.reduce(
     (acc, r) => {
@@ -264,7 +355,15 @@ export async function buildCsvSyncPreview(csvText, opts = {}) {
       stock: it.stock,
     })),
     xlsxItems: xlsxMeta?.items ?? 0,
+    xlsxSkipped: xlsxMeta?.skipped ?? 0,
+    xlsxUnmatched,
     xlsxUsed: xlsxMeta ? true : false,
+    csvUsed: hasCsv,
+    // Modo de la fuente: define qué puede y qué no puede hacer el sync.
+    //   'csv+xlsx' → stock exacto + costo real + detección de bajas
+    //   'csv'      → stock exacto + costo de lista + detección de bajas
+    //   'xlsx'     → costo real + stock "disponible" (1) – sin detección de bajas
+    sourceMode: hasCsv ? (xlsxMeta ? 'csv+xlsx' : 'csv') : 'xlsx',
     defaultMarkup,
     costFromXlsx: rows.filter((r) => r.costSource === 'xlsx').length,
   };

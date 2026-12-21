@@ -48,18 +48,24 @@ export const applyElitSync = async (token, changes = []) => {
 };
 
 /**
- * Pide la tabla de diferencias usando el CSV exportado de Elit (Tiendanube)
- * como fuente. NO llama a la API de Elit ni escribe nada en la base.
+ * Pide la tabla de diferencias usando los archivos exportados de Elit (CSV de
+ * Tiendanube y/o XLSX de precios) como fuente. NO llama a la API de Elit ni
+ * escribe nada en la base.
+ *
+ * Cualquiera de las dos fuentes alcanza por si sola: si solo se manda el
+ * XLSX, el precio sale de su PRECIO EN ARS y el stock se toma como
+ * 'disponible' (=1) para los productos que aparecen en la lista.
  *
  * @param {string} token
- * @param {string} csv            Contenido completo del archivo CSV.
- * @param {{ defaultMarkup?: number, includeUnchanged?: boolean }} [opts]
+ * @param {string|null} csv       Contenido del CSV (null si solo hay XLSX).
+ * @param {{ defaultMarkup?: number, includeUnchanged?: boolean, xlsxBase64?: string }} [opts]
  * @returns {Promise<Object>}
  */
 export const previewElitCsvSync = async (token, csv, opts = {}) => {
   const { data } = await axios.post(
     `${serverUrl}/api/elit/sync/csv/preview`,
-    { csv, ...opts },
+    // csv es OPCIONAL: si viene vacio no lo mandamos (el backend acepta solo XLSX).
+    { ...(csv ? { csv } : {}), ...opts },
     { headers: authHeaders(token) }
   );
   return data;

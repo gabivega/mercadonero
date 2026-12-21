@@ -292,25 +292,25 @@ export const applyElitSync = async (req, res) => {
 /**
  * POST /api/elit/sync/csv/preview
  *
- * Igual que /sync/preview pero la fuente es el CSV que Elit exporta desde
- * Tiendanube. CERO llamadas a la API de Elit: todo el catalogo viene en el
- * archivo (precio, stock, SKU, nombre).
+ * Compara NUESTROS productos de Elit contra los archivos que exporta el
+ * proveedor. CERO llamadas a la API de Elit: todo el catalogo viene en los
+ * archivos.
  *
- * Body: { csv: string, defaultMarkup?: number, includeUnchanged?: boolean }
+ * FUENTES: se puede mandar el CSV, el XLSX o LOS DOS.
+ *   - CSV (Tiendanube): catalogo completo con Stock exacto.
+ *   - XLSX (listado de precios): costo real en ARS (IVA + cotizacion). Si viene
+ *     solo el XLSX, el stock se toma como 'disponible' (=1) por presencia.
+ *
+ * Body: { csv?: string, xlsxBase64?: string, defaultMarkup?, includeUnchanged? }
  */
 export const previewElitCsvSync = async (req, res) => {
   try {
     const { csv, xlsxBase64, defaultMarkup, includeUnchanged } = req.body || {};
 
-    if (!csv || typeof csv !== 'string' || !csv.trim()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Envia el contenido del CSV en el campo "csv".',
-      });
-    }
+    const hasCsv = typeof csv === 'string' && csv.trim() !== '';
 
-    // El XLSX de precios es OPCIONAL: si viene, base64 → Buffer, y corrige el
-    // costo (PRECIO EN ARS con IVA y cotización ya aplicados).
+    // El XLSX de precios es OPCIONAL, pero ahora alcanza por si solo: si no
+    // viene el CSV igual se puede sincronizar precio (y stock "disponible").
     let xlsxBuffer = null;
     if (typeof xlsxBase64 === 'string' && xlsxBase64.trim()) {
       try {
@@ -324,18 +324,25 @@ export const previewElitCsvSync = async (req, res) => {
       if (!xlsxBuffer.length) xlsxBuffer = null;
     }
 
-    const preview = await buildCsvSyncPreview(csv, {
+    if (!hasCsv && !xlsxBuffer) {
+      return res.status(400).json({
+        success: false,
+        message: 'Subí al menos un archivo: el CSV de Tiendanube o el XLSX de precios.',
+      });
+    }
+
+    const preview = await buildCsvSyncPreview(hasCsv ? csv : null, {
       defaultMarkup,
       includeUnchanged,
       xlsxBuffer,
     });
     return res.json({ success: true, ...preview });
   } catch (error) {
-    console.error('[Elit] Error en preview CSV:', error?.message || error);
+    console.error('[Elit] Error en preview de archivos:', error?.message || error);
     const status = error?.status && error.status >= 400 && error.status < 600 ? error.status : 500;
     return res.status(status).json({
       success: false,
-      message: error?.message || 'No se pudo procesar el CSV de Elit.',
+      message: error?.message || 'No se pudieron procesar los archivos de Elit.',
     });
   }
 };

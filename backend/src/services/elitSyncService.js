@@ -273,6 +273,10 @@ export async function applySyncChanges(changes = []) {
           applied.status = 'out_of_stock';
         } else if (product.status === 'out_of_stock') {
           // Reingresa stock: si estaba sin stock, lo reactivamos.
+          // OJO: 'paused' NO se toca. Un producto pausado puede ser una BAJA
+          // DEL PROVEEDOR (markRemoved) o una pausa manual del vendedor; si
+          // vuelve a aparecer en la lista de precios (p.ej. un sync sólo-XLSX)
+          // no debe re-publicarse solo.
           update.status = 'active';
           applied.status = 'active';
         }

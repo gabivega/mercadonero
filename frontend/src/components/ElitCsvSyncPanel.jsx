@@ -127,10 +127,12 @@ export default function ElitCsvSyncPanel() {
   // ── Generar preview desde el CSV ──
   const loadPreview = useCallback(
     async (includeUnchangedOverride) => {
-      if (!csvText) {
+      // Cualquiera de los dos archivos alcanza: CSV (stock exacto) o XLSX
+      // (costo real en ARS + stock "disponible"). Si faltan los dos, avisamos.
+      if (!csvText && !xlsxBase64) {
         Swal.fire({
-          title: 'Falta el CSV',
-          text: 'Subí primero el archivo exportado de Elit.',
+          title: 'Falta el archivo',
+          text: 'Subí el CSV de Tiendanube o el XLSX de precios (cualquiera de los dos).',
           icon: 'info',
           background: '#1A1A1A',
           color: '#ffffff',
@@ -145,7 +147,7 @@ export default function ElitCsvSyncPanel() {
       try {
         const token = await getAccessToken();
         const inc = includeUnchangedOverride ?? includeUnchanged;
-        const data = await previewElitCsvSync(token, csvText, {
+        const data = await previewElitCsvSync(token, csvText || null, {
           includeUnchanged: inc,
           xlsxBase64: xlsxBase64 || undefined,
         });
@@ -159,6 +161,13 @@ export default function ElitCsvSyncPanel() {
           csvSkipped: data?.csvSkipped ?? null,
           csvUnmatchedSample: data?.csvUnmatchedSample || [],
           localCount: data?.localCount ?? null,
+          xlsxItems: data?.xlsxItems ?? null,
+          xlsxUnmatched: data?.xlsxUnmatched ?? null,
+          xlsxUsed: data?.xlsxUsed ?? false,
+          csvUsed: data?.csvUsed ?? false,
+          sourceMode: data?.sourceMode ?? null,
+          costFromXlsx: data?.costFromXlsx ?? 0,
+          defaultMarkup: data?.defaultMarkup ?? null,
         });
         setSelection({});
         setHasLoaded(true);
@@ -373,10 +382,11 @@ export default function ElitCsvSyncPanel() {
           </div>
           <div className="flex-1">
             <h2 className="font-black text-sm uppercase tracking-wider text-gray-800 dark:text-white">
-              Sincronizar desde CSV de Elit
+              Sincronizar precios y stock con Elit
             </h2>
             <p className="text-[11px] text-gray-500 dark:text-gray-400">
-              Subí el export de Tiendanube de Elit. Cero llamadas a la API del proveedor.
+              Subí el <b>XLSX de precios</b> (costo real en ARS) y/o el <b>CSV de Tiendanube</b> (stock exacto).
+              Cualquiera de los dos alcanza. Cero llamadas a la API del proveedor.
             </p>
           </div>
         </div>
@@ -430,10 +440,10 @@ export default function ElitCsvSyncPanel() {
             <label
               htmlFor="elit-xlsx-file"
               className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-gray-300 dark:border-white/15 text-xs font-bold text-gray-600 dark:text-gray-300 hover:border-[#F26722] hover:text-[#F26722] cursor-pointer transition-all"
-              title="Listado de precios de Elit (.xlsx): aporta el costo en ARS con IVA"
+              title="Listado de precios de Elit (.xlsx): trae el PRECIO EN ARS real (IVA + cotización). Sirve solo, sin el CSV."
             >
               <Upload size={15} />
-              XLSX de precios (opcional)
+              XLSX de precios
             </label>
           ) : (
             <div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-green-500/10 border border-green-500/20">
@@ -454,11 +464,11 @@ export default function ElitCsvSyncPanel() {
 
           <button
             onClick={() => loadPreview()}
-            disabled={loading || applying || !csvText}
+            disabled={loading || applying || (!csvText && !xlsxBase64)}
             className="flex items-center justify-center gap-2 px-4 py-2.5 bg-[#F26722] text-white rounded-xl font-bold text-xs uppercase tracking-tight hover:bg-[#d9531e] transition-all disabled:opacity-50"
           >
             <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
-            {hasLoaded ? 'Re-procesar CSV' : 'Procesar CSV'}
+            {hasLoaded ? 'Re-procesar' : 'Procesar'}
           </button>
         </div>
 
@@ -511,12 +521,13 @@ export default function ElitCsvSyncPanel() {
               <Eye size={26} className="text-gray-400" />
             </div>
             <p className="text-sm font-bold text-gray-700 dark:text-gray-200">
-              Todavía no subiste un CSV
+              Todavía no subiste ningún archivo
             </p>
             <p className="text-xs text-gray-500 dark:text-gray-400 max-w-sm">
-              Exportá el catálogo desde Elit (Tiendanube) y subilo acá. El sistema
-              matchea por <b>SKU</b> o <b>id de Elit</b> y te muestra sólo las
-              diferencias. No se modifica nada hasta que confirmes.
+              Subí el <b>XLSX de precios</b> de Elit (trae el costo real en ARS) y/o el
+              <b> CSV de Tiendanube</b> (trae el stock exacto). Cualquiera de los dos
+              alcanza: el sistema matchea por <b>id de Elit</b> o <b>SKU</b> y te muestra
+              solo las diferencias. No se modifica nada hasta que confirmes.
             </p>
           </div>
         )}
@@ -527,12 +538,30 @@ export default function ElitCsvSyncPanel() {
             {meta && (
               <div className="mb-3 text-[11px] text-gray-500 dark:text-gray-400">
                 <span>
-                  CSV con <b>{meta.csvItems ?? 0}</b> productos ·{' '}
+                  {meta.csvUsed ? (
+                    <>CSV con <b>{meta.csvItems ?? 0}</b> productos · </>
+                  ) : null}
+                  {meta.xlsxUsed ? (
+                    <>XLSX con <b>{meta.xlsxItems ?? 0}</b> precios · </>
+                  ) : null}
                   <b>{meta.localCount ?? 0}</b> vinculados en tu base
                 </span>
                 {meta.csvUnmatched > 0 && (
                   <span className="ml-2 text-amber-600 dark:text-amber-400">
-                    · {meta.csvUnmatched} ítem(s) del CSV sin producto vinculado
+                    · {meta.csvUnmatched} item(s) del CSV sin producto vinculado
+                  </span>
+                )}
+                {meta.xlsxUnmatched > 0 && (
+                  <span className="ml-2 text-amber-600 dark:text-amber-400">
+                    · {meta.xlsxUnmatched} item(s) del XLSX sin producto vinculado
+                  </span>
+                )}
+                {meta.sourceMode === 'xlsx' && (
+                  <span className="ml-2 block mt-1 text-[10px] text-blue-600 dark:text-blue-400">
+                    <b>Solo XLSX:</b> el costo sale del PRECIO EN ARS (real, con IVA y cotización).
+                    El XLSX no trae cantidades, así que el stock NO se modifica: solo se pone en 1
+                    si el producto figura en la lista y estaba sin stock. No se detectan bajas de
+                    proveedor (para eso hace falta el CSV).
                   </span>
                 )}
               </div>
