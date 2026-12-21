@@ -1,4 +1,10 @@
-import React, { useEffect, useRef, useImperativeHandle, forwardRef } from "react";
+import React, {
+  useEffect,
+  useRef,
+  useState,
+  useImperativeHandle,
+  forwardRef,
+} from "react";
 
 /**
  * TurnstileWidget
@@ -52,6 +58,12 @@ const TurnstileWidget = forwardRef(function TurnstileWidget(
 ) {
   const containerRef = useRef(null);
   const widgetIdRef = useRef(null);
+  // ¿El widget está realmente visible? Cloudflare sólo muestra su caja
+  // cuando decide pedir interacción (appearance "interaction-only"), pero el
+  // CONTENEDOR seguía ocupando lugar (min-h + margen) → quedaba un hueco
+  // horrible antes de que apareciera el checkbox. Ahora colapsamos el
+  // contenedor (0px) hasta que Turnstile avise que se mostró.
+  const [visible, setVisible] = useState(false);
   // Guardamos los callbacks en refs: el widget de Turnstile se renderiza una
   // sola vez y los handlers deben reflejar siempre la versión actual sin
   // forzar un re-render.
@@ -70,8 +82,19 @@ const TurnstileWidget = forwardRef(function TurnstileWidget(
           appearance: "interaction-only",
           theme: "auto",
           language: "es",
-          callback: (token) => callbacksRef.current.onToken?.(token),
-          "error-callback": () => callbacksRef.current.onError?.(),
+          // Turnstile avisa cuándo se hace visible el desafío. Con esto
+          // colapsamos/expandimos el contenedor: mientras está invisible no
+          // ocupa NADA (antes quedaba un hueco de ~65px en el modal).
+          "before-interactive-callback": () => setVisible(true),
+          "after-interactive-callback": () => setVisible(false),
+          callback: (token) => {
+            setVisible(false);
+            callbacksRef.current.onToken?.(token);
+          },
+          "error-callback": () => {
+            setVisible(false);
+            callbacksRef.current.onError?.();
+          },
           "expired-callback": () => {
             callbacksRef.current.onExpire?.();
             callbacksRef.current.onToken?.(null);
@@ -82,6 +105,17 @@ const TurnstileWidget = forwardRef(function TurnstileWidget(
 
     return () => {
       cancelled = true;
+      // Al desmontar (p.ej. si el email dejó de ser válido y el modal dejó
+      // de montar el widget), liberamos el widget de Cloudflare para no
+      // dejar nodos huérfanos ni listeners colgados.
+      if (window.turnstile && widgetIdRef.current != null) {
+        try {
+          window.turnstile.remove(widgetIdRef.current);
+        } catch {
+          /* noop */
+        }
+        widgetIdRef.current = null;
+      }
     };
   }, []);
 
@@ -96,10 +130,18 @@ const TurnstileWidget = forwardRef(function TurnstileWidget(
     },
   }));
 
+  // El contenedor SIEMPRE está montado (Turnstile necesita el nodo para
+  // renderizar), pero no reserva espacio hasta que el desafío se hace
+  // visible: `.sr-only`-style con 0 alto. Ojo: NO usamos display:none ni
+  // visibility:hidden porque Cloudflare necesita medir el nodo para
+  // renderizar el iframe; con h-0 + overflow-hidden conserva el layout
+  // colapsado pero el nodo sigue "vivo" y medible.
   return (
     <div
       ref={containerRef}
-      className={`flex justify-center min-h-[65px] ${className}`}
+      className={`flex justify-center overflow-hidden transition-all ${
+        visible ? "min-h-[65px] my-1" : "h-0"
+      } ${className}`}
       aria-label="Verificación de seguridad"
     />
   );

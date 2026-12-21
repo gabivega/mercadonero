@@ -83,6 +83,13 @@ export default function SupabaseLogin({
   const [captchaToken, setCaptchaToken] = useState(null);
   const turnstileRef = useRef(null);
 
+  // El widget de Turnstile se MONTA recién cuando el email tiene forma
+  // válida. Antes se renderizaba siempre y, aunque el captcha es invisible,
+  // dejaba un hueco visible en el modal recién abierto. Con esto el formulario
+  // se ve limpio y el widget aparece recién cuando el usuario va a pedir el
+  // enlace (y aun así, invisible salvo que Cloudflare pida interacción).
+  const emailLooksValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
   if (!isOpen) return null;
 
   const redirectUrl = redirectTo || window.location.origin;
@@ -198,24 +205,36 @@ export default function SupabaseLogin({
 
             {/* Magic link */}
             <form onSubmit={handleSendMagicLink} className="space-y-4">
-              <input
+                            <input
                 type="email"
                 placeholder="tu@email.com"
                 className="w-full p-4 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border-none outline-none focus:ring-2 ring-[#F26722] dark:text-white"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  // Al cambiar el email invalidamos el token: el captcha es de
+                  // un solo uso y hay que pedir uno nuevo para el próximo
+                  // intento (el widget pudo haberse desmontado si el email
+                  // dejó de ser válido).
+                  setCaptchaToken(null);
+                }}
                 required
               />
 
               {/* Verificación de seguridad (Cloudflare Turnstile). Supabase
                   exige este token en `captchaToken` cuando la Captcha
                   protection está activa. No aplica a Google OAuth ni a la
-                  Agent API. */}
-              <TurnstileWidget
-                ref={turnstileRef}
-                onToken={setCaptchaToken}
-                onExpire={() => setCaptchaToken(null)}
-              />
+                  Agent API.
+                  Se monta recién con un email con forma válida: antes ocupaba
+                  un hueco vacío en el modal. Adentro del widget, el contenedor
+                  tiene altura 0 hasta que Cloudflare muestra el desafío. */}
+              {emailLooksValid && (
+                <TurnstileWidget
+                  ref={turnstileRef}
+                  onToken={setCaptchaToken}
+                  onExpire={() => setCaptchaToken(null)}
+                />
+              )}
 
               <button
                 type="submit"
