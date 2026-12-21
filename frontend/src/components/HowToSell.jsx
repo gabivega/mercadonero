@@ -24,8 +24,8 @@ const [isOpen, setIsOpen] = useState(isExpanded);
     },
     {
       id: 3,
-      title: "Cobrá por transferencia o USDT",
-      detail: "Cobrá por adelantado con transferencia bancaria o en USDT al completar el envio. Vendedores y compradores quedan protegidos durante todo el proceso.",
+      title: "Cobrá por transferencia o USDC",
+      detail: "Cobrá por adelantado con transferencia bancaria o en USDC al completar el envio. Vendedores y compradores quedan protegidos durante todo el proceso.",
       icon: ShieldCheck,
       iconColor: "text-green-500 bg-green-50 dark:bg-green-950/30",
     },

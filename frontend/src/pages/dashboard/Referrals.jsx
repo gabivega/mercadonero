@@ -59,7 +59,7 @@ export default function Referrals() {
   // EXACTAMENTE lo que se va a acreditar.
   const [referrerSharePercent, setReferrerSharePercent] = useState(75);
 
-  // Estado del usuario frente al programa de referidores (gate de la vista).
+  // Estado del usuario frente al programa de afiliados (gate de la vista).
   const [refStatus, setRefStatus] = useState(null); // { referralStatus, profileCompleted, ... }
   const [loadingStatus, setLoadingStatus] = useState(false);
   const [requesting, setRequesting] = useState(false);
@@ -346,7 +346,7 @@ export default function Referrals() {
           </h2>
           {isApproved && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white text-[#F26722] text-[11px] font-black uppercase tracking-wider">
-              <BadgeCheck size={14} /> Referidor activo
+              <BadgeCheck size={14} /> Afiliado activo
             </span>
           )}
         </div>
@@ -363,8 +363,7 @@ export default function Referrals() {
         {/* ⚙️ MECÁNICA */}
         <div>
           <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-6 flex items-center gap-2">
-            <Award className="w-5 h-5 text-[#F26722]" /> Mecánica del Sistema de
-            Referidos
+            <Award className="w-5 h-5 text-[#F26722]" /> Mecanica del Sistema de Afiliados
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -437,8 +436,8 @@ export default function Referrals() {
               ({Math.round(referrerSharePercent)}/
               {Math.round(100 - referrerSharePercent)}).{" "}
               {isLoggedIn
-                ? "Cuando te aprueben como referidor vas a ver así cada producto habilitado."
-                : "Cuando seas referidor vas a ver así cada producto habilitado."}
+                ? "Cuando te aprueben como afiliado vas a ver así cada producto habilitado."
+                : "Cuando seas afiliado vas a ver así cada producto habilitado."}
             </p>
 
             <ReferralDemoGrid
@@ -460,7 +459,7 @@ export default function Referrals() {
             </h3>
             <p className="text-xs md:text-sm text-gray-500 dark:text-zinc-400 mt-2 max-w-md mx-auto">
               Crea tu cuenta y completa tus datos basicos en un minuto para
-              solicitar acceso al programa de referidores.
+              solicitar acceso al programa de afiliados.
             </p>
             <button
               type="button"
@@ -472,7 +471,7 @@ export default function Referrals() {
           </div>
         )}
 
-        {/* ── LOGUEADO: gate del programa de referidores ── */}
+        {/* ── LOGUEADO: gate del programa de afiliados ── */}
         {isLoggedIn && (loadingStatus || !refStatus) && (
           <div className="py-10 flex justify-center">
             <LoadingSpinner size="md" text="Verificando tu acceso..." />
@@ -488,7 +487,7 @@ export default function Referrals() {
                   <Lock size={22} />
                 </div>
                 <h3 className="text-lg md:text-xl font-black text-gray-900 dark:text-white">
-                  Completá tu perfil para solicitar ser referidor
+                  Completa tu perfil para solicitar ser afiliado
                 </h3>
                 <p className="text-xs md:text-sm text-gray-500 dark:text-zinc-400 mt-2 max-w-md mx-auto">
                   Antes de sumarte al programa necesitamos tus datos básicos
@@ -512,7 +511,7 @@ export default function Referrals() {
                   <Send size={22} />
                 </div>
                 <h3 className="text-lg md:text-xl font-black text-gray-900 dark:text-white">
-                  Solicitá acceso al programa de referidores
+                  Solicitá acceso al programa de afiliados
                 </h3>
                 <p className="text-xs md:text-sm text-gray-500 dark:text-zinc-400 mt-2 max-w-md mx-auto">
                   Para mantener la calidad del programa, las solicitudes se
@@ -529,7 +528,7 @@ export default function Referrals() {
                   className="mt-5 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#F26722] hover:brightness-110 disabled:opacity-60 text-white text-sm font-black uppercase tracking-wide transition-all"
                 >
                   <Send size={16} />
-                  {requesting ? "Enviando..." : "Solicitar ser referidor"}
+                  {requesting ? "Enviando..." : "Solicitar ser afiliado"}
                 </button>
               </div>
             )}
@@ -544,7 +543,7 @@ export default function Referrals() {
                   Tu solicitud está en revisión
                 </h3>
                 <p className="text-xs md:text-sm text-gray-500 dark:text-zinc-400 mt-2 max-w-md mx-auto">
-                  Estamos revisando tu pedido para ser referidor. Te vamos a
+                  Estamos revisando tu pedido para ser afiliado. Te vamos a
                   avisar en cuanto esté aprobado. Mientras tanto, podés seguir
                   usando la plataforma con normalidad.
                 </p>
@@ -821,7 +820,7 @@ export default function Referrals() {
               <Wallet size={18} className="text-[#F26722]" /> Retirar a mi wallet
             </h3>
             <p className="text-xs text-gray-500 dark:text-zinc-400 mt-1">
-              Retirás tu ganancia como referidor. Disponible:{" "}
+              Retira tu ganancia como afiliado. Disponible:{" "}
               <b className="text-gray-800 dark:text-zinc-200">
                 {formatUsdt(rewards?.referrerWithdrawableUsd || 0)}
               </b>

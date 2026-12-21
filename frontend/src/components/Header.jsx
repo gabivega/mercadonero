@@ -170,7 +170,7 @@ export default function Header() {
     setIsUserMenuOpen(false);
   };
 
-    const menuItems = ["Categorias", "Ofertas", "Vender", "Ayuda", "Referidos" ];
+    const menuItems = ["Categorias", "Ofertas", "Vender", "Ayuda", "Afiliados" ];
 
   // Accesos del dashboard compartidos por desktop (dropdown) y mobile (grid).
   // Una sola fuente de verdad para que ambas versiones muestren lo mismo.
@@ -280,11 +280,15 @@ export default function Header() {
               </div>
                             {menuItems
                 .filter((i) => i !== "Categorias")
-                .map((item) => (
-                  <Link key={item} to={`${item.toLowerCase()}`}>
-                    {item}
-                  </Link>
-                ))}
+                .map((item) => {
+                  // "Afiliados" es una ruta compuesta (/afiliados): el link va a la LANDING.
+                  const to = item === "Afiliados" ? "/afiliados" : `/${item.toLowerCase()}`;
+                  return (
+                    <Link key={item} to={to}>
+                      {item}
+                    </Link>
+                  );
+                })}
               {/* <Link
                 to="/referidos"
                 className="flex items-center gap-1.5 text-sm text-white dark:text-gray-300 hover:text-white/80 dark:hover:text-white/80 transition-colors font-medium"
@@ -556,7 +560,7 @@ export default function Header() {
                     .map((item) => (
                       <NavLink
                         key={item}
-                        href={`/${item.toLowerCase()}`}
+                        href={item === "Afiliados" ? "/afiliados" : `/${item.toLowerCase()}`}
                         mobile
                       >
                         {item}

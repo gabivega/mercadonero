@@ -90,11 +90,11 @@ export default function Afiliados() {
     };
   }, []);
 
-  // CTA principal: si ya hay sesión, vamos al panel de afiliado (el gate del
-  // programa vive en /dashboard/referidos). Si no, /referidos pide login y
-  // abre el modal de registro (AuthOnboarding).
+  // CTA principal: siempre al panel del programa de afiliados. Si no hay
+  // sesión, esa vista muestra el gate de login (AuthOnboarding) sin perder
+  // la ruta a la que el usuario quería llegar.
   const goToProgram = () => {
-    navigate(authenticated && dbUser ? "/referidos" : "/referidos");
+    navigate("/afiliados/panel");
   };
 
   return (

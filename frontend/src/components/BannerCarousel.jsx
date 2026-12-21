@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+﻿import React, { useState, useEffect } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
@@ -38,7 +38,7 @@ const desktopBanners = [
     image: "/assets/img/banner-desktop/cashback.webp",
     title: "Ganá en USD sin inversión",
     subtitle:
-      "Comparti productos y gana una comision en USD por cada conversion. Es como el dropshipping, pero sin stock ni inversion.",
+      "Compartí productos y ganá una comisión en USD por cada conversión. Marketing de afiliados simple, fácil y sin trampas.",
     button: "Comenzar a ganar",
     url: "/afiliados",
     overlay: "bg-black/50",

@@ -68,6 +68,10 @@ router.get("/ayuda/comprar", botLimit, prerenderAyudaComprar);
 // AFILIADOS / DROPSHIPPING: captura del término + redirección al programa real.
 router.get("/afiliados", botLimit, prerenderAfiliados);
 router.get("/dropshipping-en-argentina", botLimit, prerenderDropshipping);
+// /referidos y /afiliados/panel son la MISMA vista (el panel del programa,
+// gateada tras login). /afiliados/panel no tiene HTML indexable; a los bots se
+// les responde 301 a /afiliados para que no indexen una vista privada.
+router.get("/referidos", (req, res) => res.redirect(301, "/afiliados"));
 
 export default router;
 

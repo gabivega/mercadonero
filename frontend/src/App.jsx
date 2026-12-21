@@ -3,7 +3,7 @@ import { useSelector } from "react-redux";
 import Header from "./components/Header";
 import Home from "./pages/Home";
 import Footer from "./components/Footer";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import PostDetail from "./pages/PostDetail";
 import ProductDetail from "./pages/ProductDetail";
 import SearchResults from "./pages/SearchResults";
@@ -62,6 +62,7 @@ import MySolicitudes from "./pages/dashboard/MySolicitudes";
 import CrossmintOtpModal from "./components/CrossmintOtpModal";
 import Afiliados from "./pages/Afiliados";
 import DropshippingArgentina from "./pages/DropshippingArgentina";
+
 
 export default function App() {
   const theme = useSelector((s) => s.theme.mode);
@@ -123,7 +124,10 @@ export default function App() {
                 está false, la página muestra un aviso, no un blanco. */}
             <Route path="/pedidos-buscados" element={<Solicitudes />} />
             <Route path="/pedidos-buscados/:id" element={<SolicitudDetail />} />
-            <Route path="referidos" element={<Referrals />} />
+            {/* Programa de afiliados: movido a /afiliados/panel. /referidos queda como
+                redirect por compatibilidad con links viejos (no indexada, es vista logueada). */}
+            <Route path="/afiliados/panel" element={<Referrals />} />
+            <Route path="/referidos" element={<Navigate to="/afiliados/panel" replace />} />
             <Route path="/afiliados" element={<Afiliados />} />
             <Route path="/dropshipping-en-argentina" element={<DropshippingArgentina />} />
             <Route element={<DashboardLayout />}>
@@ -143,7 +147,9 @@ export default function App() {
               {/* Pedidos de COMPRA (demanda inversa) que publiqué. Distinto de
                   "mis-ordenes" (órdenes de compra ya cerradas). */}
               <Route path="mis-pedidos" element={<MySolicitudes />} />
+              {/* Panel del programa de afiliados (misma vista que /afiliados/panel). */}
               <Route path="referidos" element={<Referrals />} />
+              <Route path="afiliados/panel" element={<Referrals />} />
               {/* Agrega historial y posts de la misma forma */}
             </Route>
             <Route path="/admin" element={<AdminDashboard />} />

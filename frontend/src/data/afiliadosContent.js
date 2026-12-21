@@ -21,9 +21,9 @@
 export const AFILIADOS_META = {
   title: "Afiliados en Argentina | Mercado Nero - gana en USD sin invertir",
   description:
-    "Gana una comision en USD por cada venta que generes compartiendo productos de Mercado Nero. Sin invertir, sin stock, sin atencion al cliente y sin riesgo: el vendedor ya tiene su garantia en blockchain. Una alternativa real al dropshipping.",
+    "Gana una comision en USD por cada venta que generes compartiendo productos de Mercado Nero. Sin invertir, sin stock, sin atencion al cliente y sin riesgo.",
   h1: "Hace dropshipping en Argentina sin stock, sin inversion y sin riesgo",
-  lead: "Comparti productos de Mercado Nero y gana una comision en USD por cada venta que se concrete con tu enlace. Es como el dropshipping, pero sin que vos tengas que poner un peso ni ocuparte de la logistica: el vendedor ya tiene su garantia bloqueada en blockchain y la plataforma protege al comprador de punta a punta.",
+  lead: "Comparti productos de Mercado Nero y gana una comision en USD por cada venta que se concrete con tu enlace. Mejoramos la dinámica del dropshipping, para que vos no tengas que asumir la responsabilidad de la venta, devoluciones ni reclamos: La plataforma protege a los compradores, el vendedor se encarga de todo, vos solo ganas por cada venta que llegue mediante tus enlaces.",
 };
 
 // -- Bloque de "por que es mejor que dropshipping" (copy narrativo) -----
@@ -31,11 +31,11 @@ export const AFILIADOS_META = {
 // el producto real, que es el programa de afiliados.
 export const AFILIADOS_WHY = {
   eyebrow: "Para que quede claro",
-  title: "Dropshipping clasico? El 80% de lo que lo mata, aca no existe",
+  title: "Dropshipping clasico? Eliminamos todos los problemas que lo hacen inviable",
   paragraphs: [
-    "Si estas pensando en hacer dropshipping en Argentina, hoy tenes dos caminos: montar una tienda con un proveedor que no controlas (y rezar que responda, despache a tiempo y no te desaparezca), o sumarte a Mercado Nero como afiliado y librarte de toda esa parte.",
-    "En un dropshipping clasico, vos sos el responsable de la venta y tenes que resolver el producto, el envio, el reclamo y la devolucion. En Mercado Nero, esa parte ya la cubrimos: el vendedor tiene una garantia (colateral) bloqueada en blockchain que cubre el 100% de la compra, la plata del comprador queda retenida en un contrato inteligente hasta que confirma la recepcion, y vos cobras tu comision igual.",
-    "No es 'dropshipping pero peor'. Es dropshipping sin el ochenta por ciento de las cosas que lo matan.",
+    "Si estas pensando en hacer dropshipping en Argentina, hoy tenes dos caminos: montar una tienda con un proveedor que no controlas (y rezar que responda, despache a tiempo, que los productos sean de calidad y que no desaparezca), o sumarte a Mercado Nero como afiliado y librarte de toda esa parte.",
+    "En un dropshipping clasico, vos sos el responsable de la venta y tenes que resolver el producto, el envio, el reclamo y la devolucion. En Mercado Nero, esa parte ya la cubrimos: el vendedor tiene que cumplir la venta y el envío, porque todas las transacciones estan protegidas. Vos vas a cobrar la comision de cada venta concretada, sin hacer nada mas que compartir los enlaces de los productos en redes sociales.",
+    "Eliminamos los problemas comunes del dropshipping en Latinoamérica, donde no hay una estructura bien armada para que el sistema funcione: no hay pasarelas de pago confiables, no hay proveedores que respondan, no hay garantia para el comprador ni para el vendedor. Mercado Nero es un marketplace consolidado que protege a todos los actores y te permite ganar dinero como afiliado sin invertir ni asumir riesgos.",
   ],
   bullets: [
     "No tenes que adelantar plata para comprar stock: no hay stock tuyo.",
@@ -61,11 +61,11 @@ export const AFILIADOS_COMPARISON = {
     { label: "Atencion al cliente", dropshipping: "Vos", nero: "El vendedor" },
     { label: "Logistica y envios", dropshipping: "Vos o tu proveedor", nero: "El vendedor" },
     { label: "Devoluciones", dropshipping: "Las manejas vos", nero: "El vendedor" },
-    { label: "Riesgo de estafa del proveedor", dropshipping: "Alto", nero: "Cero: el vendedor tiene colateral en blockchain" },
-    { label: "Cobro del comprador", dropshipping: "Pasarela (3-8% + rechazos)", nero: "Escrow integrado, sin pasarela" },
+    { label: "Riesgo de estafa del proveedor", dropshipping: "Alto", nero: "Cero: La plataforma protege todas las transacciones" },
+    { label: "Cobro del comprador", dropshipping: "Pasarela (3-8% + rechazos)", nero: "Automático es USDC en tu wallet" },
     { label: "Ganancia por venta", dropshipping: "Margen libre (precio - costo)", nero: "Comision fija (% del producto)" },
     { label: "Curva de aprendizaje", dropshipping: "Alta (ads, proveedores, logistica)", nero: "Baja: recomendas y compartis" },
-    { label: "Si el producto no llega", dropshipping: "Lo resolves vos (y el cliente te acusa a vos)", nero: "El colateral del vendedor responde por vos" },
+    { label: "Si el producto no llega", dropshipping: "Sos responsable de resolverlo", nero: "La plataforma interviene, el vendedor es responsable" },
   ],
 };
 
