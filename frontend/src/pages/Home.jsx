@@ -71,6 +71,17 @@ export default function Home() {
           Se auto-oculta si no hay pedidos abiertos. */}
       <SolicitudesCarousel />
 
+      {/* ── USADOS ──
+          Productos usados o refurbished (`product.condition`). Sección
+          transversal (cualquier categoría). Se auto-oculta si no hay ninguno
+          (hoy arranca vacío: el carrusel aparece solo cuando empiecen a
+          publicarse usados). */}
+      <ProductCarousel
+        title="Usados"
+        sectionId="usados"
+        category="used"
+      />
+
       {/* ── CAROUSELS TEMÁTICOS ──
           Cada uno se auto-oculta si no tiene productos (ProductCarousel hace
           `return null` cuando la lista queda vacía). Así no aparecen títulos
@@ -100,13 +111,17 @@ export default function Home() {
         exploreTo="/c/electronica-audio-y-video?subCategory=audio"
       />
 
-      {/* Placares: el catálogo NO tiene subcategoría de placas de video ni de
-          madre (se verificó contra allCategories). Se usan búsquedas por nombre,
-          que es lo mejor disponible hoy. Si mañana se crean esas subcategorías,
-          se cambia `exploreTo` y se agrega subCategory. */}
+            {/* Placares: el catálogo NO tiene subcategoría de placas de video ni de
+          madre. Antes se usaba `/search?q=placa de video`: el matcher difuso de
+          búsqueda traía CUALQUIER cosa con "placa". Ahora se acota a la real
+          categoría (`computacion`) + filtro por NOMBRE (`nameIn`), que deja
+          solo placas de video y motherboards (mismo subCategory de la base:
+          componentes-de-pc, donde también viven los water coolers). */}
       <ProductCarousel
         title="Placas de Video y Motherboards"
         sectionId="placas"
+        category="computacion"
+        nameIn={["placa de video", "motherboard"]}
         exploreTo="/search?q=placa%20de%20video"
       />
 

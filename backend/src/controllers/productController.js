@@ -585,7 +585,7 @@ const sellerCanSellPublicly = (seller) => {
 // OBTENER PRODUCTOS POR CATEGORIA O GENERAL
 export const getProducts = async (req, res) => {
   try {
-                                                                const { search, category, subCategory, brand, minPrice, maxPrice, sort, sellerId, page, limit, excludeSellerId, freeShipping } = req.query;
+                                                                const { search, category, subCategory, brand, minPrice, maxPrice, sort, sellerId, page, limit, excludeSellerId, freeShipping, nameIn } = req.query;
     // ── VISIBILIDAD PÚBLICA ──
     // Un producto se muestra solo si está ACTIVO (ciclo de venta) Y APROBADO
     // por el admin (moderación). El catálogo público NUNCA expone productos
@@ -649,13 +649,41 @@ export const getProducts = async (req, res) => {
               // (todos los water coolers, todas las mismas notebooks...), así que el
               // carrusel "Novedades" abundaba en publicaciones repetidas: barajar un
               // pool homogéneo sigue dando un resultado homogéneo.
-              // Con `isRandom = true` el pool pasa a ser los N más recientes Y se
+                            // Con `isRandom = true` el pool pasa a ser los N más recientes Y se
               // baraja (Fisher-Yates en el bloque `if (isRandom)` de abajo). Eso da
               // variedad de categorías sin perder el "son los últimos" — y el tamaño
               // del pool se controla con `poolSize` (ver abajo).
+              //
+              // ── VENTANA DE DÍAS (2026-12) ──
+              // Barajar SOLO "los últimos N" no alcanza cuando una carga masiva
+              // (import de proveedor) deja 300 water coolers cargados el mismo día:
+              // el carrusel queda monotemático igual (la mayoría del pool es del
+              // mismo rubro). Ahora el pool son los productos agregados en los
+              // últimos N días: al abarcar varias tandas de carga, entran más
+              // categorías. Si en la ventana hay pocos productos, se sigue usando
+              // el (pequeño) total disponible: no queda vacío.
+              // Se puede afinar por env sin tocar código.
+              const RECENT_WINDOW_DAYS = Math.max(
+                1,
+                parseInt(process.env.RECENTLY_ADDED_WINDOW_DAYS || "30", 10) || 30,
+              );
+              query.createdAt = {
+                $gte: new Date(Date.now() - RECENT_WINDOW_DAYS * 24 * 3600 * 1000),
+              };
               isRandom = true;
               isSpecialSection = true;
 
+      } else if (lowerCategory === 'used') {
+        // ── USADOS (carrusel del Home) ──
+        // Productos usados o refurbished (ver enum de `condition` en el
+        // modelo). Sección transversal: NO filtra por categoría.
+        // `isRandom` + sortOptions={} → trae un pool rápido y se baraja, igual
+        // que "ofertas"/"social-selling". Mismo patrón: si todavía no hay
+        // usados el carrusel se auto-oculta (`return null` en el front).
+        query.condition = { $in: ['used', 'refurbished'] };
+        sortOptions = {};
+        isRandom = true;
+        isSpecialSection = true;
       } else if (lowerCategory === 'offers') {
         // Caso Ofertas: Filtramos usando la estructura real de tu modelo sale
         query["sale.active"] = true; 
@@ -722,12 +750,46 @@ export const getProducts = async (req, res) => {
                   { category: { $regex: rx, $options: 'i' } }
                 ];
 
-                if (term.length > 5) {
+                                if (term.length > 5) {
                   const root = accentInsensitivePattern(term.substring(0, term.length - 2));
                   query.$or.push({ name: { $regex: root, $options: 'i' } });
                 }
               }
             }
+
+    // ── FILTRO POR NOMBRE (nameIn) ─────────────────────────────────────
+    // Carruseles TEMÁTICOS que no coinciden con una categoría exacta: p.ej.
+    // "Placas de Video y Motherboards" — las placas y las mothers viven en
+    // `computacion/componentes-de-pc`, mezcladas con water coolers, gabinetes,
+    // etc. Antes ese carrusel usaba `/search?q=placa de video`, que:
+    //   (a) aplica el matcher difuso de búsqueda (accent-insensitive + raíz),
+    //   (b) NO restringe a la categoría → trae cualquier cosa con "placa".
+    // `nameIn` es una lista de términos (separados por coma) y deja SOLO los
+    // productos cuyo `name` contenga ALGUNO (regex case-insensitive escapado).
+    // Se combina con category/subCategory vía AND, igual que el resto.
+    // Uso: /api/product/products?category=computacion&nameIn=placa%20de%20video,motherboard
+    const nameTerms = String(nameIn || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (nameTerms.length > 0) {
+      const nameRegexes = nameTerms.map(
+        (t) =>
+          new RegExp(
+            t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"),
+            "i",
+          ),
+      );
+      // $or de `name`: cada término es una condición independiente. Si el
+      // caller además mandó `search` (que ya puso un $or), se combinan con
+      // $and para no pisar el $or anterior.
+      const nameCond = { $or: nameRegexes.map((rx) => ({ name: { $regex: rx } })) };
+      if (query.$or) {
+        query.$and = [...(query.$and || []), nameCond];
+      } else {
+        query.$or = nameCond.$or;
+      }
+    }
 
     // --- 2. Aplicar filtros de Categorías Comunes (Solo si NO es sección especial) ---
     if (category && !isSpecialSection) {
@@ -846,10 +908,25 @@ export const getProducts = async (req, res) => {
       // que una carga masiva de ~400 productos parecidos no tape todo el
       // carrusel: barajar 300 recientes mezcla bastante más que barajar 20.
       // (300 y no 200 para no repetir el timeout de ~160s documentado arriba.)
-      const isRecentlyAdded =
+            const isRecentlyAdded =
         String(category || '').toLowerCase().trim() === 'recently-added';
       const poolSize = isRecentlyAdded ? 300 : Math.min(200, cap * 5);
-      const pool = await buildBaseQuery().limit(poolSize).lean();
+      let pool = await buildBaseQuery().limit(poolSize).lean();
+
+      // ── FALLBACK DE LA VENTANA DE DÍAS ──
+      // La ventana de días (ver arriba) acota el pool para MULTIPLICAR las
+      // categorías. Pero si en ese plazo hay muy pocos productos (p.ej. recién
+      // arrancamos y lo último cargado es de hace 45 días), el carrusel no
+      // debe quedar vacío NI mostrar 2 productos. En ese caso volvemos al
+      // criterio histórico: los N más recientes SIN ventana.
+      // Umbral chico (12 = lo que entra en una vista del carrusel): si la
+      // ventana no alcanza para llenarlo, no vale la pena castear por variedad.
+      if (isRecentlyAdded && pool.length < 12) {
+        const { createdAt: _drop, ...noWindowQuery } = query;
+        const fallback = Product.find(noWindowQuery, lightProjection);
+        if (Object.keys(sortOptions).length > 0) fallback.sort(sortOptions);
+        pool = await fallback.limit(poolSize).lean();
+      }
       // 🔥 Fisher-Yates sobre el pool.
       for (let i = pool.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));

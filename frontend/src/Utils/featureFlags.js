@@ -20,3 +20,21 @@ export const SOCIAL_SELLING_ENABLED = false;
 //   el link del menú desaparece y las rutas muestran un aviso.
 export const SOLICITUDES_ENABLED = true;
 
+// TURNSTILE_ENABLED (captcha de Supabase Auth en el login):
+//   Cloudflare Turnstile protege el envío del magic link. Es la barrera contra
+//   bots que queman la cuota de Resend.
+//
+//   ⚠️ SE DEJA APAGADO en esta etapa inicial (2026-12): el checkbox de Turnstile
+//   aparecía al entrar y, si no se tocaba, el login se frenaba con un aviso
+//   "Verificación pendiente" (dead-end). En etapa pre-lanzamiento preferimos que
+//   el login humano no pida un captcha.
+//
+//   ⚠️ ESTE FLAG SOLO APAGA EL WIDGET EN EL FRONT. Supabase Auth tiene su propia
+//   "Captcha protection" (panel: Auth → Attack Protection → Captcha protection).
+//   Si esa opción está ON, Supabase RECHAZA el login sin token (`captcha`).
+//   Para que el login funcione sin captcha hay que: (a) poner este flag en false
+//   Y (b) apagar la Captcha protection en Supabase. Al reactivar: flag en true.
+//
+//   Apagado = no se monta el widget y no se exige token (el login va directo).
+export const TURNSTILE_ENABLED = false;
+

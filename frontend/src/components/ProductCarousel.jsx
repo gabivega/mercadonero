@@ -9,7 +9,7 @@ import axios from 'axios'
 import { useUserStore } from '../store/useUserStore';
 import { useNavigate } from 'react-router-dom';
 
-export default function ProductCarousel({ title, category, subCategory, sectionId = 'carousel', random = false, exploreTo, ids, featured = false }) {
+export default function ProductCarousel({ title, category, subCategory, sectionId = 'carousel', random = false, exploreTo, ids, featured = false, nameIn }) {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const { dbUser } = useUserStore()
@@ -31,6 +31,9 @@ export default function ProductCarousel({ title, category, subCategory, sectionI
   // useEffect se dispararía en loop (fetch infinito). Derivamos una string y
   // dependemos de ESA, así el efecto solo corre si los ids cambian DE VERDAD.
   const idsKey = Array.isArray(ids) ? ids.join(',') : '';
+  // Clave estable para `nameIn` (misma razón que idsKey: evita re-fetch en loop
+  // si el caller pasa un array literal inline).
+  const nameInKey = Array.isArray(nameIn) ? nameIn.join(',') : (nameIn || '');
 
     useEffect(() => {
     const fetchProducts = async () => {
@@ -82,10 +85,14 @@ export default function ProductCarousel({ title, category, subCategory, sectionI
         }
 
         // Volvemos a la llamada simple (sin tokens ni headers por ahora)
-        const response = await axios.get(`${import.meta.env.VITE_SERVER_URL}/api/product/products`, {
+                const response = await axios.get(`${import.meta.env.VITE_SERVER_URL}/api/product/products`, {
           params: {
             category,
             subCategory,
+            // Carruseles temáticos que NO son una categoría exacta (p.ej.
+            // "Placas de Video y Motherboards"): el backend deja solo los
+            // productos cuyo nombre matchee alguno de estos términos.
+            ...(nameIn ? { nameIn: Array.isArray(nameIn) ? nameIn.join(',') : nameIn } : {}),
             limit: 20 // Pedimos un poco más porque vamos a filtrar algunos
           }
         });
@@ -118,7 +125,7 @@ export default function ProductCarousel({ title, category, subCategory, sectionI
     fetchProducts();
     // Dependemos de idsKey (string estable), no de `ids` (posible array inline).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [category, subCategory, idsKey, featured]);
+  }, [category, subCategory, idsKey, featured, nameInKey]);
 
     if (!loading && products.length === 0) return null;
 

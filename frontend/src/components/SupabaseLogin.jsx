@@ -4,6 +4,7 @@ import Swal from "sweetalert2";
 import { supabase } from "../Utils/supabaseClient";
 import LoadingSpinner from "./LoadingSpinner";
 import TurnstileWidget from "./TurnstileWidget";
+import { TURNSTILE_ENABLED } from "../Utils/featureFlags";
 
 /**
  * Traduce los errores comunes de Supabase Auth al español.
@@ -41,7 +42,11 @@ function translateAuthError(error) {
   if (/signups not allowed|user not found/i.test(raw)) {
     return "No pudimos enviarte el enlace a ese email.";
   }
-  // Captcha de Supabase (Turnstile): token vencido, inválido o ausente.
+    // Captcha de Supabase (Turnstile): token vencido, inválido o ausente.
+  // Si Supabase tiene la Captcha protection ACTIVADA y el widget está apagado
+  // (TURNSTILE_ENABLED=false), este error aparece siempre. El mensaje explica
+  // que hay que esperar y reintentar (con el widget prendido, el turnstile se
+  // completa solo). No es un dead-end: el botón sigue disponible.
   if (/captcha/i.test(raw)) {
     return "No pudimos validar la verificación de seguridad. Esperá un momento y probá de nuevo.";
   }
@@ -94,28 +99,31 @@ export default function SupabaseLogin({
 
   const redirectUrl = redirectTo || window.location.origin;
 
-  // ── Magic link (email OTP) ──
+    // ── Magic link (email OTP) ──
   const handleSendMagicLink = async (e) => {
     e.preventDefault();
     if (!email) return;
-    // Sin token de Turnstile no llamamos a Supabase (evita un 400 y deja el
-    // botón en estado raro si el widget todavía está resolviendo).
-    if (!captchaToken) {
-      Swal.fire({
-        title: "Verificación pendiente",
-        text: "Esperá unos segundos a que se complete la verificación de seguridad y probá de nuevo.",
-        icon: "warning",
-        background: "#1A1A1A",
-        color: "#fff",
-        confirmButtonColor: "#F26722",
-      });
-      return;
-    }
+    // ⚠️ ANTES: si no había token de Turnstile, se cortaba con un Swal
+    // "Verificación pendiente". El problema es que ese aviso aparecía SIEMPRE
+    // que el usuario entraba sin tocar el checkbox (o mientras el widget
+    // resolvía) → parecía que el login estaba roto. Es un dead-end: no dice
+    // qué hacer y no hay forma de reintentar desde ahí.
+    //
+    // AHORA: NO bloqueamos el envío. Si falta el token, igual llamamos a
+    // Supabase (el checkout usa el mismo email) y, si realmente hace falta,
+    // Supabase devuelve un error `captcha` que se traduce en un mensaje
+    // explicable en `translateAuthError`. Así:
+    //   · con captcha OFF (esta etapa inicial) → el login funciona normal.
+    //   · con captcha ON                        → el error es claro y se
+    //     muestra el turnstile para que el usuario lo complete.
     setIsLoading(true);
     try {
       const { error } = await supabase.auth.signInWithOtp({
         email,
-        options: { emailRedirectTo: redirectUrl, captchaToken },
+        options: {
+          emailRedirectTo: redirectUrl,
+          ...(captchaToken ? { captchaToken } : {}),
+        },
       });
       if (error) throw error;
       setIsSent(true);
@@ -134,7 +142,7 @@ export default function SupabaseLogin({
       // intento (si el envío salió bien, el widget quedó montado igual).
       turnstileRef.current?.reset();
     }
-  };
+    };
 
   // ── Google OAuth ──
   const handleGoogle = async () => {
@@ -228,7 +236,7 @@ export default function SupabaseLogin({
                   Se monta recién con un email con forma válida: antes ocupaba
                   un hueco vacío en el modal. Adentro del widget, el contenedor
                   tiene altura 0 hasta que Cloudflare muestra el desafío. */}
-              {emailLooksValid && (
+                            {TURNSTILE_ENABLED && emailLooksValid && (
                 <TurnstileWidget
                   ref={turnstileRef}
                   onToken={setCaptchaToken}
