@@ -1096,7 +1096,7 @@ export default function WalletPage() {
                 </b>
               </p>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
-                Cashback: US$ {(cashback?.available ?? cashback?.balance ?? 0).toFixed(2)} · Reintegro por referidos: US$ {(rewardsSummary?.usable?.referralUsd ?? 0).toFixed(2)}
+                Cashback: US$ {(cashback?.available ?? cashback?.balance ?? 0).toFixed(2)} · Reintegro por afiliados: US$ {(rewardsSummary?.usable?.referralUsd ?? 0).toFixed(2)}
               </p>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-2">
                 Activá tu wallet para poder usar tus recompensas al comprar.
@@ -1692,8 +1692,8 @@ export default function WalletPage() {
               </div>
               <span className="font-bold text-sm dark:text-white">
                 {isApprovedReferrer
-                  ? "Recompensas por Referidos"
-                  : "Recompensas por enlace de referidos"}
+                  ? "Recompensas por Afiliados"
+                  : "Recompensas por enlace de afiliados"}
               </span>
             </div>
             {isApprovedReferrer ? (
@@ -1732,7 +1732,7 @@ export default function WalletPage() {
                     US$ {(rewardsSummary?.usable?.referralUsd ?? 0).toFixed(2)}
                   </p>
                   <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
-                    Reintegro por comprar con enlaces de referidos.
+                    Reintegro por comprar con enlaces de afiliados.
                   </p>
                 </div>
                 <div className="mt-auto pt-2 rounded-xl bg-[#F26722]/10 border border-[#F26722]/20 px-3 py-2 text-center">
@@ -1773,7 +1773,7 @@ export default function WalletPage() {
                 {[
                   { key: "all", label: "Todos" },
                   { key: "cashback", label: "Cashback" },
-                  { key: "referral", label: "Referidos" },
+                  { key: "referral", label: "Afiliados" },
                 ].map((opt) => (
                                     <button
                     key={opt.key}
@@ -1807,7 +1807,7 @@ export default function WalletPage() {
                   return (
                     <p className="text-sm text-zinc-400 dark:text-zinc-500 py-6 text-center">
                       {historySource === "referral"
-                        ? "Todavía no tenés recompensas por referidos."
+                        ? "Todavía no tenés recompensas por afiliados."
                         : historySource === "cashback"
                           ? "Todavía no tenés movimientos de cashback."
                           : "Todavía no tenés movimientos de recompensas."}
@@ -1847,7 +1847,7 @@ export default function WalletPage() {
                                     : "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400"
                                 }`}>
                                   {tx.source === "referral" ? <Users size={12} /> : <BadgePercent size={12} />}
-                                  {tx.source === "referral" ? "Referidos" : "Cashback"}
+                                  {tx.source === "referral" ? "Afiliados" : "Cashback"}
                                 </span>
                               </td>
                                                             <td className="px-4 py-2.5">
@@ -1934,7 +1934,7 @@ export default function WalletPage() {
               </div>
               <div>
                 <h3 className="font-black text-lg dark:text-white">
-                  Retirar {withdrawModal.source === "referral" ? "referidos" : "cashback"}
+                  Retirar {withdrawModal.source === "referral" ? "afiliados" : "cashback"}
                 </h3>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400">
                   Saldo disponible: US$ {withdrawModal.balance.toFixed(2)}

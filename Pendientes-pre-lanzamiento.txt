@@ -151,3 +151,27 @@ QUE SIGUE (post-lanzamiento)
   3, 11, 13, 17 y 18 (no se pudieron verificar end-to-end desde el repo).
 - Captura de garantia (#14/#19): NO se probo contra la cadena. Antes de usarla
   con plata real, probar en Base Sepolia y confirmar que el lock desaparece.
+- Se hicieron cambios en como se muestra el nombre del user en la pagina de perfil. probar y commitear.
+-En la pagina de perfil de la tienda, si tocamos los nombres de los users que dejaron
+reviews, nos lleva a https://mercadonero.com/user/undefined . yo dejaría solo el nombre sin enlace al perfil
+-al firmar el pago en crypto, en el modal de otp de crossmint, permite el ingreso de infinitos numeros. limitar a 9 y solo 9
+- cuando el admin aprueba o rechaza una publicacion, al menos una notificacion in app al seller
+- verificar limite en input de stock al cargar producto
+- al crear orden crypto al buyer le llega un mail de "Fondéa tu escrow USDT". mejorar eso, quitar la palabra "escrow"
+- al admin le llega cuando se crea la orden crypto: faltaría que avise cuando el comprador pagó, porque ese paso puede
+abandonarse.
+- el widget de envio en order detail tiene el input de correo y de numero de seguimiento queocupan todo el ancho. podrian ocupar una sola fila, al menos en desktop.
+- IDEA (a definir): el importador de Tiendanube que ya funciona para mi tienda podria
+  incorporarse al importador masivo de productos (boton 'Importar Tiendanube').
+  Falta resolver el tema de las imagenes. Anotado por el usuario en sesion elit.
+
+- IDEA (a definir): pagina comparativa "Mercado Nero vs Mercado Libre"
+  (/alternativa-a-mercado-libre o /vs/mercado-libre). Captura busquedas tipo
+  "mercadolibre vs", "alternativa a mercadolibre", "comision mercadolibre".
+  Requisitos para que sume: tabla HONESTA (donde ML gana: volumen, logistica,
+  cuotas, marca), comision 3% fija vs ~13-16%, cobro por adelantado/colateral,
+  compra protegida con escrow; FAQ + JSON-LD; fuente unica de copy + prerender
+  (misma receta que afiliadosContent / dropshipping-en-argentina).
+  NO usar logo de ML (marca) - solo texto comparativo informativo.
+  OJO: es jugada de largo plazo (SEO/autoridad), no palanca inmediata de ventas;
+  el embudo de compra sigue siendo la prioridad #1. Anotado 2026-12-21.

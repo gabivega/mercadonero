@@ -8,7 +8,7 @@ const desktopBanners = [
     image: "/assets/img/banner-desktop/gaming2.webp",
     title: "Todo en Gaming y Hardware",
     subtitle:
-      "Gran variedad con el mejor precio del país. Somos un marketplace orientado a tecnología, construido sobre blockchain.",
+      "Gran variedad con el mejor precio del país. Somos un marketplace exclusivo en tecnología, construido sobre blockchain.",
     button: "Comprar",
     // La compra grupal está FROZEN (SOCIAL_SELLING_ENABLED = false) y
     // /compras-grupales redirige, así que el CTA quedaba en un callejón sin
@@ -93,7 +93,7 @@ const mobileBanners = [
     image: "/assets/img/banner-desktop/gaming2.webp",
     title: "Todo en Gaming y Hardware",
     subtitle:
-      "Gran variedad con el mejor precio del país. Somos un marketplace orientado a tecnología, construido sobre blockchain.",
+      "Gran variedad con el mejor precio del país. Somos un marketplace exclusivo en tecnología, construido sobre blockchain.",
     button: "Comprar",
     // La compra grupal está FROZEN (SOCIAL_SELLING_ENABLED = false) y
     // /compras-grupales redirige, así que el CTA quedaba en un callejón sin

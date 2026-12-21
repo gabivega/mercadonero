@@ -21,6 +21,7 @@
 export const featuredProductIds = [
   '6b00b9b5f30fcac0884b7352',
   '6b00b9d2f30fcac0884b7e5d',
+  '6b00b9b4f30fcac0884b7328',
   '6b00b9cdf30fcac0884b7cac',
   '6b00b9aaf30fcac0884b6f1c',
   '6b00b9b3f30fcac0884b7299',
@@ -30,10 +31,10 @@ export const featuredProductIds = [
   '6b00b988f30fcac0884b60f3',
   '6b00b9e7f30fcac0884b854a',
   '6b00b9b2f30fcac0884b7240',
-  '6b00b9b1f30fcac0884b71c9',
   '6b00b9b5f30fcac0884b7389',
-  '6b00b9d3f30fcac0884b7e9f'
+  '6b00b9d3f30fcac0884b7e9f',
+  '6b00b9b6f30fcac0884b73c9'
 ];
 
 // Cantidad máxima a mostrar en el carousel. Si hay menos IDs, muestra menos.
-export const FEATURED_LIMIT = 12;
+export const FEATURED_LIMIT = 18;
