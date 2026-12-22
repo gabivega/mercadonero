@@ -35,6 +35,8 @@ import Product from "../models/Product.js";
 import mongoose from "mongoose";
 import { accentInsensitivePattern } from "../utils/slugify.js";
 import allCategories from "../categoriesWithSlugs.js";
+// FAQ del Home: fuente única compartida con el React (components/HomeFaq.jsx).
+import { HOME_FAQ_ITEMS } from "../../../frontend/src/data/homeFaqContent.js";
 
 // ── Dominio público (sin barra final). Misma variable que usa el sitemap. ──
 const SITE_URL = (process.env.SITE_URL || "https://mercadonero.com").replace(
@@ -277,6 +279,31 @@ const fmtPrice = (amount, currency = "ARS") => {
 // ══════════════════════════════════════════════════════════════════════════
 //  HANDLER: FICHA DE PRODUCTO  (GET /producto/:slug)
 // ══════════════════════════════════════════════════════════════════════════
+// ── SKU para JSON-LD (schema.org) ───────────────────────────────────────────
+// Google Search Console: "El valor del campo sku no es válido" cuando el SKU
+// trae espacios o símbolos raros. El importador de Elit copia
+// `codigo_producto` tal cual (ej. "FORCE GC300 W"), que es un nombre corto de
+// producto, no un código. Schema.org espera un identificador compacto.
+// Regla: si el sku no es "token-safe" (A-Z 0-9 _ - . sin espacios), probamos
+// con el codigo_alfa del proveedor; si tampoco sirve, caemos al id del doc
+// (siempre válido y único). El sku visible del producto NO se toca.
+const SKU_SAFE_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const schemaSku = (product) => {
+  const candidates = [
+    product.sku,
+    product.providerRef?.codigo_alfa,
+    product.providerRef?.codigo_producto,
+    String(product._id || ""),
+  ];
+  for (const c of candidates) {
+    const v = String(c || "").trim();
+    if (SKU_SAFE_RE.test(v)) return v;
+  }
+  // Último recurso: compactar espacios (aunque sea, deja de ser inválido).
+  const fallback = String(product.sku || product._id || "").trim().replace(/\s+/g, "-");
+  return fallback || String(product._id);
+};
+
 export const prerenderProduct = async (req, res) => {
   try {
     const { slug } = req.params;
@@ -324,7 +351,7 @@ export const prerenderProduct = async (req, res) => {
       "@context": "https://schema.org",
       "@type": "Product",
       name: product.name,
-      sku: product.sku || String(product._id),
+      sku: schemaSku(product),
       description: shortDescription,
       ...(mainImage ? { image: [mainImage] } : {}),
       ...(product.brand ? { brand: { "@type": "Brand", name: product.brand } } : {}),
@@ -415,6 +442,17 @@ export const prerenderHome = async (req, res) => {
       },
     };
 
+    // FAQPage: mismas preguntas/respuestas que el acordeón visible del Home.
+    const faqLd = {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: HOME_FAQ_ITEMS.map((f) => ({
+        "@type": "Question",
+        name: f.question,
+        acceptedAnswer: { "@type": "Answer", text: f.answer },
+      })),
+    };
+
     const listLd = {
       "@context": "https://schema.org",
       "@type": "ItemList",
@@ -438,6 +476,8 @@ ${products
   )
   .join("\n")}
 </ul>
+<h2>Preguntas frecuentes</h2>
+${HOME_FAQ_ITEMS.map((f) => `<h3>${escapeHtml(f.question)}</h3><p>${escapeHtml(f.answer)}</p>`).join("\n")}
 <a class="cta" href="${escapeHtml(`${SITE_URL}/search`)}">Ver todo el catálogo</a>
 `;
 
@@ -449,7 +489,7 @@ ${products
           "Mercado Nero: marketplace argentino con compra protegida, garantía de vendedores y envío a todo el país.",
         canonical,
         jsonLd,
-        bodyHtml: `${bodyHtml}<script type="application/ld+json">${jsonLdSafe(listLd)}</script>`,
+        bodyHtml: `${bodyHtml}<script type="application/ld+json">${jsonLdSafe(listLd)}</script><script type="application/ld+json">${jsonLdSafe(faqLd)}</script>`,
       }),
     );
   } catch (error) {

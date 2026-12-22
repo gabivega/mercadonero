@@ -2,6 +2,8 @@ import React from "react";
 import ProductCarousel from "../components/ProductCarousel";
 import BannerCarousel from "../components/BannerCarousel";
 import HowToBuy from "../components/HowToBuy";
+// FAQ del Home (al final): texto indexable + FAQPage JSON-LD para SEO/LLMs.
+import HomeFaq from "../components/HomeFaq";
 // DEMANDA INVERSA: carrusel de pedidos abiertos ("lo que la gente busca").
 // Se auto-oculta si no hay pedidos o si SOLICITUDES_ENABLED está apagada.
 import SolicitudesCarousel from "../components/SolicitudesCarousel";
@@ -174,6 +176,7 @@ export default function Home() {
             {/* <div className="max-w-2xl mx-auto w-full">
         <SocialPostFeed posts={posts} />
       </div> */}
+          <HomeFaq />
     </div>
   );
 }

@@ -100,6 +100,10 @@ anuncian en \`GET /api/agents\`.
 - [Inicio](${BASE_URL}/): Catálogo de productos.
 - [Productos](${BASE_URL}/search): Listado filtrable.
 - [Nosotros](${BASE_URL}/equipo): Cómo funciona Mercado Nero.
+- [Tienda online gratis](${BASE_URL}/tienda-online-gratis): Cómo crear una tienda online gratis en Argentina (0 costo mensual, 3% fija por venta).
+- [Marketing de afiliados](${BASE_URL}/marketing-de-afiliados): Qué es el marketing de afiliados y cómo empezar en Argentina.
+- [Programa de afiliados](${BASE_URL}/afiliados): Gana una comisión en USD por cada venta que generes.
+- [Vender](${BASE_URL}/vender): Cómo vender en Mercado Nero (comisión 3%, cobro por adelantado).
 
 ## Lo que un agente NO puede hacer todavía
 
@@ -168,6 +172,10 @@ ${AGENT_TRANSFER_PURCHASES_ENABLED ? "- **Comprar por transferencia bancaria**: 
 - [Inicio](${BASE_URL}/): Catálogo de productos.
 - [Productos](${BASE_URL}/search): Listado filtrable.
 - [Nosotros](${BASE_URL}/equipo): Cómo funciona Mercado Nero.
+- [Tienda online gratis](${BASE_URL}/tienda-online-gratis): Cómo crear una tienda online gratis en Argentina (0 costo mensual, 3% fija por venta).
+- [Marketing de afiliados](${BASE_URL}/marketing-de-afiliados): Qué es el marketing de afiliados y cómo empezar en Argentina.
+- [Programa de afiliados](${BASE_URL}/afiliados): Gana una comisión en USD por cada venta que generes.
+- [Vender](${BASE_URL}/vender): Cómo vender en Mercado Nero (comisión 3%, cobro por adelantado).
 
 ## Lo que un agente YA puede hacer
 - **Consultar el catalogo completo**: productos, precios, stock, categorias.
