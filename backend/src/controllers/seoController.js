@@ -78,7 +78,33 @@ export const getSitemap = async (req, res) => {
       }),
     );
 
-        // 2. Categorías raíces (`/c/<slug>`).
+        // 2. LANDINGS DE CONTENIDO (captación). Páginas estáticas con copy propio,
+    //    prerenderizadas para bots. Se listan acá porque son el destino de los
+    //    clusters de búsqueda de marca/nicho y sin esto Google tarda mucho en
+    //    descubrirlas (solo entraría por enlaces internos).
+    const contentPaths = [
+      "/vender",
+      "/afiliados",
+      "/dropshipping-en-argentina",
+      "/tienda-online-gratis",
+      "/marketing-de-afiliados",
+      "/ayuda",
+      "/ayuda/vender",
+      "/ayuda/comprar",
+      "/agentic-commerce",
+    ];
+    contentPaths.forEach((path) => {
+      urls.push(
+        urlTag({
+          loc: `${SITE_URL}${path}`,
+          lastmod: today,
+          changefreq: "weekly",
+          priority: "0.8",
+        }),
+      );
+    });
+
+        // 3. Categorías raíces (`/c/<slug>`).
     // ⚠️ `allCategories` es un ÁRBOL: cada categoría raíz tiene `slug` y sus
     // subcategorías también, pero `/c/<subslug>` NO es una ruta navegable del
     // front (los resultados trabajan sobre el slug raíz). Emitir las

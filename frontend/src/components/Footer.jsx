@@ -84,6 +84,16 @@ export default function Footer() {
                 </a>
               </li>
               <li>
+                <a href="/tienda-online-gratis" className="text-gray-600 dark:text-zinc-400 hover:text-[#F26722] dark:hover:text-[#F26722] transition-colors flex items-center gap-1.5">
+                  <HelpCircle className="w-3.5 h-3.5" /> Tienda online gratis
+                </a>
+              </li>
+              <li>
+                <a href="/marketing-de-afiliados" className="text-gray-600 dark:text-zinc-400 hover:text-[#F26722] dark:hover:text-[#F26722] transition-colors flex items-center gap-1.5">
+                  <HelpCircle className="w-3.5 h-3.5" /> Marketing de afiliados
+                </a>
+              </li>
+              <li>
                 <a href="/contacto" className="text-gray-600 dark:text-zinc-400 hover:text-[#F26722] dark:hover:text-[#F26722] transition-colors flex items-center gap-1.5">
                   <Mail className="w-3.5 h-3.5" /> Ayuda y contacto
                 </a>

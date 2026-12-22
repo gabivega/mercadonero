@@ -93,8 +93,8 @@ export const AFILIADOS_STEPS = [
   },
   {
     n: "5",
-    title: "Cobra tu comision",
-    body: "Cuando la venta se concreta y el comprador confirma la recepcion, la comision se acredita en tu saldo. El retiro se coordina manualmente con el equipo (hoy no hay pago on-chain instantaneo).",
+    title: "Cobra tu comisión",
+    body: "Cuando la venta se concreta y el comprador confirma la recepcion, la comision se acredita en tu saldo. Cuando querés, solicitas el retiro de los fondos.",
   },
 ];
 
@@ -109,11 +109,11 @@ export const AFILIADOS_HOWITWORKS = {
 
 // -- FAQ (usado por React y por el JSON-LD del prerender) -----------------
 export const AFILIADOS_FAQ = [
-  {
-    question: "Que es un afiliado en Mercado Nero y en que se diferencia de un referido?",
-    answer:
-      "Es lo mismo: un usuario que comparte el enlace de un producto y gana una comision en USD cuando la venta se concreta. Antes lo llamabamos 'sistema de referidos'; el programa es el mismo. Lo contamos aca como 'afiliados' porque es el termino que mas se usa para este tipo de negocio.",
-  },
+  // {
+  //   question: "Que es un afiliado en Mercado Nero y en que se diferencia de un referido?",
+  //   answer:
+  //     "Es lo mismo: un usuario que comparte el enlace de un producto y gana una comision en USD cuando la venta se concreta. Antes lo llamabamos 'sistema de referidos'; el programa es el mismo. Lo contamos aca como 'afiliados' porque es el termino que mas se usa para este tipo de negocio.",
+  // },
   {
     question: "Necesito invertir plata o comprar stock para ser afiliado?",
     answer:
@@ -170,4 +170,5 @@ export const AFILIADOS_LINKS = {
   afiliadosLanding: "/afiliados",
   venderLanding: "/vender",
   ayudaVender: "/ayuda/vender",
+  tiendaGratisLanding: "/tienda-online-gratis",
 };

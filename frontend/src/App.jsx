@@ -61,6 +61,8 @@ import SolicitudDetail from "./pages/SolicitudDetail";
 import MySolicitudes from "./pages/dashboard/MySolicitudes";
 import CrossmintOtpModal from "./components/CrossmintOtpModal";
 import Afiliados from "./pages/Afiliados";
+import TiendaOnlineGratis from "./pages/TiendaOnlineGratis";
+import MarketingDeAfiliados from "./pages/MarketingDeAfiliados";
 import DropshippingArgentina from "./pages/DropshippingArgentina";
 
 
@@ -130,6 +132,8 @@ export default function App() {
             <Route path="/referidos" element={<Navigate to="/afiliados/panel" replace />} />
             <Route path="/afiliados" element={<Afiliados />} />
             <Route path="/dropshipping-en-argentina" element={<DropshippingArgentina />} />
+          <Route path="/tienda-online-gratis" element={<TiendaOnlineGratis />} />
+          <Route path="/marketing-de-afiliados" element={<MarketingDeAfiliados />} />
             <Route element={<DashboardLayout />}>
               <Route path="perfil" element={<Profile />} />
               <Route path="billetera" element={<WalletPage />} />

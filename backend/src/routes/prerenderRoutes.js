@@ -37,6 +37,12 @@ import {
   prerenderAfiliados,
   prerenderDropshipping,
 } from "../services/prerenderAfiliadosPages.js";
+// Nuevas landings SEO: tienda gratis (cluster "tienda online gratis") y
+// marketing de afiliados (cluster "marketing de afiliados").
+import {
+  prerenderTiendaGratis,
+  prerenderMarketingAfiliados,
+} from "../services/prerenderTiendaGratisPages.js";
 
 const router = express.Router();
 
@@ -68,6 +74,10 @@ router.get("/ayuda/comprar", botLimit, prerenderAyudaComprar);
 // AFILIADOS / DROPSHIPPING: captura del término + redirección al programa real.
 router.get("/afiliados", botLimit, prerenderAfiliados);
 router.get("/dropshipping-en-argentina", botLimit, prerenderDropshipping);
+// TIENDA GRATIS / MARKETING DE AFILIADOS: captura de los clusters de busqueda
+// "tienda online gratis" y "marketing de afiliados" (ver datos en frontend).
+router.get("/tienda-online-gratis", botLimit, prerenderTiendaGratis);
+router.get("/marketing-de-afiliados", botLimit, prerenderMarketingAfiliados);
 // /referidos y /afiliados/panel son la MISMA vista (el panel del programa,
 // gateada tras login). /afiliados/panel no tiene HTML indexable; a los bots se
 // les responde 301 a /afiliados para que no indexen una vista privada.

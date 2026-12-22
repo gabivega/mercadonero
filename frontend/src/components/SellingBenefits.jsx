@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Link } from "react-router-dom";
 import { applyPageSeo } from "../Utils/seo";
 import {
   ArrowRight,
@@ -126,7 +127,25 @@ export default function SellingBenefits({ onWantToSell, showCta = true }) {
           No necesitás conocimientos técnicos: cualquiera puede comprar o
           vender en Mercado Nero.
         </p>
-        {showCta && onWantToSell && (
+        {/* ── Links internos (SEO): rutas relacionadas con vender ── */}
+      <div className="max-w-2xl mx-auto text-center space-y-1 pt-2">
+        <p className="text-xs text-gray-500 dark:text-zinc-400">
+          ¿Querés saber más?{" "}
+          <Link to="/tienda-online-gratis" className="font-bold text-[#F26722] hover:underline">
+            Tienda online gratis
+          </Link>{" "}
+          ·{" "}
+          <Link to="/afiliados" className="font-bold text-[#F26722] hover:underline">
+            Programa de afiliados
+          </Link>{" "}
+          ·{" "}
+          <Link to="/marketing-de-afiliados" className="font-bold text-[#F26722] hover:underline">
+            Marketing de afiliados
+          </Link>
+        </p>
+      </div>
+
+      {showCta && onWantToSell && (
           <div className="pt-2">
             <button
               onClick={onWantToSell}

@@ -344,6 +344,22 @@ export default function DropshippingArgentina() {
               Guía para vendedores: cómo funciona el colateral →
             </Link>
           </li>
+          <li>
+            <Link
+              to="/tienda-online-gratis"
+              className="font-bold text-[#F26722] hover:underline"
+            >
+              Tienda online gratis en Argentina: creá la tuya sin costos fijos →
+            </Link>
+          </li>
+          <li>
+            <Link
+              to="/marketing-de-afiliados"
+              className="font-bold text-[#F26722] hover:underline"
+            >
+              Marketing de afiliados: qué es y cómo empezar →
+            </Link>
+          </li>
         </ul>
       </section>
     </div>

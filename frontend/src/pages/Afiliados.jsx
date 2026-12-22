@@ -16,6 +16,7 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
+import FaqAccordion from "../components/FaqAccordion";
 import { applyPageSeo, SITE_ORIGIN } from "../Utils/seo";
 import { usePrivy } from "../Utils/authClient";
 import { useUserStore } from "../store/useUserStore";
@@ -55,7 +56,6 @@ export default function Afiliados() {
   const dbUser = useUserStore((s) => s.dbUser);
 
   // Acordeón de FAQ: índice abierto (null = todos cerrados).
-  const [openFaq, setOpenFaq] = useState(0);
 
   // SEO: title/description/canonical + JSON-LD FAQPage. El espejo con el prerender
   // vive en backend/src/services/prerenderContentPages.js, que construye su
@@ -286,41 +286,12 @@ export default function Afiliados() {
         <h2 className="text-xl md:text-3xl font-black tracking-tight text-gray-900 dark:text-white">
           Preguntas frecuentes
         </h2>
-        <div className="mt-5 space-y-3">
-          {AFILIADOS_FAQ.map((f, i) => {
-            const Icon = FAQ_ICONS[i % FAQ_ICONS.length];
-            const isOpen = openFaq === i;
-            return (
-              <div
-                key={f.question}
-                className="rounded-2xl border border-gray-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden"
-              >
-                <button
-                  type="button"
-                  onClick={() => setOpenFaq(isOpen ? null : i)}
-                  className="w-full flex items-center justify-between gap-4 p-4 md:p-5 text-left"
-                  aria-expanded={isOpen}
-                >
-                  <span className="flex items-center gap-3 font-bold text-sm md:text-base text-gray-900 dark:text-zinc-100">
-                    <Icon size={18} className="text-[#F26722] flex-shrink-0" />
-                    {f.question}
-                  </span>
-                  <ChevronDown
-                    size={18}
-                    className={`text-gray-400 flex-shrink-0 transition-transform ${
-                      isOpen ? "rotate-180 text-[#F26722]" : ""
-                    }`}
-                  />
-                </button>
-                {isOpen && (
-                  <div className="px-4 md:px-5 pb-5 -mt-1 text-sm text-gray-600 dark:text-zinc-400 leading-relaxed">
-                    {f.answer}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+        <FaqAccordion
+          items={AFILIADOS_FAQ}
+          defaultOpen={0}
+          icons={FAQ_ICONS}
+          idPrefix="faq-afiliados"
+        />
       </section>
 
       {/* ── LINK INTERNO CRUZADO ── */}
@@ -339,6 +310,31 @@ export default function Afiliados() {
         >
           Dropshipping en Argentina: todo lo que tenés que saber →
         </Link>
+      </section>
+
+      {/* ── LINKS INTERNOS CRUZADOS ── */}
+      <section className="mt-14 p-6 rounded-2xl border border-gray-100 dark:border-zinc-800 bg-gray-50 dark:bg-zinc-900">
+        <h2 className="text-base md:text-lg font-black text-gray-900 dark:text-white">
+          Seguí leyendo
+        </h2>
+        <ul className="mt-3 space-y-2 text-sm">
+          <li>
+            <Link
+              to="/marketing-de-afiliados"
+              className="font-bold text-[#F26722] hover:underline"
+            >
+              Marketing de afiliados en Argentina: qué es y cómo empezar →
+            </Link>
+          </li>
+          <li>
+            <Link
+              to="/tienda-online-gratis"
+              className="font-bold text-[#F26722] hover:underline"
+            >
+              Tienda online gratis en Argentina: creá la tuya sin costos fijos →
+            </Link>
+          </li>
+        </ul>
       </section>
 
       {/* ── CTA FINAL ── */}
