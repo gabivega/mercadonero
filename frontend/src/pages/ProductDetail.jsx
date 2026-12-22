@@ -105,10 +105,30 @@ const applyProductSeo = (product) => {
   // ── DATOS ESTRUCTURADOS (JSON-LD) ──
   // Permite a Google mostrar precio, disponibilidad y rating directamente en
   // los resultados de búsqueda (rich snippets), mejorando el CTR orgánico.
+  // SKU para JSON-LD: schema.org espera un identificador compacto. El
+  // importador de Elit copia "codigo_producto" tal cual (ej. "FORCE GC300 W",
+  // con espacios) y Google Search Console lo marca como inválido. Saneamos
+  // igual que el prerender del backend (ver prerenderService.js -> schemaSku).
+  const SKU_SAFE_RE = /^[A-Za-z0-9._-]{1,64}$/;
+  const schemaSku = (p) => {
+    const candidates = [
+      p?.sku,
+      p?.providerRef?.codigo_alfa,
+      p?.providerRef?.codigo_producto,
+      String(p?._id || ""),
+    ];
+    for (const c of candidates) {
+      const v = String(c || "").trim();
+      if (SKU_SAFE_RE.test(v)) return v;
+    }
+    return String(p?.sku || p?._id || "").trim().replace(/\s+/g, "-");
+  };
+
   const jsonLd = {
     "@context": "https://schema.org/",
     "@type": "Product",
     name: product.name,
+    sku: schemaSku(product),
     description: product.description,
     image: product.images?.map((i) => i.url) || [],
     brand: product.brand ? { "@type": "Brand", name: product.brand } : undefined,

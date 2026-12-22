@@ -134,6 +134,20 @@ const buildDescription = (elitProduct = {}, specs = []) => {
  * @param {{ images?: {url:string,isMain:boolean}[], markup?: number }} [opts]
  * @returns {Object} Campos listos para `new Product({...})`.
  */
+
+// SKU para publicación: preferimos el alfanumérico de Elit (token-safe, sin
+// espacios). El campo codigo_producto suele ser un nombre corto ("FORCE GC300
+// W") que Google marca como sku inválido en schema.org y que ensucia el match
+// por SKU en los syncs.
+const pickElitSku = (elitProduct) => {
+  const safe = (v) => /^[A-Za-z0-9._-]{1,64}$/.test(String(v || "").trim());
+  const producto = String(elitProduct.codigo_producto || "").trim();
+  const alfa = String(elitProduct.codigo_alfa || "").trim();
+  if (safe(producto)) return producto;
+  if (safe(alfa)) return alfa;
+  return producto || alfa || "";
+};
+
 export function elitToProduct(elitProduct = {}, opts = {}) {
   const { images = [], markup = DEFAULT_ELIT_MARKUP } = opts;
 
@@ -148,7 +162,7 @@ export function elitToProduct(elitProduct = {}, opts = {}) {
   return {
     name: String(elitProduct.nombre || elitProduct.detalle || '').trim(),
     brand: String(elitProduct.marca || '').trim() || 'Genérico',
-    sku: String(elitProduct.codigo_producto || elitProduct.codigo_alfa || '').trim(),
+    sku: pickElitSku(elitProduct),
     description: buildDescription(elitProduct, specs),
     price: finalPrice || 0,
     currency: 'ARS',

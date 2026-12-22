@@ -9,6 +9,20 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Markup por defecto sobre el costo del proveedor para el precio de venta.
+
+// SKU para publicación: preferimos el alfanumérico de Elit (token-safe, sin
+// espacios). El campo codigo_producto suele ser un nombre corto ("FORCE GC300
+// W") que Google marca como sku inválido en schema.org y que ensucia el match
+// por SKU en los syncs.
+const pickElitSku = (elitProduct) => {
+  const safe = (v) => /^[A-Za-z0-9._-]{1,64}$/.test(String(v || "").trim());
+  const producto = String(elitProduct.codigo_producto || "").trim();
+  const alfa = String(elitProduct.codigo_alfa || "").trim();
+  if (safe(producto)) return producto;
+  if (safe(alfa)) return alfa;
+  return producto || alfa || "";
+};
+
 export const DEFAULT_MARKUP = 0.20; // +20%
 
 /**
@@ -142,7 +156,7 @@ export const elitToProductForm = (elitProduct = {}, opts = {}) => {
     name: elitProduct.nombre || elitProduct.detalle || "",
     brand: elitProduct.marca || "",
     // SKU: usamos el código de producto de Elit como SKU de la publicación.
-    sku: elitProduct.codigo_producto || elitProduct.codigo_alfa || "",
+    sku: pickElitSku(elitProduct),
     description: description.trim(),
     price: finalPrice,
     currency: "ARS",
