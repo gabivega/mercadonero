@@ -95,6 +95,22 @@ Cada ficha tiene un bloque `application/ld+json` con `@type: Product`:
   modelos sin autorización.
 - Límite cortés: 60 requests por minuto por IP. El exceso devuelve `429`.
 
+## Paginas de contenido (para humanos que quieren vender, afiliarse o comprar)
+
+- /tienda-online-gratis : como crear una tienda online gratis en Argentina
+  (0 costo mensual, 3% fija por venta, cobro por adelantado).
+- /marketing-de-afiliados : que es el marketing de afiliados y como empezar
+  en Argentina (guia 2026).
+- /afiliados : programa de afiliados de Mercado Nero (comision en USD por
+  venta, sin invertir ni tener stock).
+- /dropshipping-en-argentina : dropshipping en Argentina explicado, y por que
+  el modelo de afiliado es la alternativa sin invertir.
+- /vender : como vender en Mercado Nero (comision 3%, cobro por adelantado,
+  condiciones y requisitos).
+
+Estas paginas las consumis igual que una ficha: se permiten citar con
+atribucion y enlace a la URL canonica.
+
 ## Contacto
 
 Para acuerdos de integración, acceso a datos o consultas sobre el catálogo:
