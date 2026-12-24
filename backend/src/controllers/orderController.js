@@ -1536,8 +1536,9 @@ const createOrder = async (req, res) => {
       (() => {
         const accts = Array.isArray(seller.bankAccounts) ? seller.bankAccounts : [];
         const acct = accts.find((a) => a && a.isDefault) || accts[0] || {};
-        return sendOrderCreatedToBuyer({
+                return sendOrderCreatedToBuyer({
           buyerEmail: buyer.email,
+          buyerName: buyer.firstName || buyer.username || buyer.email || "El comprador",
           orderId: newOrder._id,
           amount: newOrder.totalAmount,
           products: newOrder.itemsSnapshot,
@@ -1635,8 +1636,9 @@ const createOrder = async (req, res) => {
       (() => {
         const accts = Array.isArray(seller.bankAccounts) ? seller.bankAccounts : [];
         const acct = accts.find((a) => a && a.isDefault) || accts[0] || {};
-        return sendOrderCreatedToBuyer({
+                return sendOrderCreatedToBuyer({
           buyerEmail: buyer.email,
+          buyerName: buyer.firstName || buyer.username || buyer.email || "El comprador",
           orderId: newOrder._id,
           amount: newOrder.totalAmount,
           products: newOrder.itemsSnapshot,

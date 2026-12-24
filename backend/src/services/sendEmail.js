@@ -35,6 +35,7 @@ const buildProductsUl = (products) =>
  */
 export const sendOrderCreatedToBuyer = async ({
   buyerEmail,
+  buyerName,
   orderId,
   amount,
   products = [],
@@ -96,7 +97,7 @@ export const sendOrderCreatedToBuyer = async ({
       header: "🛒 <b>Nueva orden (transferencia)</b>",
       lines: [
         `#${shortOrderId} · $${amount} ARS`,
-        `Comprador: ${tgEsc(buyerName)}`,
+                `Comprador: ${tgEsc(buyerName || buyerEmail || "—")}`,
         `Vendedor: ${tgEsc(vendorName)}`,
       ],
       data: { orderId },
