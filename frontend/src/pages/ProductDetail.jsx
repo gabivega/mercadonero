@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -180,8 +180,13 @@ export default function ProductDetail() {
   const [loading, setLoading] = useState(true);
   const { setDirectPurchase } = useCartStore();
   const { addToCart, cart, updateQuantity } = useCartStore();
-  const dbUser = useUserStore((s) => s.dbUser);
+    const dbUser = useUserStore((s) => s.dbUser);
   const currentUserId = dbUser?._id;
+  // Web Share API: el navegador sólo permite un share a la vez. Si el sheet
+  // nativo anterior quedó abierto/pendiente, el siguiente navigator.share()
+  // rechaza con DOMException "An earlier share has not yet completed".
+  // Este flag evita el segundo intento mientras haya uno en curso.
+  const shareInFlightRef = useRef(false);
 
   useEffect(() => {
     const fetchProduct = async () => {
@@ -298,9 +303,46 @@ export default function ProductDetail() {
         navigate(`/checkout/${product.seller._id || product.seller}`);
   };
 
+    // Helpers de toast de compartir: reutilizan el mismo estilo en todos los
+  // caminos (share nativo / fallback portapapeles / error real).
+  const toastEnlaceCopiado = () =>
+    Swal.fire({
+      toast: true,
+      position: "top-end",
+      icon: "success",
+      title: "Enlace copiado",
+      showConfirmButton: false,
+      timer: 1800,
+      timerProgressBar: true,
+    });
+
+  const toastCompartirError = () =>
+    Swal.fire({
+      toast: true,
+      position: "top-end",
+      icon: "error",
+      title: "No se pudo compartir",
+      showConfirmButton: false,
+      timer: 2200,
+      timerProgressBar: true,
+    });
+
   // Compartir el ENLACE DIRECTO del producto (NO es el enlace de referidos:
-  // no lleva ?ref= ni beneficio asociado). Usa el Web Share API nativo en
-  // mobile si está disponible; si no, copia al portapapeles y avisa.
+  // no lleva ?ref= ni beneficio asociado). Usa el Web Share API nativo si
+  // el navegador lo soporta; si no, o si el share fue rechazado (porque ya
+  // había uno en curso, porque el permiso está bloqueado, etc.), cae al
+  // fallback de portapapeles.
+  //
+  // Reglas:
+  //  - Nunca llamar a navigator.share() si ya hay uno en curso. El navegador
+  //    rechaza con DOMException "An earlier share has not yet completed" que
+  //    NO es un error del usuario: es limiter del propio API. En vez de eso
+  //    copiamos el enlace, que es lo que el usuario quiere igual.
+  //  - AbortError (el usuario cerró el sheet nativo) NO es un error: no
+  //    mostramos nada.
+  //  - Cualquier otro error del share nativo tampoco se muestra como error:
+  //    intentamos el fallback de portapapeles.
+  //  - Sólo si el portapapeles también falla mostramos "No se pudo compartir".
   const handleShare = async () => {
     const shareUrl = productUrl(product);
     const shareData = {
@@ -308,35 +350,50 @@ export default function ProductDetail() {
       text: `Mirá ${product.name} en Mercado Nero`,
       url: shareUrl,
     };
-    try {
-      if (navigator.share) {
+
+    // 1) Intento de share nativo (sólo si no hay uno en curso).
+    if (
+      typeof navigator !== "undefined" &&
+      typeof navigator.share === "function" &&
+      !shareInFlightRef.current
+    ) {
+      shareInFlightRef.current = true;
+      try {
         await navigator.share(shareData);
         return;
+      } catch (err) {
+        // El usuario cerró el sheet nativo → no es un error.
+        if (err?.name === "AbortError") return;
+        // Cualquier otro error (InvalidStateError por share en curso,
+        // NotAllowedError por permiso, etc.) → caemos al fallback.
+        console.warn("navigator.share falló, usando fallback:", err?.name, err?.message);
+      } finally {
+        shareInFlightRef.current = false;
       }
-      // Fallback: copiar al portapapeles.
-      await navigator.clipboard.writeText(shareUrl);
-      Swal.fire({
-        toast: true,
-        position: "top-end",
-        icon: "success",
-        title: "Enlace copiado",
-        showConfirmButton: false,
-        timer: 1800,
-        timerProgressBar: true,
-      });
+    }
+
+    // 2) Fallback: copiar al portapapeles (o último recurso execCommand).
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      } else {
+        // Entornos sin Clipboard API (http, navegadores viejos): textarea
+        // temporal + execCommand como último recurso.
+        const ta = document.createElement("textarea");
+        ta.value = shareUrl;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        if (!ok) throw new Error("copy failed");
+      }
+      toastEnlaceCopiado();
     } catch (err) {
-      // Si el usuario cancela el share nativo, no es un error real.
-      if (err?.name === "AbortError") return;
-      console.error("Error al compartir:", err);
-      Swal.fire({
-        toast: true,
-        position: "top-end",
-        icon: "error",
-        title: "No se pudo compartir",
-        showConfirmButton: false,
-        timer: 2200,
-        timerProgressBar: true,
-      });
+      console.error("Error al copiar enlace del producto:", err);
+      toastCompartirError();
     }
   };
 

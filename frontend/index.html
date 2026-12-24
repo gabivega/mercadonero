@@ -14,7 +14,12 @@
     />
     <link rel="canonical" href="https://mercadonero.com/" />
 
-    <!-- Open Graph -->
+        <!-- Open Graph — home por defecto. El prerender del backend
+         (prerenderService.js) emite los mismos tags para bots con
+         og:image del producto y og:type "product" cuando corresponde.
+         ⚠️ og:image DEBE ser URL absoluta: X/Twitter descarta rutas
+         relativas y muestra el placeholder vacío si falta la meta. El
+         archivo vive en public/assets/img/ y se publica como /assets/img/. -->
     <meta property="og:site_name" content="Mercado Nero" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Mercado Nero | Comprá y vendé en Argentina" />
@@ -23,7 +28,15 @@
       content="Miles de productos nuevos y usados, con envío y compra protegida."
     />
     <meta property="og:url" content="https://mercadonero.com/" />
+    <meta property="og:image" content="https://mercadonero.com/assets/img/LOGO-MN-IG.png" />
+    <meta property="og:image:alt" content="Mercado Nero" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Mercado Nero | Comprá y vendé en Argentina" />
+    <meta
+      name="twitter:description"
+      content="Miles de productos nuevos y usados, con envío y compra protegida."
+    />
+    <meta name="twitter:image" content="https://mercadonero.com/assets/img/LOGO-MN-IG.png" />
     <script src="https://upload-widget.cloudinary.com/global/all.js" type="text/javascript"></script>
     <!-- ⚠️ NOINDEX ELIMINADO (2026-12): el sitio YA está online y tiene que
          poder indexarse. Este bloque reemplaza al viejo

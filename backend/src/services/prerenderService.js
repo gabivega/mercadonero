@@ -47,6 +47,16 @@ const SITE_URL = (process.env.SITE_URL || "https://mercadonero.com").replace(
 // ── Nombre comercial del sitio (para títulos y JSON-LD) ──────────────────
 const SITE_NAME = "Mercado Nero";
 
+// ── Imagen social por defecto (preview en X/Twitter, WhatsApp, Telegram) ──
+// Los previews de redes NO ejecutan JS: leen el HTML crudo que les sirve
+// Nginx (el prerender de acá). Si no hay `og:image`, X muestra el
+// placeholder vacío. Esta es la imagen que usamos cuando la página no tiene
+// una propia (home, categoría, páginas de contenido) — los productos usan su
+// foto principal. Es un PNG 1080x1080 (logo + nombre, el mismo de IG).
+// ⚠️ Un `og:image` debe ser URL ABSOLUTA apuntando al dominio público: X
+// descarta las rutas relativas.
+const DEFAULT_OG_IMAGE = `${SITE_URL}/assets/img/LOGO-MN-IG.png`;
+
 // ══════════════════════════════════════════════════════════════════════════
 //  DETECCIÓN DE BOTS
 // ══════════════════════════════════════════════════════════════════════════
@@ -219,11 +229,20 @@ const findVisibleProducts = async (filter = {}, limit = 24) => {
 // Es un HTML autónomo (no carga el bundle de React) porque su único fin es
 // ser leído por un bot: cargar 1MB de JS para un crawler es desperdicio y
 // empeora el TTFB medido por Google.
-const renderHtml = ({ title, description, canonical, ogImage, jsonLd, bodyHtml }) => {
+const renderHtml = ({ title, description, canonical, ogImage, ogType, jsonLd, bodyHtml }) => {
   // La ficha NO lleva "<meta robots noindex>": es contenido público indexable.
   // (Hoy el index.html del SPA tiene noindex global mientras el sitio no está
   // online; si saliera a producción sin quitarlo, los productos indexados por
   // esta vía dependerían solo de robots.txt. Ver nota en robots.txt.)
+  //
+  // ⚠️ og:image SIEMPRE presente: si la página no trae una propia (home,
+  // categoría, contenido) caemos al logo. Sin `og:image`, X/Twitter muestra
+  // un recuadro de imagen vacía en lugar de la tarjeta.
+  const socialImage = ogImage || DEFAULT_OG_IMAGE;
+  // og:type según la página: los productos son "product" (lo entiende el
+  // schema de Facebook/Open Graph), el resto "website". Si no se pasa,
+  // asumimos "website" para no publicar un home como si fuera un producto.
+  const socialType = ogType || "website";
   return `<!doctype html>
 <html lang="es-AR">
 <head>
@@ -236,12 +255,16 @@ const renderHtml = ({ title, description, canonical, ogImage, jsonLd, bodyHtml }
 <link rel="alternate" type="text/plain" href="/llms.txt" title="Agent API — llms.txt" />
 <link rel="alternate" type="application/json" href="/.well-known/ai-plugin.json" title="Agent API — manifest" />
 <meta property="og:site_name" content="${escapeHtml(SITE_NAME)}" />
-<meta property="og:type" content="product" />
+<meta property="og:type" content="${escapeHtml(socialType)}" />
 <meta property="og:title" content="${escapeHtml(title)}" />
 <meta property="og:description" content="${escapeHtml(description)}" />
 <meta property="og:url" content="${escapeHtml(canonical)}" />
-${ogImage ? `<meta property="og:image" content="${escapeHtml(ogImage)}" />` : ""}
+<meta property="og:image" content="${escapeHtml(socialImage)}" />
+<meta property="og:image:alt" content="${escapeHtml(SITE_NAME)}" />
 <meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="${escapeHtml(title)}" />
+<meta name="twitter:description" content="${escapeHtml(description)}" />
+<meta name="twitter:image" content="${escapeHtml(socialImage)}" />
 ${jsonLd ? `<script type="application/ld+json">${jsonLdSafe(jsonLd)}</script>` : ""}
 <style>
   body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:820px;margin:0 auto;padding:24px;line-height:1.5;color:#111}
@@ -395,6 +418,7 @@ ${product.location?.city ? `<p class="meta">Ubicación: ${escapeHtml([product.lo
         description: shortDescription || `${product.name} en ${SITE_NAME}. Compra protegida.`,
         canonical,
         ogImage: mainImage,
+        ogType: "product",
         jsonLd,
         bodyHtml,
       }),

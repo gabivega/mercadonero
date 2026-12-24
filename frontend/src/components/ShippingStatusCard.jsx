@@ -92,7 +92,7 @@ export default function ShippingStatusCard({ order, role, onUpdate }) {
     const handleConfirmArrival = async () => {
     const result = await Swal.fire({
       title: '<span class="font-black uppercase italic">¿Recibiste tu pedido?</span>',
-      text: "Confirmá solo si el producto está en tus manos y en las condiciones acordadas. Al confirmar, se inicia un período de seguridad antes de liberar los fondos al vendedor, durante el cual todavía podés reclamar si algo llegó mal.",
+      text: "Confirmá solo si el producto está en tus manos y en las condiciones acordadas. Al confirmar, se inicia un período de seguridad de 24hs antes de liberar los fondos al vendedor, durante el cual todavía podés reclamar si algo llegó mal.",
       icon: 'question',
       showCancelButton: true,
       confirmButtonColor: '#10b981', // Verde éxito
@@ -124,7 +124,7 @@ export default function ShippingStatusCard({ order, role, onUpdate }) {
           await Swal.fire({
             title: '¡RECEPCIÓN CONFIRMADA!',
             text:
-              'Gracias por confirmar. Se activó el período de protección de tu compra: durante las próximas horas todavía podés reclamar si el producto llegó dañado o equivocado. Luego se liberarán los fondos al vendedor.',
+              'Gracias por confirmar. Se activó el período de protección de tu compra: durante las próximas 24 horas todavía podés reclamar si el producto llegó dañado o equivocado. Luego se liberarán los fondos al vendedor.',
             icon: 'success',
             confirmButtonColor: '#F26722',
             customClass: { popup: 'rounded-[2.5rem]' },

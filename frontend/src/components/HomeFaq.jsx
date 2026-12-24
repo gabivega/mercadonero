@@ -1,14 +1,6 @@
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
-import {
-  BadgeCheck,
-  Bot,
-  Coins,
-  HandCoins,
-  ShieldCheck,
-  Store,
-  TrendingUp,
-} from "lucide-react";
+import { BadgeCheck } from "lucide-react";
 import FaqAccordion from "./FaqAccordion";
 import {
   HOME_FAQ_ITEMS,
@@ -30,9 +22,16 @@ import {
 // ⚠️ El JSON-LD FAQPage usa EXACTAMENTE las mismas preguntas y respuestas que
 //    están visibles en el DOM (FaqAccordion las renderiza siempre). Si una
 //    diverge, Google puede marcar el bloque como inválido.
+//
+// ⚠️ SIN iconos por pregunta (2026-12): el array de iconos estaba indexado
+//    por posición y el FAQ creció a 7 preguntas. Cada icono caía en la
+//    pregunta equivocada (TrendingUp sobre "comprar con cripto", Coins sobre
+//    dropshipping, y la 7ª repetía Bot por el `% icons.length`). Un icono que
+//    contradice el título es peor que no tener icono: FaqAccordion cae a
+//    CircleHelp (signo de pregunta) cuando no se le pasa `icons`. Si algún día
+//    se vuelven a poner, tiene que ser como CAMPO de cada ítem del FAQ y no
+//    como array paralelo, así no se desalinea al agregar preguntas.
 // ─────────────────────────────────────────────────────────────────────────────
-
-const FAQ_ICONS = [Bot, Store, HandCoins, ShieldCheck, TrendingUp, Coins];
 
 export default function HomeFaq() {
   useEffect(() => {
@@ -80,7 +79,6 @@ export default function HomeFaq() {
       <FaqAccordion
         items={HOME_FAQ_ITEMS}
         defaultOpen={0}
-        icons={FAQ_ICONS}
         idPrefix="home-faq"
       />
 

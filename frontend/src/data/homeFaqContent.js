@@ -30,15 +30,15 @@ export const HOME_FAQ_ITEMS = [
   {
     question: "¿Qué es Mercado Nero y en qué se diferencia de otros marketplaces?",
     answer:
-      "Mercado Nero es un marketplace orientado a productos de tecnología, basado en blockchain. Tenemos muchas funciones que nos hacen totalmente diferentes al resto: Comisiones ultra bajas, pagos híbridos (transferencia bancaria o criptomonedas en USDC) con proteccion al comprador, posibilidad de que los vendedores cobren sus ventas por adelantado, sistema de marketing de afiliados en dólares, sistema de demanda inversa, y estamos preparados para el comercio agentico desde el día 0.", 
+      "Mercado Nero es un marketplace orientado a productos de tecnología, basado en blockchain. Tenemos muchas funciones que nos hacen totalmente diferentes al resto: Comisiones ultra bajas, pagos híbridos (transferencia bancaria o criptomonedas en USDC) con proteccion al comprador, posibilidad de que los vendedores cobren sus ventas por adelantado, sistema de marketing de afiliados en USD, sistema de demanda inversa, y estamos preparados para el comercio agentico desde el día 0.", 
   },
   {
     question: "¿Es Mercado Nero una alternativa a Mercado Libre para vender y comprar?",
     answer:
-      "Sí. Mercado Nero es una plataforma alternativa a Mercado Libre, ya que es un marketplace multi vendedor que protege las transacciones entre vendedor y comprador. Es decir, no es otro sitio mas de avisos clasificados. Es una alternativa pensada para tiendas y vendedores de productos que buscan comisiones mas bajas, seguridad, mayor rentabilidad y los demás beneficios que ofrece la plataforma.",
+      "Sí. Mercado Nero es una plataforma alternativa a Mercado Libre, ya que es un marketplace multi vendedor que protege las transacciones entre vendedores y compradores. Es decir, no es otro sitio mas de avisos clasificados. Es una alternativa pensada para tiendas y vendedores de productos que buscan comisiones mas bajas, seguridad, mayor rentabilidad y los demás beneficios que ofrece la plataforma.",
   },
   {
-    question: "¿Cómo funciona el cobro por adelantado para vendedores?¿ Puedo vender sin tener stock propio?",
+    question: "¿Cómo funciona el cobro por adelantado para vendedores? ¿Puedo vender sin tener stock propio?",
     answer:
       "Una de las funciones mas importantes y únicas de Mercado Nero es que permite la posibilidad de cobrar las ventas ANTES de despachar. Cuando entra una orden, el comprador paga por transferencia bancaria al CBU/CVU/alias del vendedor y el vendedor recibe el dinero antes de despachar. Para que el comprador esté protegido, el vendedor tiene bloqueado en un contrato inteligente un saldo en garantía en USDC equivalente al 100% del importe: se libera cuando la venta termina bien y queda retenido si hay una disputa.",
   },
@@ -46,6 +46,11 @@ export const HOME_FAQ_ITEMS = [
     question: "¿Es seguro comprar productos nuevos o usados en Mercado Nero?",
     answer:
       "Sí. Todas las ordenes que se crean están protegidas, incluso cuando se paga por transferencia bancaria antes de que el vendedor siquiera despache el producto: Se le congela el monto equivalente a la orden en un contrato inteligente en USDC, y se le libera recién cuando el comprador confirma la recepción. Si el producto no llega o no coincide con lo publicado, el comprador puede abrir una disputa y un moderador revisa el caso. En caso de intento de estafa, el vendedor perdería su deposito en garantía.",
+  },
+  {
+    question: "¿Cómo se puede comprar con criptomonedas?",
+    answer:
+      "El proceso es súper simple y no requiere conocimientos previos. En la seccion de billetera, activas la tuya (no tiene costo) y depositas USDC desde cualquier billetera virtual o App que permita enviar USDC como Binance, Belo, Lemon, Fiwind, Bitso, entre otras (por ahora solo red BASE habilitada). Una vez que tengas saldo para comprar, en el checkout elegis USDC como medio de pago y la plataforma calcula el monto total a depositar en el contrato inteligente correspondiente a esa compra. Cuando recibas el producto, el pago se le acredita al vendedor. Si tenes un problema, podes abrir una disputa y un moderador revisará el caso.",
   },
   {
     question: "¿Puedo hacer dropshipping o ganar comisiones vendiendo sin stock propio?",
