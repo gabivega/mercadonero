@@ -608,21 +608,7 @@ export default function OrderDetail() {
         </div>
       </div>
 
-                        {/* Estado de espera de colateral (vendedor sin garantía suficiente) */}
-      {order.status === "awaiting_collateral" && (
-        <CollateralHoldCard order={order} role={role} onUpdate={fetchOrder} />
-      )}
-
-      {/* ── GARANTÍA DEL VENDEDOR (colateral on-chain) ──
-          Widget de transparencia: muestra el monto congelado en el contrato
-          inteligente con el enlace a la tx real en el explorador. El checkout
-          promete "compra protegida por garantía en colateral" y linkea acá,
-          así que esta tarjeta es el respaldo verificable de esa promesa.
-          Se oculta en estados en los que ya no tiene sentido (expired) y el
-          componente mismo se oculta si no hubo lock real (bypass). */}
-      {["pending_payment", "verifying_payment", "paid", "shipped", "reception_confirmed", "completed"].includes(
-        order.status,
-      ) && <CollateralGuaranteeCard order={order} role={role} />}
+    
 
                         {/* Botón para comunicarse con la otra parte + acceso a su perfil */}
       <section className="bg-white dark:bg-[#121212] p-4 md:p-5 rounded-2xl border dark:border-zinc-800 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
@@ -787,6 +773,22 @@ export default function OrderDetail() {
               />
             </section>
           )}
+
+        {/* Estado de espera de colateral (vendedor sin garantia suficiente) */}
+        {order.status === "awaiting_collateral" && (
+          <CollateralHoldCard order={order} role={role} onUpdate={fetchOrder} />
+        )}
+
+        {/* -- GARANTIA DEL VENDEDOR (colateral on-chain) --
+            Widget de transparencia: muestra el monto congelado en el contrato
+            inteligente con el enlace a la tx real en el explorador. El checkout
+            promete "compra protegida por garantia en colateral" y linkea aca,
+            asi que esta tarjeta es el respaldo verificable de esa promesa.
+            Se oculta en estados en los que ya no tiene sentido (expired) y el
+            componente mismo se oculta si no hubo lock real (bypass). */}
+        {["pending_payment", "verifying_payment", "paid", "shipped", "reception_confirmed", "completed"].includes(
+          order.status,
+        ) && <CollateralGuaranteeCard order={order} role={role} />}
 
           {/* Pago cripto CERRADO: la operación ya se cerró (recepción confirmada,
               completada, cancelada o expirada). Mostramos un resumen final
