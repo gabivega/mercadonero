@@ -14,8 +14,9 @@ import LoadingSpinner from "./LoadingSpinner";
  *
  * - VENDEDOR: ve un countdown y puede (a) ir a depositar su garantía y
  *   (b) pulsar "Deposité, activar orden" cuando ya depositó.
- * - COMPRADOR: ve que el vendedor está depositando y puede cancelar la espera
- *   para buscar este producto en otro vendedor.
+ * - COMPRADOR: ve que el vendedor está depositando y solo espera. NO puede
+ *   cancelar la espera (decisión de producto 23/12): ofrecer "buscar en otro
+ *   vendedor" generaba cancelaciones. El plazo de 15 min corre igual.
  *
  * Props:
  *   order  : la orden (debe tener status "awaiting_collateral")
@@ -82,20 +83,19 @@ export default function CollateralHoldCard({ order, role = "buyer", onUpdate }) 
     }
   };
 
+  // Solo el VENDEDOR puede rechazar la venta.
+  // DECISION 23/12: al COMPRADOR le sacamos el boton de cancelar la espera
+  // (ofrecer "buscar en otro vendedor" generaba cancelaciones). El comprador
+  // espera el plazo de 15 min, que corre igual.
   const handleCancelHold = async () => {
+    if (role !== "seller") return;
     const confirm = await Swal.fire({
       icon: "warning",
-      title:
-        role === "seller"
-          ? "¿Rechazar esta venta?"
-          : "¿Buscar en otro vendedor?",
+      title: "¿Rechazar esta venta?",
       text:
-        role === "seller"
-          ? "Si no podés cubrir esta garantía, rechazá la venta para que el comprador pueda buscar este producto en otro vendedor de inmediato, en vez de esperar a que expire la orden."
-          : "Cancelarás esta espera y podrás buscar este producto en otro vendedor. No se te descontará nada.",
+        "Si no podés cubrir esta garantía, rechazá la venta para que el comprador pueda buscar este producto en otro vendedor de inmediato, en vez de esperar a que expire la orden.",
       showCancelButton: true,
-      confirmButtonText:
-        role === "seller" ? "Sí, rechazar venta" : "Sí, buscar otro",
+      confirmButtonText: "Sí, rechazar venta",
       cancelButtonText: "Cancelar",
       confirmButtonColor: "#F26722",
       cancelButtonColor: isDark ? "#27272a" : "#6b7280",
@@ -113,18 +113,10 @@ export default function CollateralHoldCard({ order, role = "buyer", onUpdate }) 
       Swal.fire({
         icon: "success",
         title: "Espera liberada",
-        text:
-          role === "seller"
-            ? "Rechazaste la venta. El comprador fue notificado y podrá buscar este producto en otro vendedor."
-            : "Podés buscar este producto en otro vendedor.",
+        text: "Rechazaste la venta. El comprador fue notificado y podrá buscar este producto en otro vendedor.",
         confirmButtonColor: "#3483fa",
       });
-      if (role === "buyer") {
-        // Volver a la lista de compras / carrito
-        navigate("/compras");
-      } else {
-        onUpdate?.();
-      }
+      onUpdate?.();
     } catch (error) {
       Swal.fire({
         icon: "error",
@@ -136,7 +128,6 @@ export default function CollateralHoldCard({ order, role = "buyer", onUpdate }) 
       setLoading(false);
     }
   };
-
   const goToWallet = () => navigate("/billetera");
 
   return (

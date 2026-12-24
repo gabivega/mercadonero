@@ -1873,6 +1873,19 @@ if (!authenticated ||  !dbUser ) {
                         </p>
                       </div>
                     </div>
+                  ) : orderShipsFree ? (
+                    <div className="flex items-start gap-3 p-4 rounded-2xl border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/10">
+                      <Truck className="text-green-600 dark:text-green-400 shrink-0 mt-0.5" size={18} />
+                      <div>
+                        <p className="text-sm font-semibold text-green-700 dark:text-green-400">
+                          Envío GRATIS
+                        </p>
+                        <p className="text-xs text-green-700/80 dark:text-green-400/80">
+                          El flete de tu pedido lo cubre el vendedor. No tenés
+                          que abonar nada por el envío.
+                        </p>
+                      </div>
+                    </div>
                   ) : (
                     <div className="flex items-start gap-3 p-4 rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10">
                       <Truck className="text-amber-500 shrink-0 mt-0.5" size={18} />
