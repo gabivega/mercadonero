@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -178,6 +178,48 @@ export default function ProductDetail() {
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  // -- TERMINOS PARA EL CARRUSEL DE SIMILARES ------------------------------
+  // Antes el carrusel de 'Productos similares' traia 12 productos de la
+  // misma CATEGORIA al azar. En computacion hay ~677 productos, asi que un
+  // monitor podia terminar mostrando teclados.
+  //
+  // Ahora derivamos terminos del NOMBRE del producto (ej: 'Monitor Samsung
+  // 24 IPS' devuelve ['monitor','samsung']) y se los pasamos al backend con
+  // nameIn: deja solo productos cuyo nombre contenga alguno de esos
+  // terminos (ver productController.js:760). El carrusel ademas va con
+  // random para no mostrar siempre los mismos.
+  //
+  // Reglas del derivado:
+  //   - Sacamos palabras genericas (de/para/con/y, plus/pro/new/gb/4k).
+  //   - Nos quedamos con las 3 mas largas (las mas especificas).
+  //   - Si el nombre no deja nada util, devolvemos undefined y el carrusel
+  //     cae al filtro solo por categoria (comportamiento anterior).
+  const relatedNameTerms = useMemo(() => {
+    const raw = String(product?.name || "");
+    if (!raw) return undefined;
+
+    const STOP = new Set([
+      "de", "del", "para", "con", "sin", "y", "e", "o", "en", "por",
+      "nuevo", "nueva", "usado", "usada", "original", "compatible",
+      "gamer", "gaming", "professional", "profesional", "plus", "pro",
+      "max", "mini", "new", "edition", "inch", "pulgada", "pulgadas",
+      "gb", "tb", "mb", "ghz", "mhz", "hz", "mm", "cm", "ml",
+    ]);
+
+    const palabras = raw
+      .toLowerCase()
+      .replace(/[^a-z0-9\u00e1\u00e9\u00ed\u00f3\u00fa\u00f1\s-]+/g, " ")
+      .split(/[\s-]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 3 && !STOP.has(s) && !/^\d+$/.test(s));
+
+    if (palabras.length === 0) return undefined;
+
+    const unicas = Array.from(new Set(palabras));
+    return unicas.sort((a, b) => b.length - a.length).slice(0, 3);
+  }, [product?.name]);
+
   const { setDirectPurchase } = useCartStore();
   const { addToCart, cart, updateQuantity } = useCartStore();
     const dbUser = useUserStore((s) => s.dbUser);
@@ -1031,6 +1073,8 @@ export default function ProductDetail() {
             title="Productos similares"
             category={product.category}
             sectionId="related"
+            random
+            nameIn={relatedNameTerms}
           />
         </div>
 

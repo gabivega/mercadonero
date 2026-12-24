@@ -114,6 +114,25 @@ export default function ProductCarousel({ title, category, subCategory, sectionI
         // (más recientes primero).
         const ordered = random ? shuffle(filtered) : filtered;
 
+
+        // FALLBACK: si el filtro por `nameIn` no dejo NADA (p.ej. un
+        // producto cuyo nombre no comparte palabras con el resto del
+        // catalogo), reintentamos SIN terminos para no dejar la seccion
+        // vacia. Solo aplica cuando hay nameIn: los carruseles tematicos
+        // del Home (Placas de Video) si quieren quedarse vacios.
+        if (nameIn && ordered.length === 0) {
+          const respFb = await axios.get(
+            `${import.meta.env.VITE_SERVER_URL}/api/product/products`,
+            { params: { category, subCategory, limit: 20 } },
+          );
+          const fb = respFb.data.products || [];
+          const fbFiltered = dbUser?._id
+            ? fb.filter((p) => (p.seller?._id || p.seller) !== dbUser._id)
+            : fb;
+          setProducts(fbFiltered.slice(0, 12));
+          return;
+        }
+
         setProducts(ordered.slice(0, 12)); // Nos quedamos con los 12 finales
       } catch (error) {
         console.error("Error:", error);
