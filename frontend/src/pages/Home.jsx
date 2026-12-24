@@ -176,6 +176,16 @@ export default function Home() {
             {/* <div className="max-w-2xl mx-auto w-full">
         <SocialPostFeed posts={posts} />
       </div> */}
+      {/* OTRAS CATEGORIAS (productos no tech, cajon `otras-categorias`).
+          Va AL FINAL a proposito: es el comodin para lo que no entra en
+          los rubros habilitados. Se auto-oculta si no hay productos. */}
+      <ProductCarousel
+        title="Otras categorías"
+        category="otras-categorias"
+        sectionId="otras-categorias"
+        exploreTo="/c/otras-categorias"
+      />
+
           <HomeFaq />
     </div>
   );

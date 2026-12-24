@@ -156,6 +156,30 @@ export const LAUNCH_CATEGORIES = [
       "seguridad-para-el-hogar",
     ],
   },
+  {
+    // ── OTRAS CATEGORÍAS (comodín para productos NO tecnológicos) ──
+    //
+    // Decisión 23/12: queremos poder listar productos no-tech (que hoy no
+    // entran en ningún rubro habilitado) sin abrir 30 categorías enteras.
+    // En vez de crear un rubro nuevo inventado, usamos el "cajón" que ya
+    // existe en el catálogo: `otras-categorias` (id MN1953), con la
+    // subcategoría genérica `otros` (MN3530).
+    //
+    // Por qué el CAJÓN y no una categoría propia: `allCategories.js` es la
+    // fuente de nombres/slugs del menú y del formulario; inventar un slug
+    // dejaría productos huérfanos en el menú. Con este objeto, el vendedor
+    // puede publicar algo no-tech eligiendo "Otras categorías → Otros", y
+    // el producto queda agrupado junto al resto de lo no-tech.
+    //
+    // Solo se habilita la subcategoría genérica `otros`: las otras 11
+    // (adultos, esoterismo, insumos para tatuajes, etc.) son de nicho y
+    // NO se abren en esta etapa.
+    //
+    // ⚠️ Ver en el Home: el carrusel "Otras categorías" se muestra al final
+    // y trae los productos de este slug (ver Home.jsx).
+    slug: "otras-categorias",
+    subcategories: ["otros"],
+  },
 ];
 
 // ---------------------------------------------------------------------------
