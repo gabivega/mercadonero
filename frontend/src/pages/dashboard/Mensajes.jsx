@@ -87,9 +87,21 @@ export default function Mensajes() {
   const otherParticipant = (conversation) =>
     conversation?.participants?.find((p) => p._id !== meId) || null;
 
-  const activeOther = activeConversation
+        const activeOther = activeConversation
     ? otherParticipant(activeConversation)
     : null;
+
+  // ── AVISO DE SEGURIDAD PARA EL COMPRADOR (chat de orden) ──
+  // Fijo en la ventana de chat, arriba del hilo. Solo para el COMPRADOR
+  // (no lo ve el vendedor, que no tiene por qué "no cobrar por fuera").
+  // Lo comparamos contra el seller de la orden. Si el dato falta (conversación
+  // mínima sin datos), no mostramos el aviso: preferible no mostrarlo que
+  // mostrarlo a la persona equivocada.
+  const activeOrderSellerId = activeConversationData?.order?.sellerId || null;
+  const isBuyerInOrderChat =
+    activeConversationData?.kind === "order_chat" &&
+    !!activeOrderSellerId &&
+    String(meId) !== String(activeOrderSellerId);
 
   const handleSend = async (e) => {
     e.preventDefault();
@@ -283,6 +295,25 @@ export default function Mensajes() {
                     </p>
                   </div>
                 </div>
+
+                                                {/* AVISO DE SEGURIDAD FIJO (solo comprador, chat de orden).
+                    Va arriba del hilo para que esté SIEMPRE visible mientras
+                    scrollea. El comprador no debe transferir si no creó la
+                    orden: sin orden la plataforma no puede cubrirlo. */}
+                {isBuyerInOrderChat && (
+                  <div
+                    role="alert"
+                    className="px-4 py-2.5 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900/50 flex items-start gap-2"
+                  >
+                    <span aria-hidden="true" className="text-amber-500 font-black text-sm leading-5">⚠</span>
+                    <p className="text-[11px] md:text-xs text-amber-800 dark:text-amber-200 leading-snug">
+                      <b className="uppercase tracking-wide">Importante:</b> nunca
+                      transfieras al vendedor sin haber creado la orden en la
+                      plataforma. La compra protegida sólo aplica a pagos hechos
+                      dentro de la plataforma.
+                    </p>
+                  </div>
+                )}
 
                 {/* Mensajes */}
                 <div

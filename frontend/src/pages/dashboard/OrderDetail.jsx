@@ -34,6 +34,7 @@ import CancelOrderAction from "../../components/CancelOrderAction";
 import LoadingSpinner from "../../components/LoadingSpinner";
 import OrderRatings from "../../components/OrderRatings";
 import CollateralHoldCard from "../../components/CollateralHoldCard";
+import CollateralGuaranteeCard from "../../components/CollateralGuaranteeCard";
 import CashbackBadge from "../../components/CashbackBadge";
 import CryptoPaymentModal from "../../components/CryptoPaymentModal";
 import { formatMoney } from "../../Utils/currencyFormatter";
@@ -281,6 +282,18 @@ export default function OrderDetail() {
   };
 
   const isMeSeller = role === "seller";
+  // ── MOTIVO DE LA EXPIRACIÓN ──
+  // Una orden puede expirar por dos causas distintas y el mensaje tiene que
+  // ser el correcto (el bug viejo mostraba siempre "falta de pago"):
+  //   1. El VENDEDOR no depositó su colateral en el plazo (hold vencido)
+  //      → `collateralHold.status === "expired"` (lo pone expireCollateralHold).
+  //   2. El COMPRADOR no pagó/notificó en el plazo (pending_payment vencida)
+  //      → lo pone orderCleanup.
+  // El statusHistory trae el motivo en texto, pero el campo estructurado es
+  // más robusto (no depende de cambiar el wording de un comment).
+  const expiredBySeller =
+    order.status === "expired" && order.collateralHold?.status === "expired";
+
   const counterpartyRaw = isMeSeller ? order.buyer : order.seller;
   const counterpartyId = otherUserId; // ya calculado como id de la contraparte
   // ⚠️ ÓRDENES DE AGENTE IA: llegan con `buyer: null` y un `buyerSnapshot`
@@ -530,7 +543,7 @@ export default function OrderDetail() {
           Volver a mis ordenes
         </h4>
       )}
-      {/* 1. Línea de Tiempo / Status */}
+            {/* 1. Línea de Tiempo / Status */}
       <div className="bg-white dark:bg-[#121212] p-6 rounded-2xl border dark:border-zinc-800">
                 <div className="flex flex-wrap justify-between gap-4">
        {order.status === "awaiting_collateral" ? (
@@ -542,7 +555,9 @@ export default function OrderDetail() {
               Esperando garantía del vendedor
             </p>
             <p className="text-[9px] text-gray-500 dark:text-gray-400 text-center max-w-xs">
-              El vendedor debe depositar su garantía para proteger tu compra.
+              {isMeSeller
+                ? "Depositá tu garantía para activar la orden y no perder la venta."
+                : "Estamos asegurando la garantía de tu orden. Te avisaremos cuando el vendedor la confirme."}
             </p>
           </div>
         ) : order.status !== "expired" ? steps.map((step, index) => (
@@ -571,7 +586,9 @@ export default function OrderDetail() {
               <AlertCircle size={20} />
             </div>
             <p className="text-[10px] font-bold uppercase text-center text-red-500">
-              Orden expirada por no completarse el pago dentro del plazo establecido.
+              {expiredBySeller
+                ? "Orden expirada: el vendedor no pudo garantizarla a tiempo."
+                : "Orden expirada por no completarse el pago dentro del plazo establecido."}
             </p>
             <p className="text-[9px] text-gray-500 dark:text-gray-400 text-center">
               {order.expiresAt ? new Date(order.expiresAt).toLocaleDateString('es-AR', {
@@ -582,14 +599,30 @@ export default function OrderDetail() {
                 minute: '2-digit'
               }) : 'Fecha no disponible'}
                         </p>
+            {expiredBySeller && (
+              <p className="text-[9px] text-gray-500 dark:text-gray-400 text-center max-w-xs">
+                No se te cobró nada. Podés intentarlo de nuevo o buscar este producto en otro vendedor.
+              </p>
+            )}
           </div>}
         </div>
       </div>
 
-            {/* Estado de espera de colateral (vendedor sin garantía suficiente) */}
+                        {/* Estado de espera de colateral (vendedor sin garantía suficiente) */}
       {order.status === "awaiting_collateral" && (
         <CollateralHoldCard order={order} role={role} onUpdate={fetchOrder} />
       )}
+
+      {/* ── GARANTÍA DEL VENDEDOR (colateral on-chain) ──
+          Widget de transparencia: muestra el monto congelado en el contrato
+          inteligente con el enlace a la tx real en el explorador. El checkout
+          promete "compra protegida por garantía en colateral" y linkea acá,
+          así que esta tarjeta es el respaldo verificable de esa promesa.
+          Se oculta en estados en los que ya no tiene sentido (expired) y el
+          componente mismo se oculta si no hubo lock real (bypass). */}
+      {["pending_payment", "verifying_payment", "paid", "shipped", "reception_confirmed", "completed"].includes(
+        order.status,
+      ) && <CollateralGuaranteeCard order={order} role={role} />}
 
                         {/* Botón para comunicarse con la otra parte + acceso a su perfil */}
       <section className="bg-white dark:bg-[#121212] p-4 md:p-5 rounded-2xl border dark:border-zinc-800 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">

@@ -155,7 +155,7 @@ export default function CollateralHoldCard({ order, role = "buyer", onUpdate }) 
             {role === "seller" ? "Venta en espera por garantía" : "Esperando que el vendedor deposite su garantía de protección de compra"}
           </h3>
 
-          <p className="text-sm text-zinc-600 dark:text-zinc-300 mt-2">
+                    <p className="text-sm text-zinc-600 dark:text-zinc-300 mt-2">
             {role === "seller" ? (
               <>
                 El comprador quiere comprarte por{" "}
@@ -164,8 +164,12 @@ export default function CollateralHoldCard({ order, role = "buyer", onUpdate }) 
               </>
             ) : (
               <>
-                El vendedor tiene 15 minutos para depositar la proteccion de tu compra. <br/>
-                Cuando deposite, te mostraremos los datos bancarios para que realices la transferencia.
+                El vendedor tiene 15 minutos para depositar la protección de tu compra. <br />
+                Cuando la garantía esté asegurada, <b>te mostraremos los datos bancarios del vendedor para que realices la transferencia</b>.
+                <br />
+                <span className="text-zinc-500 dark:text-zinc-400">
+                  Si te pasaron datos bancarios por mensaje directo, no transfieras hasta que te lo indiquemos.
+                </span>
               </>
             )}
           </p>
@@ -208,27 +212,28 @@ export default function CollateralHoldCard({ order, role = "buyer", onUpdate }) 
                 </button>
               </>
             ) : (
-              <>
-                {/* <span className="inline-flex items-center gap-2 text-xs bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 px-3 py-2 rounded-lg">
-                  <Hourglass size={14} /> Sin cargo hasta que el vendedor confirme la garantía.
-                </span> */}
-                <button
-                  onClick={handleCancelHold}
-                  disabled={loading}
-                  className="flex items-center gap-2 border border-red-300 dark:border-red-800 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 px-4 py-2.5 rounded-xl font-semibold text-sm transition-colors disabled:opacity-50"
-                >
-                  Buscar en otro vendedor
-                </button>
-              </>
+              // El comprador NO ve acción acá a propósito: esta espera no le
+              // compete (la garantía es del vendedor). Le pedimos que no
+              // cancele y espere el aviso; el countdown es informativo.
+              <span className="inline-flex items-center gap-2 text-xs bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 px-3 py-2 rounded-lg">
+                <Hourglass size={14} /> No tenés que hacer nada: te avisaremos cuando puedas transferir.
+              </span>
             )}
           </div>
         </div>
       </div>
 
-      {/* Nota inferior para el comprador */}
+      {/* Tip para el VENDEDOR: mantener saldo en garantía evita perder ventas. */}
+      {role === "seller" && !expired && (
+        <p className="mt-4 text-[11px] text-zinc-500 dark:text-zinc-400 border-t dark:border-zinc-800 pt-3">
+          <b>Tip:</b> si tenés saldo en tu cuenta de garantía de antemano, las órdenes se activan al instante y no arriesgás perder la venta por el plazo de 15 minutos.
+        </p>
+      )}
+
+      {/* Nota inferior para el comprador: NO damos espacio a cancelar. */}
       {role === "buyer" && !expired && (
         <p className="mt-4 text-[11px] text-zinc-400 dark:text-zinc-500 border-t dark:border-zinc-800 pt-3">
-          Si preferís esperar, esta orden se activará automáticamente apenas el vendedor confirme su garantía.
+          Esta orden se activará automáticamente apenas el vendedor asegure su garantía.
           Si no lo hace antes del plazo, se cancelará sin costo para vos.
         </p>
       )}

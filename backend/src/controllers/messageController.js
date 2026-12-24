@@ -22,7 +22,10 @@ export const getMyConversations = async (req, res) => {
       .sort({ updatedAt: -1 })
       .populate("participants", "name username avatar isVerified")
       .populate("product", "name images seller")
-      .populate("order", "status productsAmount currency itemsSnapshot")
+      // `seller` incluido: el front lo compara con el usuario logueado para
+      // mostrar el aviso de seguridad SÓLO al comprador en el chat de la orden
+      // ("no transfieras sin haber creado la orden").
+      .populate("order", "status productsAmount currency itemsSnapshot seller")
       .lean();
 
     // Para cada conversación, calculamos el conteo de mensajes no leídos del usuario.
@@ -43,9 +46,13 @@ export const getMyConversations = async (req, res) => {
             code: String(c.order._id).slice(-6).toUpperCase(),
             title: c.order.itemsSnapshot?.[0]?.title || "Orden",
             image: c.order.itemsSnapshot?.[0]?.images?.[0] || null,
-            status: c.order.status,
+                        status: c.order.status,
             amount: c.order.productsAmount,
             currency: c.order.currency,
+            // Comparado con el usuario logueado en el front para saber si
+            // quien mira el chat es el comprador (ver aviso de seguridad en
+            // Mensajes.jsx).
+            sellerId: c.order.seller ? String(c.order.seller._id || c.order.seller) : null,
           }
         : null;
 

@@ -523,7 +523,7 @@ const step1 = await Swal.fire({
 
       <div style="background-color: ${isDark ? "#1e1b4b" : "#eff6ff"}; border: 1px solid ${isDark ? "#312e81" : "#bfdbfe"}; padding: 12px; border-radius: 8px; margin-top: 15px;">
         <p style="margin: 0; font-weight: 600; color: ${isDark ? "#93c5fd" : "#1e40af"}; font-size: 0.85rem;">
-          ⏱️ Tienes 15 minutos para realizar y notificar el pago. De lo contrario, la orden se cancelará automáticamente.
+          ⏱️ Tienes 15 minutos para realizar y notificar el pago. De lo contrario, la orden se cancelará. Crear la orden es un compromiso de compra, no lo hagas si no estas seguro.
         </p>
       </div>
     </div>
@@ -626,18 +626,18 @@ const step1 = await Swal.fire({
             html: `
               <div style="text-align: left; font-size: 0.9rem; line-height: 1.5; color: ${isDark ? "#e4e4e7" : "#374151"};">
                 <p style="margin-bottom: 12px;">
-                  El vendedor debe confirmar si puede garantizar la orden.
+                  Estamos asegurando la garantía de tu orden. El vendedor está depositando su garantía para proteger tu compra.
                 </p>
                 <div style="background: ${isDark ? "#1f2937" : "#fffbeb"}; border: 1px solid ${isDark ? "#92400e" : "#fcd34d"}; padding: 12px; border-radius: 10px; margin-bottom: 12px;">
                   <p style="margin: 0 0 4px 0; font-weight: 700; color: ${isDark ? "#fbbf24" : "#92400e"};">
                     ⏱️ Plazo aproximado: ${response.data.collateralHold?.minutesLeft || 15} minutos
                   </p>
                   <p style="margin: 0;">
-                    Podés esperar a que el vendedor confirme, o buscar en otra tienda.
+                    Cuando la garantía esté asegurada, <b>te mostraremos los datos bancarios del vendedor</b> para que realices la transferencia.
                   </p>
                 </div>
                 <p style="font-size: 0.82rem; color: #6b7280;">
-                  Si el vendedor no confirma en 15 minutos, la orden se cancelará sola sin costo para vos. 
+                  Si te pasaron datos bancarios por mensaje directo, <b>no transfieras</b> hasta que te lo indiquemos. 
                   No abones hasta tener la confirmacion de la plataforma.
                 </p>
               </div>
@@ -691,7 +691,7 @@ const step1 = await Swal.fire({
           compra. No se libera hasta que confirmes que recibiste el producto.
         </p>
         <p style="margin: 8px 0 0 0; font-size: 0.8rem;">
-          <a href="/order/${newOrderId}" style="color: #3483fa; font-weight: bold;">
+          <a href="/order/${newOrderId}" target="_blank" rel="noopener noreferrer" style="color: #3483fa; font-weight: bold;">
             Ver el saldo bloqueado de esta orden →
           </a>
         </p>
@@ -1881,8 +1881,7 @@ if (!authenticated ||  !dbUser ) {
                           Envío a coordinar con el vendedor
                         </p>
                         <p className="text-xs text-gray-500 dark:text-gray-400">
-                          El vendedor te contactará para acordar el medio y el
-                          costo del envío.
+                          El vendedor te contactará para acordar las condiciones del envío.
                         </p>
                       </div>
                     </div>
