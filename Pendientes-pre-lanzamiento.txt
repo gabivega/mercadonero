@@ -4,7 +4,9 @@ Todos los puntos del listado original (1 a 20) fueron revisados y cerrados.
 Este archivo queda como registro: que se hizo, que decision se tomo y que
 queda para DESPUES del lanzamiento.
 
-Ultimo commit desplegado: bbd2d2b
+Ultimo commit desplegado: fcad677 (23/12 22:32)
+  AVISO: este archivo es cronologico INVERTIDO. El ultimo bloque ("ESTADO AL 23/12")
+  es el mas nuevo y manda sobre "QUE SIGUE".
 
 
 ================================================================================
@@ -175,3 +177,212 @@ abandonarse.
   NO usar logo de ML (marca) - solo texto comparativo informativo.
   OJO: es jugada de largo plazo (SEO/autoridad), no palanca inmediata de ventas;
   el embudo de compra sigue siendo la prioridad #1. Anotado 2026-12-21.
+
+  23/12- Revisar los avisos al crear la orden por transferencia:
+  -Tienes 15 minutos para realizar y notificar el pago. De lo contrario, la orden se cancelará automáticamente.
+  -El vendedor debe confirmar si puede garantizar la orden.
+⏱️ Plazo aproximado: 15 minutos
+Podés esperar a que el vendedor confirme, o buscar en otra tienda.
+Si el vendedor no confirma en 15 minutos, la orden se cancelará sola sin costo para vos. No abones hasta tener la confirmacion de la plataforma.
+quizas no convenga dar la opcion de "buscar en otro vendedor"- eso generaria mas cancelaciones
+dar el plazo de 15 minutos si o si
+23-12- Producto con envio gratis, en el checkout el aviso: "El vendedor te contactará para acordar el medio y el costo del envío."
+el envio es gratis, no se si corresponde ese aviso, lo de costo al menos da desconfianza, si dice envio gratis.
+-Estudiar si al importador masivo de xlsx o csv para tiendanube se le puede agregar una o 3 columnas para urls de imagenes, que el sistema las lea y las pase x cloudinary para cargar en nuestro servidor.
+en todo caso permitir en carga masiva 1 sola imagen x producto para no saturar a cloudinary.
+- Permitir products no tech, ponerlos a todos en categorias otros o algo asi, y ponerlos en un carousel al final del home. tambien ponerlo dentro de las categorias como "otras categorias" o algo asi
+- El carousel debajo del productDetail muestra productos random, que sean de la misma categoria o que contengan las mismas palabras x ejemplo monitor, auricular etc
+
+================================================================================
+ESTADO AL 23/12 — VERIFICADO CONTRA EL CODIGO (HEAD fcad677)
+================================================================================
+Revisado item por item contra los archivos reales (no contra el mensaje).
+Los numeros 1-20 de arriba siguen vigentes; aca abajo van los pedidos
+nuevos del 23/12 y el estado de las IDEAS anotadas.
+
+--- HECHO Y EN CODIGO ------------------------------------------------
+
+A) Nombre del user en las reviews del perfil de tienda -> /user/undefined
+   HECHO. Commits 51a62d8 + b5cf4d5. El nombre ahora es texto plano
+   (UserProfilePage.jsx:590, <span> sin <Link>). Ademas se restauro el
+   noindex que se habia perdido en el perfil.
+
+B) Modal de OTP de Crossmint: numeros infinitos -> limite 9
+   HECHO. Commit 6a5ea4b. CrossmintOtpModal.jsx: input con
+   .replace(/\D/g,"").slice(0,9) + maxLength={9} + inputMode="numeric".
+
+C) Notificacion in-app al seller cuando el admin aprueba/rechaza
+   HECHO. Commit 224a0c5. adminController: createNotification
+   type "product_approved"/"product_rejected" en el moderado individual
+   (linea ~550) y en el bulk (linea ~689, agrupando por vendedor).
+
+D) Limite del input de stock al cargar producto
+   HECHO. Commit 6e6b72f. ProductForm.jsx: MAX_STOCK=99999, solo digitos,
+   maxLength 5, y validacion de submit (entero >= 1).
+
+E) Mail al buyer al crear orden crypto: quitar "escrow"/"USDT"
+   HECHO. Commit 5dfae6c. sendEmail.js: el mail ahora dice "contrato" y
+   USDC. Asunto: "Orden #XXX creada - Fondéa tu orden con USDC".
+   QUEDA: en el cuerpo todavia se lee "fondear el contrato" (ver PUNTOS
+   ABIERTOS mas abajo) y quedan comentarios internos con la palabra escrow
+   (no se ven en pantalla).
+
+F) Telegram al admin cuando el comprador PAGA (fondea) una orden crypto
+   HECHO. Commit 2bc7581. confirmEscrowFunding dispara notifyAdmin
+   "order_paid" (distingue venta individual vs grupo de compra).
+
+G) Widget de envio en OrderDetail: inputs en una sola fila en desktop
+   HECHO. Commit ff74255. ShippingForm.jsx: grid de 2 columnas en md+
+   (1 columna en mobile).
+
+H) Importador de Tiendanube dentro de la carga masiva (boton)
+   HECHO. Commit 9fadd13. Hay boton "Importar de Tiendanube" en la carga
+   masiva. El tema de IMAGENES quedo resuelto por el lado del importador
+   masivo (ver I, en el punto de "URLs de imagen").
+
+I) Importador masivo xlsx/csv: columnas de URLs de imagen
+   HECHO. bulkImportController.js:125-129 lee imagen1/imagen2/imagen3
+   (hasta 3 URLs por fila) y las guarda en product.images.
+   OJO: NO las pasa por Cloudinary; se guarda la URL externa tal cual.
+   Si se quiere una sola imagen por producto, hay que limitar en el
+   validador/plantilla (hoy acepta 3).
+
+--- PUNTOS ABIERTOS (no estan hechos) ---------------------------------
+
+1) Avisos al crear la orden por transferencia (pedido 23/12)
+   NO HECHO. En Checkout.jsx sigue el texto "Podés esperar a que el
+   vendedor confirme, o buscar en otra tienda" (linea ~633-642) y en
+   CollateralHoldCard.jsx el comprador todavia ve el boton/el copy de
+   "buscar en otro vendedor" (linea ~91 y ~95 -> handleCancelHold).
+   Hoy la decision del 23/12 es: sacar la opcion de cancelar la espera del
+   comprador (genera cancelaciones) y dejar el plazo de 15 min SI O SI.
+   -> tocar: Checkout.jsx (modal de awaiting_collateral) y
+      CollateralHoldCard.jsx (quitar el bloque buyer de cancelar espera).
+
+2) Aviso "El vendedor te contactará para acordar el medio y el costo del
+   envío" cuando el envio es GRATIS
+   NO HECHO. Sigue vivo en Checkout.jsx:1884
+   ("El vendedor te contactará para acordar las condiciones del envío.")
+   dentro del bloque "Envío a coordinar con el vendedor".
+   -> hay que condicionar ese bloque a que NO sea envio gratis
+      (isOrderShippingFree / shipping.free del pedido).
+
+3) Permitir productos NO-tech: categorias "otros" + carousel al final del Home
+   NO HECHO. launchCategories.js tiene solo 7 categorias tech (computacion,
+   celulares, electronica, consolas, camaras, industrias, hogar) y en la DB
+   ya hay productos visibles en hogar-muebles-y-jardin (19) y 1 en agro
+   fuera de la allowlist. No existe la categoria "otros"/"otras categorias"
+   ni el carousel al final del Home.
+   -> decision de producto pendiente: que rubros se abre y con que slug
+      (debe existir en data/allCategories.js para no dejar productos
+      huerfanos).
+
+4) Carousel de "Productos similares" en ProductDetail: mismo criterio que
+   categoria + palabras del nombre
+   NO HECHO. Hoy ProductDetail.jsx:1030 pasa SOLO category={product.category}
+   y random NO esta activado (default false en ProductCarousel.jsx:12).
+   El backend ya soporta nameIn (productController.js:760-791): se le puede
+   pasar un termino sacado del nombre del producto para afinarlo.
+   -> agregar nameIn derivado de palabras clave del nombre + random.
+
+5) Buscar productos no-tech en el menu (consecuencia de 3)
+   NO HECHO. El menu de categorias se deriva de productos visibles
+   (getVisibleCategories), asi que las categorias nuevas aparecen solas
+   cuando haya productos aprobados.
+
+--- PENDIENTES DE VERIFICACION (no son codigo) ------------------------
+
+- Probar en PRODUCCION los mails/Telegram de #3, #11, #13, #17, #18.
+- Probar la CAPTURA de garantia (#14/#19) contra la cadena (Base Sepolia)
+  antes de usarla con plata real.
+- #7 JWT de wallet: reabrir si vuelve a pasar.
+- #9b / 1) plazo de 15 minutos: hoy la decision es mantenerlo y sacar la
+  opcion de "buscar en otro vendedor".
+- #16 verificacion de identidad bancaria del comprador (post crecimiento).
+
+--- TRABAJO SIN COMMITEAR EN EL ARBOL (revisar antes de commitear) ----
+
+- frontend/src/pages/dashboard/OrderDetail.jsx: mueve los widgets de
+  colateral (CollateralHoldCard / CollateralGuaranteeCard) del bloque
+  superior al final del detalle. Es un cambio de UI a medio hacer:
+  quedan espacios en blanco donde estaban. HAY QUE REVISARLO con build
+  y probar en el navegador antes de commitear (el diff pisa la linea que
+  agrego a4c0f1a).
+- El archivo Pendientes-pre-lanzamiento.txt tiene este bloque nuevo.
+
+--- IDEAS (a definir, sin tocar) --------------------------------------
+
+- Pagina comparativa "Mercado Nero vs Mercado Libre" (SEO largo plazo,
+  no palanca de ventas). Sigue anotada, sin empezar.
+- Eventos de Telegram huerfanos: de la pasada final quedan 3 sin disparar
+  (colateral_soon_to_expire, system_error y los "default:false" que solo
+  se usan si el admin los activa). Los que importan ya estan conectados:
+  receipt_confirmed, escrow_release_requested, collateral_seized/released.
+
+
+================================================================================
+ESTADO AL 23/12 (2da parte) - HECHO EN ESTA SESION
+================================================================================
+Se pasaron los 4 puntos abiertos del bloque anterior. Todos en CODIGO,
+build local OK. Falta commit + push + deploy.
+
+J) Avisos de la orden por transferencia: sacar "buscar en otro vendedor"
+   HECHO. frontend/src/components/CollateralHoldCard.jsx
+   - handleCancelHold ahora es SOLO para el vendedor (guard role !== "seller").
+   - Al comprador ya no se le ofrece cancelar la espera; el plazo de 15 min
+     corre igual. El countdown sigue siendo informativo.
+   - Se elimino todo el copy de "buscar en otro vendedor" en el flujo del
+     comprador (Swal, textos y el navigate a /compras que ya no aplica).
+
+K) Envio GRATIS mostraba "El vendedor te contactara para acordar el medio y
+   el costo del envio"
+   HECHO. frontend/src/pages/Checkout.jsx
+   - El ultimo else del bloque de envio (el de "a coordinar") se mostraba
+     tambien cuando el pedido era de envio gratis.
+   - Se agrego una rama: si orderShipsFree -> tarjeta verde Envio GRATIS -
+     el flete lo cubre el vendedor. No tenes que abonar nada por el envio.
+   - El texto de "acordar condiciones" queda SOLO para envio no gratuito
+     (modo arrange).
+
+L) Categoria "OTRAS CATEGORIAS" para productos no tech + carousel en Home
+   HECHO.
+   - frontend/src/config/launchCategories.js: se agrego el cajon que ya
+     existia en el catalogo (otras-categorias, id MN1953) con la
+     subcategoria generica otros (MN3530). NO se invento un slug nuevo:
+     allCategories.js es la fuente de nombres del menu/form.
+     Las otras 11 subcategorias (adultos, esoterismo, tatuajes...) quedan
+     cerradas.
+   - frontend/src/pages/Home.jsx: nuevo <ProductCarousel title="Otras
+     categorias" category="otras-categorias" exploreTo="/c/otras-categorias">
+     AL FINAL (antes del FAQ). Se auto-oculta si no hay productos.
+   - El menu del header NO se toca: se deriva de productos visibles, asi que
+     "Otras categorias" aparece solo cuando hay algun producto aprobado.
+   - El backend NO valida allowlist de categorias (ya estaba asi); el filtro
+     es category.toLowerCase() y funciona con el slug nuevo.
+   - Queda para el admin aprobar los productos que se publiquen ahi (nacen
+     pending como cualquier otro).
+
+M) Carrusel "Productos similares" con nombres parecidos + random
+   HECHO.
+   - frontend/src/pages/ProductDetail.jsx: nuevo useMemo relatedNameTerms
+     que deriva 2-3 terminos del NOMBRE del producto (saca stopwords y
+     unidades: de/para/con/plus/pro/gb/4k...). Ej: Monitor Samsung 24 IPS
+     -> ["samsung","monitor"].
+   - Se pasa nameIn={relatedNameTerms} y random al ProductCarousel.
+     El backend ya soportaba nameIn (productController.js:760).
+   - frontend/src/components/ProductCarousel.jsx: FALLBACK -> si nameIn no
+     deja NINGUN resultado, reintenta SIN terminos (solo categoria) para no
+     dejar la seccion vacia. Solo aplica cuando hay nameIn.
+   - Los carruseles tematicos del Home (Placas de Video/Motherboards) tienen
+     su propio nameIn fijo y ahora tambien usan el fallback si diera vacio
+     (preferible mostrar algo antes que desaparecer la seccion).
+
+--- SIGUE ABIERTO (del bloque anterior y no tocado aca) ----------------
+- Verificaciones en PRODUCCION de mails/Telegram (#3, #11, #13, #17, #18).
+- Captura de garantia (#14/#19) probar en Base Sepolia antes de plata real.
+- #7 JWT de wallet: reabrir si vuelve a pasar.
+- #16 verificacion de identidad bancaria del comprador (post crecimiento).
+- IDEA: pagina comparativa Mercado Nero vs Mercado Libre (SEO largo plazo).
+- Sin commitear: los cambios de esta sesion + Pendientes-pre-lanzamiento.txt
+  + OrderDetail.jsx (reordenado, revisar visualmente en el navegador).
+
