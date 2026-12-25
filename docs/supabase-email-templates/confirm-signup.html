@@ -1,0 +1,86 @@
+<!--
+  MERCADO NERO — Template "Confirm signup" (magic link de activación)
+  Pegar en: Supabase Dashboard → Authentication → Emails → Confirm signup
+  Paleta: naranja #FB6002 · negro #1a1a1a · gris #a1a1aa
+  Nota: los emails no soportan CSS moderno → todo es table + inline styles.
+-->
+<body style="margin: 0; padding: 0; background-color: #121212; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #f4f4f5;">
+<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color: #121212; padding: 36px 12px;">
+<tr>
+<td align="center">
+
+<table width="600" cellpadding="0" cellspacing="0" role="presentation" style="width: 100%; max-width: 600px; background-color: #1a1a1a; border-radius: 16px; overflow: hidden; border: 1px solid #2a2a2a;">
+
+<!-- Barra superior naranja (misma identidad que el header de la app) -->
+<tr>
+<td style="background-color: #FB6002; padding: 22px 32px;">
+<h1 style="margin: 0; font-size: 22px; font-weight: 800; color: #ffffff; letter-spacing: -0.6px; text-transform: uppercase;">
+MERCADO NERO
+</h1>
+</td>
+</tr>
+
+<!-- Contenido principal -->
+<tr>
+<td style="padding: 32px 32px 28px 32px;">
+<h2 style="margin: 0 0 14px 0; font-size: 20px; font-weight: 700; color: #ffffff;">
+&#161;Bienvenido a Mercado Nero!
+</h2>
+<p style="margin: 0 0 24px 0; font-size: 15px; line-height: 1.65; color: #a1a1aa;">
+Est&#225;s a un solo paso de activar tu cuenta. Hac&#233; clic en el bot&#243;n de abajo para
+verificar tu correo electr&#243;nico y empezar a operar.
+</p>
+
+<!-- Botón de acción -->
+<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin-bottom: 28px;">
+<tr>
+<td align="center">
+<a href="{{ .ConfirmationURL }}" target="_blank"
+   style="background-color: #FB6002; color: #ffffff; padding: 14px 34px; border-radius: 10px; font-size: 15px; font-weight: 800; text-decoration: none; display: inline-block; letter-spacing: 0.3px;">
+CONFIRMAR MI CUENTA
+</a>
+</td>
+</tr>
+</table>
+
+<!-- Qué pasa después -->
+<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin-bottom: 26px;">
+<tr>
+<td style="background-color: #161616; border: 1px solid #2a2a2a; border-left: 3px solid #FB6002; border-radius: 10px; padding: 14px 18px;">
+<p style="margin: 0; font-size: 13px; line-height: 1.6; color: #d4d4d8;">
+Al confirmar tu cuenta vas a poder <strong style="color: #ffffff;">comprar con garant&#237;a</strong>,
+seguir tus pedidos y chatear con el vendedor. Cada operaci&#243;n queda protegida por el
+colateral del vendedor.
+</p>
+</td>
+</tr>
+</table>
+
+<!-- Link de respaldo -->
+<p style="margin: 0 0 8px 0; font-size: 13px; color: #71717a; line-height: 1.5;">
+Si el bot&#243;n no funciona, us&#225; este enlace directo:
+</p>
+<p style="margin: 0; font-size: 12px; color: #FB6002; word-break: break-all; line-height: 1.5;">
+{{ .ConfirmationURL }}
+</p>
+</td>
+</tr>
+
+<!-- Pie -->
+<tr>
+<td style="padding: 20px 32px 28px 32px; border-top: 1px solid #2a2a2a;">
+<p style="margin: 0; font-size: 12px; color: #71717a; line-height: 1.6;">
+Si no creaste una cuenta en Mercado Nero, pod&#233;s ignorar este mensaje.
+</p>
+<p style="margin: 10px 0 0 0; font-size: 12px; color: #52525b;">
+Mercado Nero &middot; Compra protegida con garant&#237;a en colateral
+</p>
+</td>
+</tr>
+
+</table>
+
+</td>
+</tr>
+</table>
+</body>
