@@ -249,7 +249,7 @@ const ConfirmPaymentAction = ({ orderId, onUpdate, order }) => {
   };
 
       return (
-    <div className={`relative border-2 p-6 rounded-[2.5rem] shadow-sm ${requiresExtraConfirm ? 'bg-amber-500/5 border-amber-500/40' : 'bg-emerald-500/5 border-emerald-500/30'}`}>
+    <div className={`relative border-2 p-4 sm:p-6 rounded-2xl sm:rounded-[2.5rem] shadow-sm ${requiresExtraConfirm ? 'bg-amber-500/5 border-amber-500/40' : 'bg-emerald-500/5 border-emerald-500/30'}`}>
       {/* Header con el menú de acciones (3 puntitos) para el vendedor */}
       <div className="flex items-start gap-3 mb-4">
         <div className={`p-2 rounded-xl text-white shadow-lg shrink-0 ${requiresExtraConfirm ? 'bg-amber-500 shadow-amber-500/20' : 'bg-emerald-500 shadow-emerald-500/20'}`}>
@@ -331,7 +331,7 @@ const ConfirmPaymentAction = ({ orderId, onUpdate, order }) => {
       <button
         onClick={handleConfirm}
         disabled={loading}
-        className={`w-full py-4 text-white rounded-2xl font-black uppercase tracking-widest transition-all hover:scale-[1.02] active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2 ${requiresExtraConfirm ? 'bg-amber-500 hover:bg-amber-600' : 'bg-emerald-600 hover:bg-emerald-700'}`}
+        className={`w-full py-3.5 sm:py-4 px-3 text-white rounded-2xl font-black uppercase tracking-wide sm:tracking-widest text-[13px] sm:text-base transition-all hover:scale-[1.02] active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2 ${requiresExtraConfirm ? 'bg-amber-500 hover:bg-amber-600' : 'bg-emerald-600 hover:bg-emerald-700'}`}
       >
         {loading ? (
           <>

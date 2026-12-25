@@ -511,8 +511,12 @@ export default function OrderDetail() {
         );
     }
 
-    return (
-    <div className="max-w-5xl mx-auto p-4 md:p-8 space-y-8">
+        return (
+    // MOBILE: padding lateral mínimo (px-3) para no comerse el ancho. Cada
+    // tarjeta adentro ya trae su propio p-4 sm:p-6. Antes esto era p-4 + p-6
+    // por tarjeta → ~250px útiles en un teléfono de 360px, y los bloques con
+    // botones de texto largo (Confirmar Recepción) se desbordaban.
+    <div className="max-w-5xl mx-auto px-3 py-4 sm:px-5 sm:py-6 md:p-8 space-y-5 md:space-y-8 overflow-x-hidden">
             {/* Indicador global de actualización de la orden + botón de recargar.
                 [DESHABILITADO por ahora] El auto-refresco cada 20s (ver useEffect más
                 arriba) alcanza. El botón flotante quedaba "sticky" y con un color que
@@ -543,11 +547,16 @@ export default function OrderDetail() {
           Volver a mis ordenes
         </h4>
       )}
-            {/* 1. Línea de Tiempo / Status */}
-      <div className="bg-white dark:bg-[#121212] p-6 rounded-2xl border dark:border-zinc-800">
-                <div className="flex flex-wrap justify-between gap-4">
+                        {/* 1. Línea de Tiempo / Status
+                MOBILE: los 6 pasos NO caben en una fila. Antes cada paso tenía
+                min-w-[100px] en un flex-wrap → se partía en 2-3 filas altas y
+                desprolijas. Ahora: en mobile se muestran compactos (dot chico +
+                label rotado a 2 líneas, min-w-0) en una grilla de 6 columnas
+                iguales; el tamaño grande vuelve a partir de sm. */}
+      <div className="bg-white dark:bg-[#121212] p-4 sm:p-6 rounded-2xl border dark:border-zinc-800">
+                <div className="flex flex-wrap justify-between gap-2 sm:gap-4">
        {order.status === "awaiting_collateral" ? (
-          <div className="flex flex-col items-center gap-2 flex-1 min-w-[100px]">
+          <div className="flex flex-col items-center gap-2 flex-1 min-w-0">
             <div className="p-3 rounded-full bg-amber-500 text-white animate-pulse">
               <Hourglass size={20} />
             </div>
@@ -563,10 +572,10 @@ export default function OrderDetail() {
         ) : order.status !== "expired" ? steps.map((step, index) => (
             <div
               key={step.id}
-              className={`flex flex-col items-center gap-2 flex-1 min-w-[100px] ${index <= currentStepIndex ? "opacity-100" : "opacity-30"}`}
+              className={`flex flex-col items-center gap-1.5 sm:gap-2 flex-1 min-w-0 sm:min-w-[100px] ${index <= currentStepIndex ? "opacity-100" : "opacity-30"}`}
             >
               <div
-                className={`p-3 rounded-full transition-all duration-500 ${
+                className={`p-2 sm:p-3 rounded-full transition-all duration-500 ${
                   index <= currentStepIndex
                     ? "bg-[#3483fa] text-white" // Completado
                     : index === currentStepIndex + 1
@@ -574,14 +583,15 @@ export default function OrderDetail() {
                       : "bg-gray-100 dark:bg-zinc-800 text-gray-400 opacity-50" // Pendiente
                 }`}
               >
-                {step.icon}
+                <span className="hidden sm:inline">{step.icon}</span>
+                <span className="sm:hidden flex items-center justify-center [&>svg]:w-3.5 [&>svg]:h-3.5">{step.icon}</span>
               </div>
-              <p className="text-[10px] font-bold uppercase text-center">
+              <p className="text-[8px] sm:text-[10px] leading-tight font-bold uppercase text-center break-words hyphens-auto">
                 {step.label}
               </p>
             </div>
           )) : 
-          <div className="flex flex-col items-center gap-2 flex-1 min-w-[100px]">
+          <div className="flex flex-col items-center gap-2 flex-1 min-w-0">
             <div className="p-3 rounded-full bg-red-500 text-white">
               <AlertCircle size={20} />
             </div>
@@ -611,19 +621,19 @@ export default function OrderDetail() {
     
 
                         {/* Botón para comunicarse con la otra parte + acceso a su perfil */}
-      <section className="bg-white dark:bg-[#121212] p-4 md:p-5 rounded-2xl border dark:border-zinc-800 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
+            <section className="bg-white dark:bg-[#121212] p-4 md:p-5 rounded-2xl border dark:border-zinc-800 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0 w-full lg:w-auto">
           {/* Avatar + nombre de la contraparte → lleva a su perfil público */}
           <button
             onClick={() => goToProfile(counterpartyRaw)}
             disabled={!counterpartyId}
-            className="shrink-0 group flex items-center gap-3 rounded-xl disabled:cursor-not-allowed"
+            className="group flex items-center gap-3 rounded-xl disabled:cursor-not-allowed min-w-0 flex-1 text-left"
             title="Ver el perfil de esta persona"
           >
             <img
               src={counterpartyAvatar}
               alt={counterpartyName}
-              className="w-11 h-11 rounded-full object-cover border-2 border-zinc-200 dark:border-zinc-700 group-hover:ring-2 group-hover:ring-[#3483fa]/50 transition-all"
+              className="w-11 h-11 shrink-0 rounded-full object-cover border-2 border-zinc-200 dark:border-zinc-700 group-hover:ring-2 group-hover:ring-[#3483fa]/50 transition-all"
             />
             <div className="text-left min-w-0">
               <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-0.5">
@@ -641,21 +651,25 @@ export default function OrderDetail() {
           </button>
         </div>
 
-        <div className="flex flex-col items-start lg:items-end gap-2 shrink-0">
-          <h3 className="font-bold text-base dark:text-white">
+        {/* En mobile el bloque de chat ocupa todo el ancho: antes shrink-0 hacía
+            que el h3 y el botón no pudieran encogerse y desbordaran el card. */}
+        <div className="flex flex-col items-start lg:items-end gap-2 w-full lg:w-auto lg:shrink-0">
+          <h3 className="font-bold text-sm sm:text-base dark:text-white">
             ¿Necesitás hablar con {role === "seller" ? "el comprador" : "el vendedor"}?
           </h3>
           <button
             onClick={handleStartChat}
             disabled={startingChat}
-            className="flex items-center gap-2 bg-[#3483fa] hover:bg-blue-600 text-white px-4 py-2.5 rounded-xl font-semibold text-sm disabled:opacity-50 transition-colors"
+            className="flex items-center justify-center gap-2 w-full lg:w-auto bg-[#3483fa] hover:bg-blue-600 text-white px-4 py-2.5 rounded-xl font-semibold text-sm disabled:opacity-50 transition-colors"
           >
-            <MessageSquare size={18} />
-            {startingChat
-              ? "Abriendo chat..."
-              : role === "seller"
-                ? "Enviar mensaje al comprador"
-                : "Enviar mensaje al vendedor"}
+            <MessageSquare size={18} className="shrink-0" />
+            <span className="truncate">
+              {startingChat
+                ? "Abriendo chat..."
+                : role === "seller"
+                  ? "Enviar mensaje al comprador"
+                  : "Enviar mensaje al vendedor"}
+            </span>
           </button>
         </div>
       </section>
@@ -663,10 +677,10 @@ export default function OrderDetail() {
       {/* ACCION REQUERIDA: bloque destacado arriba para que el usuario la
           encuentre apenas entra (pagar, confirmar pago, despachar o confirmar
           recepcion), sin tener que scrollear al fondo de la pagina. */}
-      {primaryAction && (
+            {primaryAction && (
         <section className="bg-white dark:bg-[#121212] p-1 rounded-2xl">
-          <div className="flex items-center gap-2 px-5 pt-4">
-            <span className="relative flex h-2.5 w-2.5">
+          <div className="flex items-center gap-2 px-3 sm:px-5 pt-3 sm:pt-4">
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#3483fa] opacity-75" />
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#3483fa]" />
             </span>
@@ -674,14 +688,16 @@ export default function OrderDetail() {
               Accion requerida
             </h3>
           </div>
-          <div className="p-5">{primaryAction}</div>
+          {/* p-3 en mobile: el componente adentro ya trae su propio p-4/p-6,
+              así que p-5 extra se comía ~40px de ancho útil. */}
+          <div className="p-3 sm:p-5">{primaryAction}</div>
         </section>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-1 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-1 gap-5 md:gap-8">
         {/* Columna Izquierda: Productos y Datos */}
-        <div className="lg:col-span-1 space-y-6">
-                    <section className="bg-white dark:bg-[#121212] p-6 rounded-2xl border dark:border-zinc-800">
+        <div className="lg:col-span-1 space-y-5 md:space-y-6">
+                    <section className="bg-white dark:bg-[#121212] p-4 sm:p-6 rounded-2xl border dark:border-zinc-800">
             
             {/* Encabezado: título a la izquierda y, para el comprador, los
                 "3 puntitos" (menú de cancelar) a la derecha, ya que en esa
@@ -752,7 +768,7 @@ export default function OrderDetail() {
             !isGroupBuyOrder &&
             ["paid", "shipped"].includes(order.status) &&
             (role === "buyer" || role === "seller") && (
-              <section className="bg-white dark:bg-[#121212] p-6 rounded-2xl border dark:border-zinc-800">
+              <section className="bg-white dark:bg-[#121212] p-4 sm:p-6 rounded-2xl border dark:border-zinc-800">
                 <EscrowPaymentStatus order={order} onUpdate={fetchOrder} role={role} />
               </section>
             )}
@@ -761,7 +777,7 @@ export default function OrderDetail() {
               NeroEscrow, que NO aplica a las órdenes de pool). Muestra el precio
               final y el reintegro on-chain de este comprador. */}
           {isGroupBuyOrder && (role === "buyer" || role === "seller") && (
-            <section className="bg-white dark:bg-[#121212] p-6 rounded-2xl border dark:border-zinc-800">
+            <section className="bg-white dark:bg-[#121212] p-4 sm:p-6 rounded-2xl border dark:border-zinc-800">
               <GroupBuySummary
                 order={order}
                 role={role}
@@ -795,7 +811,7 @@ export default function OrderDetail() {
               idéntico para ambas partes, sin textos de "en espera de fondeo" ni
               botones de pago. */}
           {isCryptoClosed && !isGroupBuyOrder && (role === "buyer" || role === "seller") && (
-            <section className="bg-white dark:bg-[#121212] p-6 rounded-2xl border dark:border-zinc-800">
+            <section className="bg-white dark:bg-[#121212] p-4 sm:p-6 rounded-2xl border dark:border-zinc-800">
               <EscrowClosedSummary order={order} role={role} totalUsdt={orderTotalUsdt} />
             </section>
           )}
@@ -805,7 +821,7 @@ export default function OrderDetail() {
             lo revisa y resuelve manualmente (puede catalogarlo como disputa). */}
         {(role === "buyer" || role === "seller") &&
           !["completed", "cancelled", "expired"].includes(order.status) && (
-          <section className="bg-white dark:bg-[#121212] p-6 rounded-2xl border dark:border-zinc-800">
+          <section className="bg-white dark:bg-[#121212] p-4 sm:p-6 rounded-2xl border dark:border-zinc-800">
             <div className="flex items-start gap-3">
               <div className="p-2.5 bg-rose-500/10 text-rose-500 rounded-xl shrink-0">
                 <AlertCircle size={20} />
@@ -835,7 +851,7 @@ export default function OrderDetail() {
             order.dispute.status === "open" &&
             String(order.dispute.raisedBy) === String(order.seller?._id) &&
             order.status === "verifying_payment" && (
-            <section className="bg-amber-50 dark:bg-amber-950/30 border-2 border-amber-400/70 dark:border-amber-500/40 p-6 rounded-2xl">
+            <section className="bg-amber-50 dark:bg-amber-950/30 border-2 border-amber-400/70 dark:border-amber-500/40 p-4 sm:p-6 rounded-2xl">
               <div className="flex items-start gap-3">
                 <AlertCircle className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" size={22} />
                 <div className="flex-1">
@@ -871,7 +887,7 @@ export default function OrderDetail() {
             order.dispute.status === "open" &&
             String(order.dispute.raisedBy) === String(order.seller?._id) &&
             order.status === "verifying_payment" && (
-            <section className="bg-white dark:bg-[#121212] p-6 rounded-2xl border-2 border-zinc-200 dark:border-zinc-800">
+            <section className="bg-white dark:bg-[#121212] p-4 sm:p-6 rounded-2xl border-2 border-zinc-200 dark:border-zinc-800">
               <div className="flex items-start gap-3">
                 <div className="p-2.5 bg-indigo-500/10 text-indigo-500 rounded-xl shrink-0">
                   <FileText size={20} />
@@ -907,7 +923,7 @@ export default function OrderDetail() {
             order.status === "verifying_payment" ||
             order.pendingRequest?.exists) &&
             (role === "seller" || order.pendingRequest?.exists)) && (
-            <section className="bg-white dark:bg-[#121212] p-6 rounded-2xl border dark:border-zinc-800">
+            <section className="bg-white dark:bg-[#121212] p-4 sm:p-6 rounded-2xl border dark:border-zinc-800">
               <CancelOrderAction
                 order={order}
                 role={role}
@@ -920,7 +936,7 @@ export default function OrderDetail() {
               (o el escrow) todavía NO se liberó: corre un período de seguridad
               (buffer) durante el cual puede reclamar. Lo cierra el admin. */}
           {role === "buyer" && order.status === "reception_confirmed" && (
-                        <section className="p-6 rounded-2xl border-2 border-emerald-500/30 bg-emerald-500/5">
+                        <section className="p-4 sm:p-6 rounded-2xl border-2 border-emerald-500/30 bg-emerald-500/5">
               <div className="flex items-start gap-4">
                 <div className="p-3 bg-white dark:bg-zinc-900 rounded-2xl shadow-sm shrink-0">
                   <ShieldCheck className="text-emerald-500" size={22} />
@@ -964,7 +980,7 @@ export default function OrderDetail() {
           {role === "buyer" &&
             order.status === "completed" &&
             (order.cashback?.earnedUsd || 0) > 0 && (
-            <section className="bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 p-6 rounded-2xl border border-emerald-200 dark:border-emerald-900/40">
+            <section className="bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 p-4 sm:p-6 rounded-2xl border border-emerald-200 dark:border-emerald-900/40">
               <div className="flex items-start gap-4">
                 <div className="p-3 bg-white dark:bg-zinc-900 rounded-xl shrink-0">
                   <Sparkles className="text-emerald-600" size={24} />
@@ -1000,7 +1016,7 @@ export default function OrderDetail() {
             order.status === "completed" &&
             order.referral?.referrer &&
             (order.referral?.buyerUsd || 0) > 0 && (
-            <section className="bg-gradient-to-r from-violet-50 to-fuchsia-50 dark:from-violet-950/30 dark:to-fuchsia-950/30 p-6 rounded-2xl border border-violet-200 dark:border-violet-900/40">
+            <section className="bg-gradient-to-r from-violet-50 to-fuchsia-50 dark:from-violet-950/30 dark:to-fuchsia-950/30 p-4 sm:p-6 rounded-2xl border border-violet-200 dark:border-violet-900/40">
               <div className="flex items-start gap-4">
                 <div className="p-3 bg-white dark:bg-zinc-900 rounded-xl shrink-0">
                   <Gift className="text-violet-600 dark:text-violet-400" size={24} />
@@ -1288,7 +1304,7 @@ function EscrowPaymentStatus({ order, onUpdate, onPayClick, role }) {
   };
 
   return (
-    <div className="bg-[#F26722]/5 border-2 border-[#F26722] p-6 rounded-[2.5rem] shadow-sm">
+    <div className="bg-[#F26722]/5 border-2 border-[#F26722] p-4 sm:p-6 rounded-2xl sm:rounded-[2.5rem] shadow-sm">
       <div className="flex items-center gap-3 mb-4">
         <div className="bg-[#F26722] p-2 rounded-xl text-white shadow-lg shadow-[#F26722]/20">
           <ShieldCheck size={20} />
@@ -1308,7 +1324,7 @@ function EscrowPaymentStatus({ order, onUpdate, onPayClick, role }) {
         <h4 className="text-xs font-black uppercase text-center tracking-widest text-[#F26722] mb-4">
           Detalle de la operación
         </h4>
-                <div className="space-y-3 md:px-[25%]">
+                <div className="space-y-2.5 sm:space-y-3 md:px-[25%]">
           <div className="flex justify-between items-center flex-col sm:flex-row">
             <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Red</span>
             <span className="text-sm font-medium dark:text-white">{networkName}</span>
@@ -1414,7 +1430,7 @@ function EscrowPaymentStatus({ order, onUpdate, onPayClick, role }) {
           {onPayClick && (
             <button
               onClick={onPayClick}
-              className="w-full group relative overflow-hidden py-4 bg-[#F26722] hover:bg-[#d95514] text-white rounded-2xl font-black uppercase tracking-widest transition-all hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2"
+              className="w-full group relative overflow-hidden py-3.5 sm:py-4 px-3 bg-[#F26722] hover:bg-[#d95514] text-white rounded-2xl font-black uppercase tracking-wide sm:tracking-widest text-[13px] sm:text-base transition-all hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 whitespace-normal text-center leading-tight"
             >
                             <Wallet size={18} />
               Completar pago en {tokenSymbol}
@@ -1426,7 +1442,7 @@ function EscrowPaymentStatus({ order, onUpdate, onPayClick, role }) {
           <button
             onClick={checkFunding}
             disabled={checking}
-            className="w-full group relative overflow-hidden py-3 bg-transparent border-2 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 rounded-2xl font-bold uppercase tracking-widest text-xs transition-all hover:scale-[1.01] active:scale-95 disabled:opacity-50"
+            className="w-full group relative overflow-hidden py-3 px-3 bg-transparent border-2 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 rounded-2xl font-bold uppercase tracking-wide sm:tracking-widest text-[11px] sm:text-xs transition-all hover:scale-[1.01] active:scale-95 disabled:opacity-50"
           >
             <div className="flex items-center justify-center gap-2 relative z-10">
               {checking ? (
@@ -1465,7 +1481,7 @@ function GroupBuySummary({ order, role, lockedUsd, refundUsd, unitPriceUsd, unit
   const refunded = gb.refunded === true;
 
   return (
-    <div className="bg-violet-500/5 border-2 border-violet-500/60 p-6 rounded-[2.5rem] shadow-sm">
+    <div className="bg-violet-500/5 border-2 border-violet-500/60 p-4 sm:p-6 rounded-2xl sm:rounded-[2.5rem] shadow-sm">
       <div className="flex items-center gap-3 mb-4">
         <div className="bg-violet-600 p-2 rounded-xl text-white shadow-lg shadow-violet-600/20">
           <Star size={20} />
@@ -1492,7 +1508,7 @@ function GroupBuySummary({ order, role, lockedUsd, refundUsd, unitPriceUsd, unit
         <h4 className="text-xs font-black uppercase text-center tracking-widest text-violet-600 dark:text-violet-400 mb-4">
           Detalle de la compra grupal
         </h4>
-        <div className="space-y-3 md:px-[20%]">
+        <div className="space-y-2.5 sm:space-y-3 md:px-[20%]">
           <div className="flex justify-between items-center flex-col sm:flex-row">
             <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Precio final unitario</span>
             <span className="text-sm font-mono font-bold text-violet-600 dark:text-violet-400">
@@ -1665,7 +1681,7 @@ function EscrowClosedSummary({ order, role, totalUsdt }) {
         >
           Resumen de la operación
         </h4>
-                <div className="space-y-3 md:px-[25%]">
+                <div className="space-y-2.5 sm:space-y-3 md:px-[25%]">
           <div className="flex justify-between items-center flex-col sm:flex-row">
             <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">
               Red

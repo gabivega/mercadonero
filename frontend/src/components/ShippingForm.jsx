@@ -73,19 +73,23 @@ const ShippingForm = ({ orderId, onUpdate }) => {
     }
   };
 
+  // MOBILE: padding y radio reducidos (antes p-6 + rounded-[2.5rem] dejaban
+  // los inputs apretados en pantallas de 360px de ancho).
   return (
-    <div className="bg-white dark:bg-zinc-900 border-2 border-[#F26722]/20 p-6 rounded-[2.5rem] mt-6 shadow-sm">
+    <div className="bg-white dark:bg-zinc-900 border-2 border-[#F26722]/20 p-4 sm:p-6 rounded-2xl sm:rounded-[2.5rem] mt-4 sm:mt-6 shadow-sm">
       <div className="flex items-center gap-3 mb-4">
-        <div className="bg-[#F26722] p-2 rounded-xl text-white">
+        <div className="bg-[#F26722] p-2 rounded-xl text-white shrink-0">
           <Truck size={20} />
         </div>
-        <h3 className="font-black uppercase tracking-tight dark:text-white">Despachar y agregar Numero de Seguimiento</h3>
+        <h3 className="font-black uppercase tracking-tight dark:text-white text-sm sm:text-base leading-tight">
+          Despachar y agregar Numero de Seguimiento
+        </h3>
       </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
         {/* Proveedor y tracking en UNA fila en desktop (grid 2 col), apilados en mobile. */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
+          <div className="min-w-0">
             <label className="text-[10px] font-bold uppercase text-zinc-400 ml-2">Proveedor de Correo</label>
             <select 
               className="w-full mt-1 bg-zinc-100 dark:bg-zinc-800 border-none rounded-2xl p-3 font-bold dark:text-white focus:ring-2 focus:ring-[#F26722] outline-none"
@@ -96,7 +100,7 @@ const ShippingForm = ({ orderId, onUpdate }) => {
             </select>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="text-[10px] font-bold uppercase text-zinc-400 ml-2">Número de Seguimiento</label>
             <input 
               type="text"

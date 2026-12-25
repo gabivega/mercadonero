@@ -181,7 +181,7 @@ export default function PickupActionCard({ order, role, onUpdate }) {
   const handleBuyerComplete = async () => {
     const confirm = await Swal.fire({
       title: '<span class="font-black uppercase italic">¿Retiraste tu pedido?</span>',
-      text: 'Confirmá solo si ya tenés el producto y está en las condiciones acordadas. Al confirmar, se inicia un período de seguridad antes de liberar los fondos al vendedor, durante el cual todavía podés reclamar si algo llegó mal.',
+      text: 'Confirmá solo si ya tenés el producto y está en las condiciones acordadas. Al confirmar, se inicia un período de seguridad de 24hs antes de liberar los fondos al vendedor, durante el cual todavía podés reclamar si algo llegó mal.',
       icon: 'question',
       showCancelButton: true,
       confirmButtonColor: '#10b981',
@@ -211,7 +211,7 @@ export default function PickupActionCard({ order, role, onUpdate }) {
         setLoading(false);
         await Swal.fire({
           title: '¡RECEPCIÓN CONFIRMADA!',
-          text: 'Gracias por confirmar. Se activó el período de protección de tu compra: durante las próximas horas todavía podés reclamar si el producto llegó dañado o equivocado. Luego se liberarán los fondos al vendedor.',
+          text: 'Gracias por confirmar. Se activó el período de protección de tu compra: durante las próximas 24horas todavía podés reclamar si el producto llegó dañado o equivocado. Luego se liberarán los fondos al vendedor.',
           icon: 'success',
           confirmButtonColor: '#F26722',
           background: isDark ? '#18181b' : '#fff',
@@ -242,13 +242,14 @@ export default function PickupActionCard({ order, role, onUpdate }) {
     <>
       {loading && <LoadingSpinner fullScreen text={loadingText} />}
 
-      <div className="p-6 rounded-[2.5rem] border-2 border-violet-500/20 bg-violet-500/5 transition-all duration-500">
-        <div className="flex items-start gap-4">
-          <div className="p-3 bg-white dark:bg-zinc-900 rounded-2xl shadow-sm">
+            {/* MOBILE: padding/radio reducidos (ver mismo ajuste en ShippingStatusCard). */}
+      <div className="p-4 sm:p-6 rounded-3xl sm:rounded-[2.5rem] border-2 border-violet-500/20 bg-violet-500/5 transition-all duration-500">
+        <div className="flex items-start gap-3 sm:gap-4">
+          <div className="p-2.5 sm:p-3 bg-white dark:bg-zinc-900 rounded-2xl shadow-sm shrink-0">
             <Store className="text-violet-500" />
           </div>
 
-          <div className="flex-1">
+          <div className="flex-1 min-w-0">
             <h3 className="font-black uppercase tracking-tight dark:text-white text-lg italic">
               Retiro en sucursal
             </h3>
@@ -316,7 +317,7 @@ export default function PickupActionCard({ order, role, onUpdate }) {
                     <button
                       onClick={handleMarkReady}
                       disabled={loading}
-                      className="w-full py-4 bg-violet-600 hover:bg-violet-700 text-white rounded-2xl font-black uppercase tracking-widest transition-all hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 shadow-lg shadow-violet-600/20"
+                      className="w-full py-3.5 sm:py-4 px-3 bg-violet-600 hover:bg-violet-700 text-white rounded-2xl font-black uppercase tracking-wide sm:tracking-widest text-[13px] sm:text-base transition-all hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 shadow-lg shadow-violet-600/20 whitespace-normal text-center leading-tight"
                     >
                       <PackageCheck size={20} /> Marcar listo para retirar
                     </button>
@@ -327,7 +328,7 @@ export default function PickupActionCard({ order, role, onUpdate }) {
                   <button
                     onClick={handleConfirmPickedUp}
                     disabled={loading}
-                    className="w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-black uppercase tracking-widest transition-all hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20"
+                    className="w-full py-3.5 sm:py-4 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-black uppercase tracking-wide sm:tracking-widest text-[13px] sm:text-base transition-all hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 whitespace-normal text-center leading-tight"
                   >
                     <CheckCircle size={20} /> Confirmar que lo retiró
                   </button>
@@ -354,7 +355,7 @@ export default function PickupActionCard({ order, role, onUpdate }) {
                   <button
                     onClick={handleBuyerComplete}
                     disabled={loading}
-                    className="w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-black uppercase tracking-widest transition-all hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20"
+                    className="w-full py-3.5 sm:py-4 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-black uppercase tracking-wide sm:tracking-widest text-[13px] sm:text-base transition-all hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 whitespace-normal text-center leading-tight"
                   >
                     <CheckCircle size={20} /> Confirmar retiro y finalizar
                   </button>

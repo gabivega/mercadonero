@@ -97,7 +97,7 @@ export default function PaymentAction({ orderId, onUpdate, sellerId, order }) {
   };
 
   return (
-    <div className="bg-[#F26722]/5 border-2 border-[#F26722] p-6 rounded-[2.5rem] shadow-sm">
+    <div className="bg-[#F26722]/5 border-2 border-[#F26722] p-4 sm:p-6 rounded-2xl sm:rounded-[2.5rem] shadow-sm">
       <div className="flex items-center gap-3 mb-4">
         <div className="bg-[#F26722] p-2 rounded-xl text-white shadow-lg shadow-[#F26722]/20">
           <CreditCard size={20} />
@@ -112,7 +112,7 @@ export default function PaymentAction({ orderId, onUpdate, sellerId, order }) {
         inferior para que el vendedor sea notificado.
       </p>
 
-            <div className="bg-white dark:bg-[#252525] rounded-2xl p-5 border border-gray-100 dark:border-gray-800 mb-6">
+            <div className="bg-white dark:bg-[#252525] rounded-2xl p-4 sm:p-5 border border-gray-100 dark:border-gray-800 mb-4 sm:mb-6">
         {/* MONTO A TRANSFERIR. Antes esta tarjeta mostraba SOLO el CBU del
             vendedor, sin decirle al comprador CUÁNTO transferir: tenía que ir a
             otra pantalla. Lo mostramos con formatOrderAmount para respetar la
@@ -122,7 +122,7 @@ export default function PaymentAction({ orderId, onUpdate, sellerId, order }) {
             <p className="text-[10px] font-black uppercase tracking-widest text-[#F26722] mb-1">
               Monto a transferir
             </p>
-            <p className="text-2xl font-black dark:text-white italic">
+            <p className="text-xl sm:text-2xl font-black dark:text-white italic break-words">
               {formatOrderAmount(order)}
             </p>
             {Number(order?.financials?.rewardsUsedUsd || 0) > 0 && (
@@ -137,26 +137,26 @@ export default function PaymentAction({ orderId, onUpdate, sellerId, order }) {
         <h4 className="text-xs font-black uppercase text-center tracking-widest text-[#F26722] mb-4">
           Datos Bancarios del Vendedor
         </h4>
-        <div className="space-y-3 md:px-[25%]">
+        <div className="space-y-2.5 sm:space-y-3 md:px-[25%]">
           <div className="flex justify-between items-center flex-col sm:flex-row">
             <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Titular</span>
-            <span className="text-sm font-medium dark:text-white">{sellerBankingAccount?.holderName || 'No disponible'}</span>
+            <span className="text-sm font-medium dark:text-white break-words text-center sm:text-right">{sellerBankingAccount?.holderName || 'No disponible'}</span>
           </div>
           <div className="flex justify-between items-center flex-col sm:flex-row">
             <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">CBU</span>
-            <span className="text-sm font-mono dark:text-white">{sellerBankingAccount?.cbuCvu || 'No disponible'}</span>
+            <span className="text-sm font-mono dark:text-white break-all text-center sm:text-right">{sellerBankingAccount?.cbuCvu || 'No disponible'}</span>
           </div>
           <div className="flex justify-between items-center flex-col sm:flex-row">
             <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Banco</span>
-            <span className="text-sm font-medium dark:text-white">{sellerBankingAccount?.bankName || 'No disponible'}</span>
+            <span className="text-sm font-medium dark:text-white break-words text-center sm:text-right">{sellerBankingAccount?.bankName || 'No disponible'}</span>
           </div>
           <div className="flex justify-between items-center flex-col sm:flex-row">
             <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Alias</span>
-            <span className="text-sm font-medium dark:text-white">{sellerBankingAccount?.alias || 'No disponible'}</span>
+            <span className="text-sm font-medium dark:text-white break-all text-center sm:text-right">{sellerBankingAccount?.alias || 'No disponible'}</span>
           </div>
           <div className="flex justify-between items-center flex-col sm:flex-row">
             <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">CUIT/CUIL</span>
-            <span className="text-sm font-medium dark:text-white">{sellerBankingAccount?.cuitCuil || 'No disponible'}</span>
+            <span className="text-sm font-medium dark:text-white break-all text-center sm:text-right">{sellerBankingAccount?.cuitCuil || 'No disponible'}</span>
           </div>
         </div>
       </div>
@@ -164,7 +164,7 @@ export default function PaymentAction({ orderId, onUpdate, sellerId, order }) {
       <button
         onClick={handleMarkAsPaid}
         disabled={loading}
-        className="w-full group relative overflow-hidden py-4 bg-zinc-900 dark:bg-white text-white dark:text-black rounded-2xl font-black uppercase tracking-widest transition-all hover:scale-[1.02] active:scale-95 disabled:opacity-50"
+        className="w-full group relative overflow-hidden py-3.5 sm:py-4 px-3 bg-zinc-900 dark:bg-white text-white dark:text-black rounded-2xl font-black uppercase tracking-wide sm:tracking-widest text-[13px] sm:text-base transition-all hover:scale-[1.02] active:scale-95 disabled:opacity-50 whitespace-normal text-center leading-tight"
       >
         <div className="flex items-center justify-center gap-2 relative z-10">
           {loading ? (
@@ -184,7 +184,7 @@ export default function PaymentAction({ orderId, onUpdate, sellerId, order }) {
         </div>
       </button>
 
-      <div className="mt-4 flex items-center justify-center gap-2 text-[10px] text-zinc-400 font-bold uppercase tracking-widest">
+      <div className="mt-4 flex items-center justify-center gap-2 text-[9px] sm:text-[10px] text-zinc-400 font-bold uppercase tracking-wide sm:tracking-widest text-center">
         <ExternalLink size={12} />
         Tu compra está protegido por Mercado Nero
       </div>

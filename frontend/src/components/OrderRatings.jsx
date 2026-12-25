@@ -53,7 +53,7 @@ export default function OrderRatings({ order, role }) {
 
   if (loading) {
     return (
-      <section className="bg-white dark:bg-[#121212] p-6 rounded-2xl border dark:border-zinc-800">
+      <section className="bg-white dark:bg-[#121212] p-4 sm:p-6 rounded-2xl border dark:border-zinc-800">
         <div className="flex items-center justify-center py-6">
           <LoadingSpinner size="sm" text="Cargando calificaciones..." />
         </div>
@@ -94,7 +94,7 @@ export default function OrderRatings({ order, role }) {
 
   if (!hasProductsToRate && !showSeller && !showBuyer) {
     return (
-      <section className="bg-white dark:bg-[#121212] p-6 rounded-2xl border dark:border-zinc-800">
+      <section className="bg-white dark:bg-[#121212] p-4 sm:p-6 rounded-2xl border dark:border-zinc-800">
         <div className="flex items-center gap-3">
           <MessageSquarePlus className="w-5 h-5 text-[#F26722]" />
           <div>
@@ -115,7 +115,7 @@ export default function OrderRatings({ order, role }) {
   const buyer = order?.buyer;
 
   return (
-    <section className="bg-white dark:bg-[#121212] p-6 rounded-2xl border dark:border-zinc-800">
+    <section className="bg-white dark:bg-[#121212] p-4 sm:p-6 rounded-2xl border dark:border-zinc-800">
       <div className="flex items-center gap-3 mb-4">
         <MessageSquarePlus className="w-5 h-5 text-[#F26722]" />
         <div>

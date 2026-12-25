@@ -131,7 +131,7 @@ export default function CollateralHoldCard({ order, role = "buyer", onUpdate }) 
   const goToWallet = () => navigate("/billetera");
 
   return (
-    <section className="bg-white dark:bg-[#121212] p-6 rounded-2xl border dark:border-zinc-800 overflow-hidden">
+    <section className="bg-white dark:bg-[#121212] p-4 sm:p-6 rounded-2xl border dark:border-zinc-800 overflow-hidden">
       {/* Resaltado superior */}
       <div className="h-1.5 w-full bg-gradient-to-r from-amber-400 via-orange-400 to-[#F26722] -mt-6 mb-6" />
 

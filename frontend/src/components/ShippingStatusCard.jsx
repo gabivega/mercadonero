@@ -254,14 +254,19 @@ export default function ShippingStatusCard({ order, role, onUpdate }) {
           text="Confirmando la recepción de tu pedido..."
         />
       )}
-      <div className={`p-6 rounded-[2.5rem] border-2 ${content.borderColor} ${content.bgColor} transition-all duration-500`}>
+            {/* MOBILE: este card vive ADENTRO de "Acción requerida" (que ya tiene su
+          propio padding) y antes sumaba p-6 + rounded-[2.5rem] (40px de radio):
+          en un teléfono de 360px el contenido quedaba con ~210px y el botón
+          "CONFIRMAR RECEPCIÓN" (uppercase + tracking-widest) se desbordaba.
+          Ahora el padding y el radio son chicos en mobile y crecen en sm+. */}
+      <div className={`p-4 sm:p-6 rounded-3xl sm:rounded-[2.5rem] border-2 ${content.borderColor} ${content.bgColor} transition-all duration-500`}>
 
-      <div className="flex items-start gap-4">
-        <div className="p-3 bg-white dark:bg-zinc-900 rounded-2xl shadow-sm">
+      <div className="flex items-start gap-3 sm:gap-4">
+        <div className="p-2.5 sm:p-3 bg-white dark:bg-zinc-900 rounded-2xl shadow-sm shrink-0">
           {content.icon}
         </div>
         
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <h3 className="font-black uppercase tracking-tight dark:text-white text-lg italic">
             {content.title}
           </h3>
@@ -269,16 +274,18 @@ export default function ShippingStatusCard({ order, role, onUpdate }) {
             {content.description}
           </p>
 
-          {shippingDetails?.trackingNumber && (
+                    {shippingDetails?.trackingNumber && (
             <div className="mt-4 pt-4 border-t border-black/5 dark:border-white/5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+                <div className="min-w-0">
                   <span className="text-[10px] font-bold uppercase text-zinc-400 block">Enviado mediante:</span>
-                  <code className="text-sm font-mono font-bold dark:text-zinc-200">{shippingDetails?.provider}</code>
+                  <code className="text-sm font-mono font-bold dark:text-zinc-200 break-all">{shippingDetails?.provider}</code>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-[10px] font-bold uppercase text-zinc-400 block">Número de seguimiento</span>
-                  <code className="text-sm font-mono font-bold dark:text-zinc-200">{shippingDetails.trackingNumber}</code>
+                  {/* break-all: los números de seguimiento largos (Andreani/OCA)
+                      no tienen espacios → sin esto desbordan el card en mobile. */}
+                  <code className="text-sm font-mono font-bold dark:text-zinc-200 break-all">{shippingDetails.trackingNumber}</code>
                 </div>
 
                 {/* <button
@@ -308,17 +315,21 @@ export default function ShippingStatusCard({ order, role, onUpdate }) {
               </p>
             </div>
           )}
-          {status === 'shipped' && role === "buyer" && !order.dispute?.exists && (
-            <div className="mt-6 p-4 bg-white/50 dark:bg-black/20 rounded-3xl border border-black/5">
+                    {status === 'shipped' && role === "buyer" && !order.dispute?.exists && (
+            <div className="mt-4 sm:mt-6 p-3 sm:p-4 bg-white/50 dark:bg-black/20 rounded-2xl sm:rounded-3xl border border-black/5">
               <p className="text-xs font-bold uppercase text-zinc-500 mb-3 text-center">
                 ¿Ya tienes el paquete contigo?
               </p>
+                            {/* ⚠️ MOBILE: el texto en uppercase + tracking-widest no
+                                entraba en 320-375px y empujaba el botón fuera del card.
+                                Se reduce el tracking y el tamaño de fuente en mobile y
+                                se deja expandir el texto en 2 líneas si hace falta. */}
                             <button
                 onClick={handleConfirmArrival}
                 disabled={loading}
-                className="w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-black uppercase tracking-widest transition-all hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20"
+                className="w-full py-3.5 sm:py-4 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-black uppercase tracking-wide sm:tracking-widest text-[13px] sm:text-base transition-all hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 whitespace-normal text-center leading-tight"
               >
-                {loading ? 'Procesando...' : <><CheckCircle size={20} /> Confirmar Recepción</>}
+                {loading ? 'Procesando...' : <><CheckCircle size={18} className="shrink-0" /> <span>Confirmar Recepción</span></>}
               </button>
               <p className="mt-2 text-[9px] text-center text-zinc-400 font-medium">
                 Al confirmar que recibiste todo en orden, se termina la proteccion de la compra.
@@ -326,18 +337,18 @@ export default function ShippingStatusCard({ order, role, onUpdate }) {
 
               <div className="my-4 flex items-center gap-3">
                 <div className="flex-1 h-px bg-black/10 dark:bg-white/10" />
-                <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-400">¿Tuviste un problema?</span>
+                <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-400 text-center">¿Tuviste un problema?</span>
                 <div className="flex-1 h-px bg-black/10 dark:bg-white/10" />
               </div>
 
               <button
                 onClick={handleReportIssue}
                 disabled={disputing}
-                className="w-full py-3.5 bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20 border-2 border-red-300/60 dark:border-red-500/40 rounded-2xl font-black uppercase tracking-widest transition-all hover:scale-[1.01] active:scale-95 flex items-center justify-center gap-2"
+                className="w-full py-3 sm:py-3.5 px-3 bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20 border-2 border-red-300/60 dark:border-red-500/40 rounded-2xl font-black uppercase tracking-wide sm:tracking-widest text-[13px] sm:text-base transition-all hover:scale-[1.01] active:scale-95 flex items-center justify-center gap-2 whitespace-normal text-center leading-tight"
               >
                 {disputing
                   ? 'Abriendo disputa...'
-                  : <><AlertTriangle size={18} /> Tuve un problema</>}
+                  : <><AlertTriangle size={18} className="shrink-0" /> <span>Tuve un problema</span></>}
               </button>
               <p className="mt-2 text-[9px] text-center text-zinc-400 font-medium">
                 No confirmes la recepción si el pedido llegó mal. Abrí una disputa y el admin lo resolverá.

@@ -131,11 +131,12 @@ const OrderInfoAccordion = ({ order, role }) => {
   );
 
   return (
-    <div className="bg-white dark:bg-zinc-900 rounded-[2.5rem] border-2 border-zinc-100 dark:border-zinc-800 overflow-hidden transition-all shadow-sm">
+  // MOBILE: radio y padding reducidos (rounded-[2.5rem]/p-6 se comian el ancho).
+    <div className="bg-white dark:bg-zinc-900 rounded-2xl sm:rounded-[2.5rem] border-2 border-zinc-100 dark:border-zinc-800 overflow-hidden transition-all shadow-sm">
       {/* HEADER CLICKEABLE */}
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="w-full flex items-center justify-between p-6 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors"
+        className="w-full flex items-center justify-between gap-3 p-4 sm:p-6 text-left hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors"
       >
         <div className="flex items-center gap-3">
           <div className="bg-[#F26722]/10 p-2 rounded-xl text-[#F26722]">
@@ -154,7 +155,7 @@ const OrderInfoAccordion = ({ order, role }) => {
 
       {/* CONTENIDO DESPLEGABLE */}
       {isOpen && (
-        <div className="p-6 pt-0 animate-in fade-in slide-in-from-top-2 duration-300">
+        <div className="p-4 sm:p-6 pt-0 animate-in fade-in slide-in-from-top-2 duration-300">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12">
             {/* COLUMNA 1: DATOS GENERALES */}
             <div className="flex flex-col">

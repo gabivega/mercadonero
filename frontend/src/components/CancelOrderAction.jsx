@@ -515,7 +515,7 @@ const CancelOrderAction = ({ order, role, onUpdate }) => {
         order.payment?.method === 'crypto' &&
         order.payment?.status === 'funded';
       return (
-        <div className="bg-amber-500/10 border-2 border-amber-500/60 p-6 rounded-[2.5rem]">
+        <div className="bg-amber-500/10 border-2 border-amber-500/60 p-4 sm:p-6 rounded-2xl sm:rounded-[2.5rem]">
           <div className="flex items-center gap-3 mb-3">
             <div className="bg-amber-500 p-2 rounded-xl text-white"><Star size={20} /></div>
             <h3 className="font-black uppercase italic dark:text-white">Cancelación en proceso</h3>
@@ -542,7 +542,7 @@ const CancelOrderAction = ({ order, role, onUpdate }) => {
               <button
                 onClick={handleBuyerConfirmReceived}
                 disabled={loading}
-                className="w-full py-4 bg-emerald-500 hover:bg-emerald-600 text-white rounded-2xl font-black uppercase tracking-widest transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                className="w-full py-3.5 sm:py-4 px-3 bg-emerald-500 hover:bg-emerald-600 text-white rounded-2xl font-black uppercase tracking-wide sm:tracking-widest text-[13px] sm:text-base whitespace-normal text-center leading-tight transition-all disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 {loading ? <LoadingSpinner size="sm" /> : <><CheckCheck size={18} /> Confirmar que recibí el reintegro</>}
               </button>
@@ -563,7 +563,7 @@ const CancelOrderAction = ({ order, role, onUpdate }) => {
     // VENDEDOR. El mensaje debe reflejar quién la inició para que sea claro.
     const iniciadaPorVendedor = order.pendingRequest?.initiator === 'seller';
     return (
-      <div className="bg-amber-500/10 border-2 border-amber-500/60 p-6 rounded-[2.5rem]">
+      <div className="bg-amber-500/10 border-2 border-amber-500/60 p-4 sm:p-6 rounded-2xl sm:rounded-[2.5rem]">
         <div className="flex items-center gap-3 mb-3">
           <div className="bg-amber-500 p-2 rounded-xl text-white"><Star size={20} /></div>
           <h3 className="font-black uppercase italic dark:text-white">Reembolso pendiente</h3>
@@ -621,7 +621,7 @@ const CancelOrderAction = ({ order, role, onUpdate }) => {
           <button
             onClick={handleVendorConfirmRefund}
             disabled={loading}
-            className="w-full py-4 bg-amber-500 hover:bg-amber-600 text-white rounded-2xl font-black uppercase tracking-widest transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+            className="w-full py-3.5 sm:py-4 px-3 bg-amber-500 hover:bg-amber-600 text-white rounded-2xl font-black uppercase tracking-wide sm:tracking-widest text-[13px] sm:text-base whitespace-normal text-center leading-tight transition-all disabled:opacity-50 flex items-center justify-center gap-2"
           >
             {loading ? <LoadingSpinner size="sm" /> : <><Mail size={18} /> Confirmar que reembolsé</>}
           </button>
@@ -634,7 +634,7 @@ const CancelOrderAction = ({ order, role, onUpdate }) => {
   if (!iAmBuyer && order.releaseRequest?.exists) {
     const pendingRelease = order.releaseRequest.status === 'pending';
     return (
-      <div className="bg-amber-500/10 border-2 border-amber-500/60 p-6 rounded-[2.5rem]">
+      <div className="bg-amber-500/10 border-2 border-amber-500/60 p-4 sm:p-6 rounded-2xl sm:rounded-[2.5rem]">
         <div className="flex items-center gap-3 mb-3">
           <div className="bg-amber-500 p-2 rounded-xl text-white"><ShieldAlert size={20} /></div>
           <h3 className="font-black uppercase italic dark:text-white">Solicitud de liberación enviada</h3>
@@ -779,7 +779,7 @@ const CancelOrderAction = ({ order, role, onUpdate }) => {
   // que le permita liberar la garantía por sí mismo).
   if (!iAmBuyer && isCryptoEscrowPaid) {
     return (
-      <div className="bg-amber-500/5 border-2 border-amber-500/50 p-6 rounded-[2.5rem]">
+      <div className="bg-amber-500/5 border-2 border-amber-500/50 p-4 sm:p-6 rounded-2xl sm:rounded-[2.5rem]">
         <div className="flex items-center gap-3 mb-4">
           <div className="bg-amber-500 p-2 rounded-xl text-white shadow-lg shadow-amber-500/20">
             <Lock size={20} />
@@ -800,7 +800,7 @@ const CancelOrderAction = ({ order, role, onUpdate }) => {
 
   // Vendedor: mantenemos la tarjeta de gestión de la garantía (más relevante).
   return (
-    <div className="bg-red-500/5 border-2 border-red-500/50 p-6 rounded-[2.5rem]">
+    <div className="bg-red-500/5 border-2 border-red-500/50 p-4 sm:p-6 rounded-2xl sm:rounded-[2.5rem]">
       <div className="flex items-center gap-3 mb-4">
         <div className="bg-[#F26722] p-2 rounded-xl text-white shadow-lg shadow-[#F26722]/20">
           <ShieldAlert size={20} />
@@ -819,7 +819,7 @@ const CancelOrderAction = ({ order, role, onUpdate }) => {
       <button
         onClick={handleVendorRequestAdminRelease}
         disabled={loading}
-        className="w-full py-4 bg-[#F26722] hover:bg-[#d95514] text-white rounded-2xl font-black uppercase tracking-widest transition-all hover:scale-[1.01] active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2"
+        className="w-full py-3.5 sm:py-4 px-3 bg-[#F26722] hover:bg-[#d95514] text-white rounded-2xl font-black uppercase tracking-wide sm:tracking-widest text-[13px] sm:text-base whitespace-normal text-center leading-tight transition-all hover:scale-[1.01] active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2"
       >
         {loading ? (
           <LoadingSpinner size="sm" />
