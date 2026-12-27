@@ -104,6 +104,9 @@ anuncian en \`GET /api/agents\`.
 - [Marketing de afiliados](${BASE_URL}/marketing-de-afiliados): Qué es el marketing de afiliados y cómo empezar en Argentina.
 - [Programa de afiliados](${BASE_URL}/afiliados): Gana una comisión en USD por cada venta que generes.
 - [Vender](${BASE_URL}/vender): Cómo vender en Mercado Nero (comisión 3%, cobro por adelantado).
+- [Agentic commerce: como un agente de IA consulta y pide en Mercado Nero](${BASE_URL}/agentic-commerce): Que es el agentic commerce, que puede hacer hoy un agente y como pegarle el prompt.
+- [Prompt para conectar tu agente](${BASE_URL}/agent-prompt.md): Instrucciones listas para copiar y pegarle a tu agente.
+
 
 ## Lo que un agente NO puede hacer todavía
 
@@ -176,6 +179,9 @@ ${AGENT_TRANSFER_PURCHASES_ENABLED ? "- **Comprar por transferencia bancaria**: 
 - [Marketing de afiliados](${BASE_URL}/marketing-de-afiliados): Qué es el marketing de afiliados y cómo empezar en Argentina.
 - [Programa de afiliados](${BASE_URL}/afiliados): Gana una comisión en USD por cada venta que generes.
 - [Vender](${BASE_URL}/vender): Cómo vender en Mercado Nero (comisión 3%, cobro por adelantado).
+- [Agentic commerce: como un agente de IA consulta y pide en Mercado Nero](${BASE_URL}/agentic-commerce): Que es el agentic commerce, que puede hacer hoy un agente y como pegarle el prompt.
+- [Prompt para conectar tu agente](${BASE_URL}/agent-prompt.md): Instrucciones listas para copiar y pegarle a tu agente.
+
 
 ## Lo que un agente YA puede hacer
 - **Consultar el catalogo completo**: productos, precios, stock, categorias.

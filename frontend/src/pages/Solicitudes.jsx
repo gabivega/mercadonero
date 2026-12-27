@@ -34,6 +34,7 @@ import {
 import { usePrivy } from "../Utils/authClient";
 import { SOLICITUDES_ENABLED } from "../Utils/featureFlags";
 import { fetchSolicitudes } from "../Utils/solicitudesApi";
+import AgentPromptBox from "../components/AgentPromptBox";
 
 // Formato de moneda tolerante: ARS sin decimales, USD con 2. No usamos el
 // helper de CurrencyFormatter para no arrastrar dependencias a esta página.
@@ -174,6 +175,13 @@ export default function Solicitudes() {
       </div>
 
       {/* ── Buscador ───────────────────────────────────────────────────── */}
+      {/* AGENT PROMPT: el agente busca y publica el pedido. CTA para que el
+          usuario pegue las instrucciones en su IA. Mismo box que /agentic-commerce. */}
+      <div className="mb-6">
+        <AgentPromptBox />
+      </div>
+
+
       <div className="mb-6 flex items-center gap-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-full px-4 py-2 shadow-sm">
         <Search size={18} className="text-zinc-400" />
         <input

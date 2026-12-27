@@ -40,6 +40,8 @@ import solicitudRoutes from './src/routes/solicitudRoutes.js';
 import { buildLlmsTxt, buildAiPluginManifest } from './src/services/agentDiscoveryService.js';
 // AGENTS.md público (guía para agentes IA). Distinto del AGENTS.md del repo.
 import { buildAgentGuideMd } from './src/services/agentGuideService.js';
+// PROMPT PARA CONECTAR UN AGENTE: mismo texto que se copia en /agentic-commerce.
+import { buildAgentPrompt } from '../frontend/src/data/agenticContent.js';
 import startOrderCleanup from './src/services/orderCleanup.js';
 import startElitSyncCron from './src/services/elitSyncCron.js';
 import { getSitemap } from './src/controllers/seoController.js';
@@ -169,7 +171,13 @@ try {
   app.get('/AGENTS.md', (req, res) => {
     res.type('text/markdown; charset=utf-8').send(buildAgentGuideMd());
   });
-  // Sitemap dinámico para motores de búsqueda (SEO orgánico)
+  // PROMPT PARA CONECTAR UN AGENTE (texto plano, publico). Es el mismo texto
+  // que el usuario copia de /agentic-commerce. Vive en frontend/src/data/agenticContent.js
+  // para que no diverja de la pagina ni del discovery.
+  app.get('/agent-prompt.md', (req, res) => {
+    const base = process.env.PUBLIC_BASE_URL || 'https://mercadonero.com';
+    res.type('text/plain; charset=utf-8').send(buildAgentPrompt({ baseUrl: base }));
+  });
   app.get('/sitemap.xml', getSitemap);
 
   // PRERENDER PARA BOTS / AGENTES DE IA.

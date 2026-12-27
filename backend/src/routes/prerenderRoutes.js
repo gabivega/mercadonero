@@ -43,6 +43,9 @@ import {
   prerenderTiendaGratis,
   prerenderMarketingAfiliados,
 } from "../services/prerenderTiendaGratisPages.js";
+// Landing de AGENTIC COMMERCE (captación del término en inglés "agentic
+// commerce" + explicación honesta del estado de la Agent API).
+import { prerenderAgenticCommerce } from "../services/prerenderAgenticPages.js";
 
 const router = express.Router();
 
@@ -78,6 +81,9 @@ router.get("/dropshipping-en-argentina", botLimit, prerenderDropshipping);
 // "tienda online gratis" y "marketing de afiliados" (ver datos en frontend).
 router.get("/tienda-online-gratis", botLimit, prerenderTiendaGratis);
 router.get("/marketing-de-afiliados", botLimit, prerenderMarketingAfiliados);
+// AGENTIC COMMERCE: landing explicativa (termino en ingles) con FAQ + prompt
+// para conectar un agente. Mismo HTML que ve el humano (version React).
+router.get("/agentic-commerce", botLimit, prerenderAgenticCommerce);
 // /referidos y /afiliados/panel son la MISMA vista (el panel del programa,
 // gateada tras login). /afiliados/panel no tiene HTML indexable; a los bots se
 // les responde 301 a /afiliados para que no indexen una vista privada.

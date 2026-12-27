@@ -30,7 +30,7 @@ export const HOME_FAQ_ITEMS = [
   {
     question: "¿Qué es Mercado Nero y en qué se diferencia de otros marketplaces?",
     answer:
-      "Mercado Nero es un marketplace orientado a productos de tecnología, basado en blockchain. Tenemos muchas funciones que nos hacen totalmente diferentes al resto: Comisiones ultra bajas, pagos híbridos (transferencia bancaria o criptomonedas en USDC) con proteccion al comprador, posibilidad de que los vendedores cobren sus ventas por adelantado, sistema de marketing de afiliados en USD, sistema de demanda inversa, y estamos preparados para el comercio agentico desde el día 0.", 
+      "Mercado Nero es un marketplace orientado a productos de tecnología, basado en blockchain. Tenemos muchas funciones que nos hacen totalmente diferentes al resto: Comisiones ultra bajas, pagos híbridos (transferencia bancaria o criptomonedas en USDC) con protección al comprador, posibilidad de que los vendedores cobren sus ventas por adelantado, sistema de marketing de afiliados en USD, sistema de demanda inversa, y estamos preparados para el agentic commerce (comercio agéntico) desde el día 0.",
   },
   {
     question: "¿Es Mercado Nero una alternativa a Mercado Libre para vender y comprar?",
