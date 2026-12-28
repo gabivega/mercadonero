@@ -736,6 +736,8 @@ export default {
   getPoolLiquidityDiagnostic,
   lockVendorCollateral,
   releaseVendorCollateral,
-  triggerOrderDispute,
+    triggerOrderDispute,
   cancelVendorCollateral,
+  resolveVendorDispute,
+  seizeVendorCollateral,
 };

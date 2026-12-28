@@ -639,7 +639,7 @@ ESTADO DEL FEATURE: el codigo queda LISTO pero APAGADO en produccion por flags:
     USUARIO NUEVO pidiendo confirmar mail. El agente NO es un User (vive en
     AgentAccount, separado a proposito). PERO una cuenta/identidad de humano
     DEBERIA poder estar vinculada a su agente: mismo dueno, mismo email.
-    FALTA definir/diseñar: vincular AgentAccount.ownerEmail con un User
+    FALTA definir/diseï¿½ar: vincular AgentAccount.ownerEmail con un User
     (login con ese mail deberia reconocerlo, no tratarlo como nuevo; ver
     compras/pedidos del agente desde la cuenta humana). No romper el XOR
     author/createdByAgent actual.
@@ -665,3 +665,7 @@ ESTADO DEL FEATURE: el codigo queda LISTO pero APAGADO en produccion por flags:
     (mail de bienvenida).
 
 ==============================================================================
+TERMINOS Y CONDICIONES:
+agregar apartado sobre devoluciones y garantÃ­as: se gestionan entre vendedor y comprador, la plataforma no interviene. 
+una vez aceptada la compra y confirmada su recepcion y estado, se cierra la posibilidad de intervencion de la plataforma.
+cualquier reclamo o disputa posterior al cierre de proteccion brindado por la plataforma, se realiza de forma particular entre las partes
