@@ -24,7 +24,11 @@ const DashboardLayout = ({ children }) => { // <--- Agregamos children
   return (
     <div className="flex min-h-screen bg-slate-50 dark:bg-[#1A1A1A]">
       <Sidebar handleLogout={logout} />
-      <main className="flex-1 p-8 transition-all">
+      {/* MOBILE: `p-8` (32px por lado) se comía ~64px del ancho en un teléfono
+          de 360px para TODA la sección privada (billetera, mis órdenes, mi
+          panel, notificaciones). Ahora el padding es chico en mobile y vuelve
+          a p-8 de md+ (p-4 → 16px). */}
+      <main className="flex-1 p-3 sm:p-4 md:p-8 transition-all min-w-0">
         <div className="max-w-6xl mx-auto">
           {/* Si pasamos hijos manualmente (CreateProduct), los muestra. 
               Si no, muestra lo que venga por el Router (Perfil, etc) */}

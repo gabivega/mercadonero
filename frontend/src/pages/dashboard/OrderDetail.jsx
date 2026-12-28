@@ -539,13 +539,18 @@ export default function OrderDetail() {
               </div>
             )} */}
 
-      {role === "seller" && (
-        <h4
+            {role === "seller" && (
+        // MOBILE: era un <h4> suelto (tamaño de heading, sin ícono ni padding
+        // táctil), que en el celular se veía como un título perdido y era
+        // fácil de errar con el dedo. Ahora es un link con ícono de volver y
+        // área de toque cómoda.
+        <button
+          type="button"
           onClick={() => navigate("/mis-ordenes")}
-          className="cursor-pointer text-blue-500"
+          className="inline-flex items-center gap-1.5 text-sm font-bold text-blue-500 hover:underline -mt-1"
         >
-          Volver a mis ordenes
-        </h4>
+          ← Volver a mis órdenes
+        </button>
       )}
                         {/* 1. Línea de Tiempo / Status
                 MOBILE: los 6 pasos NO caben en una fila. Antes cada paso tenía
@@ -702,8 +707,8 @@ export default function OrderDetail() {
             {/* Encabezado: título a la izquierda y, para el comprador, los
                 "3 puntitos" (menú de cancelar) a la derecha, ya que en esa
                 posición quedan integrados y no sueltos entre tarjetas. */}
-                        <div className="flex items-center justify-between mb-4">
-              <h3 className="font-bold text-lg">Productos en esta orden</h3>
+                                                <div className="flex items-center justify-between gap-3 mb-4">
+              <h3 className="font-bold text-base sm:text-lg min-w-0">Productos en esta orden</h3>
                                                         {(buyerCanCancelHeader || sellerCanCancelHeader) && (
                   <CancelOrderAction
                     order={order}
@@ -715,15 +720,21 @@ export default function OrderDetail() {
                         {order.itemsSnapshot.map((item, idx) => (
               <div
                 key={idx}
-                className="flex gap-4 border-b dark:border-zinc-800 py-4 last:border-0"
+                className="flex gap-3 sm:gap-4 border-b dark:border-zinc-800 py-4 last:border-0"
               >
+                {/* MOBILE: la img sin `shrink-0` se encogía (y el título largo
+                    sin `min-w-0`/`break-words` desbordaba el ancho de la
+                    tarjeta). Ahora la imagen mantiene su tamaño y el bloque de
+                    texto se ajusta y parte las palabras largas. */}
                 <img
                   src={item.images[0]}
                   alt={item.title}
-                  className="w-20 h-20 rounded-lg object-cover"
+                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-lg object-cover shrink-0"
                 />
-                                <div>
-                  <h4 className="font-semibold">{item.title}</h4>
+                                <div className="min-w-0 flex-1">
+                  <h4 className="font-semibold text-sm sm:text-base break-words">
+                    {item.title}
+                  </h4>
                   <p className="text-sm text-gray-500">
                     Cantidad: {item.quantity}
                   </p>

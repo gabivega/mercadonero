@@ -1028,7 +1028,7 @@ export default function WalletPage() {
   // 🔴 VISTA CUANDO EL USUARIO NO TIENE WALLET
   if (!hasWallet) {
     return (
-      <div className="max-w-xl mx-auto my-12 p-8 bg-white dark:bg-[#252525] rounded-3xl border border-gray-200 dark:border-gray-800 shadow-xl text-center space-y-6">
+      <div className="max-w-xl mx-auto my-6 sm:my-12 p-5 sm:p-8 bg-white dark:bg-[#252525] rounded-3xl border border-gray-200 dark:border-gray-800 shadow-xl text-center space-y-6">
         <div className="w-20 h-20 bg-[#F26722]/10 rounded-full flex items-center justify-center mx-auto">
           <Wallet className="text-[#F26722]" size={40} />
         </div>
@@ -1239,20 +1239,24 @@ export default function WalletPage() {
            {/* ────────────────────────────────────────────────
           SEGURIDAD DE TU BILLETERA — RECUPERACIÓN DE ACCESO
           ──────────────────────────────────────────────── */}
-      <section className="p-5 bg-white dark:bg-[#252525] rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm">
-        <div className="flex items-start gap-3">
-          <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 shrink-0">
-            <ShieldCheck className="text-emerald-600" size={20} />
-          </div>
-          <div className="flex-1 min-w-0">
-            <h3 className="font-bold text-base dark:text-white">Seguridad de tu billetera</h3>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-              Tu billetera es <b>autocustodiada</b>: no almacenamos ni tenemos acceso a tus
-              llaves privadas. Si cambiaste de dispositivo o navegador, o borraste los datos
-              del navegador, vas a poder recuperar el acceso autorizando este dispositivo con
-              un <b>código por email</b> que envía nuestro gestor de billeteras (no llega
-              desde Mercado Nero).
-            </p>
+            <section className="p-4 sm:p-5 bg-white dark:bg-[#252525] rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm">
+              {/* MOBILE: el ícono del escudo (caja + gap) ocupaba una columna lateral
+                  ~44px y el cuerpo de texto quedaba angosto y alto. Ahora el
+                  padding/gap se reducen y el ícono queda como chip chico inline con
+                  el título (el título se saca de su columna solo en mobile). */}
+              <div className="flex items-start gap-2 sm:gap-3">
+                <div className="p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl bg-emerald-50 dark:bg-emerald-950/30 shrink-0">
+                  <ShieldCheck className="text-emerald-600" size={18} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h3 className="font-bold text-sm sm:text-base dark:text-white leading-tight">Seguridad de tu billetera</h3>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                    Tu billetera es <b>autocustodiada</b>: no almacenamos ni tenemos acceso a tus
+                    llaves privadas. Si cambiaste de dispositivo o navegador, o borraste los datos
+                    del navegador, vas a poder recuperar el acceso autorizando este dispositivo con
+                    un <b>código por email</b> que envía nuestro gestor de billeteras (no llega
+                    desde Mercado Nero).
+                  </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <button
                 onClick={handleActivate}

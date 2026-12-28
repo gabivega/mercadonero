@@ -1,6 +1,3 @@
-import { useEffect } from "react";
-import { Link } from "react-router-dom";
-import { applyPageSeo } from "../Utils/seo";
 import {
   ArrowRight,
   Wallet,
@@ -98,24 +95,14 @@ const INCLUDED = [
 ];
 
 export default function SellingBenefits({ onWantToSell, showCta = true }) {
-  // SEO de la landing comercial (/vender).
-  // Los textos para el BOT los sirve el backend (prerenderContentPages.js);
-  // esto cubre la navegacion dentro de la SPA y lo que Google renderiza.
-  useEffect(() => {
-    applyPageSeo({
-      title: "Vender en Mercado Nero | Comisión 3% fija y cobro por adelantado",
-      description:
-        "Vendé en Mercado Nero: comisión fija del 3%, sin costos mensuales, cobro por adelantado por transferencia o en USDC/USDT.",
-      canonical: "https://mercadonero.com/vender",
-    });
-  }, []);
-
   return (
-    <section className="w-full max-w-5xl mx-auto px-4 py-10 space-y-10 text-gray-900 dark:text-white">
+    // MOBILE: padding vertical reducido (py-6 en vez de py-10) y menor
+    // separación entre bloques para no dejar "respirar" de más en el celular.
+    <section className="w-full max-w-5xl mx-auto px-4 py-6 sm:py-10 space-y-7 sm:space-y-10 text-gray-900 dark:text-white">
       {/* ── Copy de apertura ───────────────────────────────────────────── */}
       <div className="text-center max-w-3xl mx-auto space-y-4">
         <h1 className="text-2xl md:text-4xl font-black tracking-tight leading-tight">
-          Vendé en Mercado Nero: comisión 3% fija y cobro por adelantado
+          Vendé en Mercado Nero y ganá más por cada venta
         </h1>
         <p className="text-sm md:text-base text-gray-600 dark:text-zinc-400 leading-relaxed">
           Somos el único marketplace construido sobre blockchain, que permite pagos seguros mediante transferencia bancaria o criptomonedas. <br/>
@@ -127,25 +114,7 @@ export default function SellingBenefits({ onWantToSell, showCta = true }) {
           No necesitás conocimientos técnicos: cualquiera puede comprar o
           vender en Mercado Nero.
         </p>
-        {/* ── Links internos (SEO): rutas relacionadas con vender ── */}
-      <div className="max-w-2xl mx-auto text-center space-y-1 pt-2">
-        <p className="text-xs text-gray-500 dark:text-zinc-400">
-          ¿Querés saber más?{" "}
-          <Link to="/tienda-online-gratis" className="font-bold text-[#F26722] hover:underline">
-            Tienda online gratis
-          </Link>{" "}
-          ·{" "}
-          <Link to="/afiliados" className="font-bold text-[#F26722] hover:underline">
-            Programa de afiliados
-          </Link>{" "}
-          ·{" "}
-          <Link to="/marketing-de-afiliados" className="font-bold text-[#F26722] hover:underline">
-            Marketing de afiliados
-          </Link>
-        </p>
-      </div>
-
-      {showCta && onWantToSell && (
+        {showCta && onWantToSell && (
           <div className="pt-2">
             <button
               onClick={onWantToSell}
@@ -179,12 +148,18 @@ export default function SellingBenefits({ onWantToSell, showCta = true }) {
       </div>
 
       {/* ── Tabla "Qué incluye" ────────────────────────────────────────── */}
+      {/* MOBILE: la columna de valor tenía `whitespace-nowrap`. Con la fila
+          "Transferencia bancaria (por adelantado) o USDC/USDT" (muy larga),
+          ésa forzaba la tabla a desbordar el ancho del celular (y se cortaba
+          el texto o aparecía scroll horizontal). Ahora deja de ser nowrap y
+          se permite que el texto de la derecha se parta en varias líneas; el
+          tamaño de letra y el padding bajan en mobile. */}
       <div className="max-w-2xl mx-auto">
         <h2 className="text-lg md:text-xl font-black text-center mb-4">
           Qué incluye tu cuenta
         </h2>
         <div className="rounded-2xl border border-gray-200 dark:border-zinc-800 overflow-hidden">
-          <table className="w-full text-sm">
+          <table className="w-full text-xs sm:text-sm">
             <tbody>
               {INCLUDED.map((row, i) => (
                 <tr
@@ -195,10 +170,10 @@ export default function SellingBenefits({ onWantToSell, showCta = true }) {
                       : "bg-white dark:bg-transparent"
                   }
                 >
-                  <td className="px-4 py-3 font-medium text-gray-700 dark:text-zinc-300">
+                  <td className="px-3 sm:px-4 py-2.5 sm:py-3 font-medium text-gray-700 dark:text-zinc-300 align-top">
                     {row.label}
                   </td>
-                  <td className="px-4 py-3 text-right font-bold text-[#F26722] whitespace-nowrap">
+                  <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-right font-bold text-[#F26722] align-top break-words">
                     {row.value}
                   </td>
                 </tr>

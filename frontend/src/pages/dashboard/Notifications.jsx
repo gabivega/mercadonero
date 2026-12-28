@@ -99,14 +99,19 @@ export default function Notifications() {
     return null;
   };
 
-  return (
+    return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h2 className="text-2xl font-black uppercase tracking-tighter dark:text-white">
+      {/* MOBILE: el header apilaba el título a la izquierda y el botón "Marcar
+          todas" a la derecha en una sola fila. En pantallas de 360px, el
+          título (uppercase + tracking-tighter + text-2xl) y el botón se
+          pisaban/desbordaban. Ahora se apila en mobile (flex-col) y vuelve a
+          la fila a partir de sm. */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:mb-6">
+        <div className="min-w-0">
+          <h2 className="text-xl sm:text-2xl font-black uppercase tracking-tighter dark:text-white break-words">
             Notificaciones
           </h2>
-          <p className="text-sm text-zinc-500 mt-1">
+          <p className="text-xs sm:text-sm text-zinc-500 mt-1">
             {unreadCount > 0
               ? `${unreadCount} sin leer`
               : "Estás al día 🎉"}
@@ -116,7 +121,7 @@ export default function Notifications() {
           <button
             onClick={markAllAsRead}
             disabled={isMarkingAll || unreadCount === 0}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:border-[#F26722] hover:text-[#F26722] transition-colors disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:border-[#F26722] hover:text-[#F26722] transition-colors disabled:opacity-50 self-start sm:self-auto whitespace-nowrap"
           >
             <CheckCheck size={16} />
             Marcar todas
@@ -140,30 +145,36 @@ export default function Notifications() {
             const Icon = meta.icon;
             const target = getNotificationTarget(notification);
             return (
-              <button
+                            <button
                 key={notification._id}
                 onClick={() => handleClick(notification)}
-                className={`group relative w-full text-left bg-white dark:bg-zinc-900 border p-5 rounded-[1.75rem] hover:border-[#F26722] transition-all shadow-sm hover:shadow-md ${
+                className={`group relative w-full text-left bg-white dark:bg-zinc-900 border p-3.5 sm:p-5 rounded-2xl sm:rounded-[1.75rem] hover:border-[#F26722] transition-all shadow-sm hover:shadow-md ${
                   notification.read
                     ? "border-zinc-200 dark:border-zinc-800 opacity-70"
                     : "border-[#F26722]/40 dark:border-[#F26722]/40"
                 }`}
               >
-                <div className="flex items-start gap-4">
-                  <div className={`p-3 rounded-2xl shrink-0 ${meta.color}`}>
-                    <Icon size={22} />
+                <div className="flex items-start gap-3 sm:gap-4">
+                  <div className={`p-2.5 sm:p-3 rounded-xl sm:rounded-2xl shrink-0 ${meta.color}`}>
+                    <Icon size={20} className="sm:w-[22px] sm:h-[22px]" />
                   </div>
 
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-3">
-                      <h3 className="font-bold text-zinc-900 dark:text-white leading-tight">
+                    {/* MOBILE: el título y la fecha iban en la MISMA fila con
+                        justify-between → en 360px el título (que puede ser
+                        largo) quedaba aplastado en 2-3 palabras por línea y
+                        la fecha robaba ~70px. Ahora en mobile se apilan
+                        (flex-col) y la fecha pasa a una línea chica debajo;
+                        de sm+ vuelven a la fila. */}
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-3">
+                      <h3 className="font-bold text-sm sm:text-base text-zinc-900 dark:text-white leading-tight break-words">
                         {notification.title}
                       </h3>
                       <span className="text-[11px] text-zinc-400 shrink-0 font-medium">
                         {formatDate(notification.createdAt)}
                       </span>
                     </div>
-                                        <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
+                                        <p className="text-[13px] sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1 break-words">
                       {notification.message}
                     </p>
                                         {target && (
@@ -174,13 +185,15 @@ export default function Notifications() {
                     )}
                   </div>
 
+                  {/* La flecha decorativa solo tiene sentido en sm+ (en mobile
+                      ya está el "Ver orden →" y ahorra ancho). */}
                   {target && (
-                    <ChevronRight className="shrink-0 text-zinc-300 group-hover:text-[#F26722] group-hover:translate-x-0.5 transition-all mt-1" size={18} />
+                    <ChevronRight className="hidden sm:block shrink-0 text-zinc-300 group-hover:text-[#F26722] group-hover:translate-x-0.5 transition-all mt-1" size={18} />
                   )}
                 </div>
 
                 {!notification.read && (
-                  <span className="absolute top-5 right-5 h-2.5 w-2.5 rounded-full bg-[#F26722]" />
+                  <span className="absolute top-3.5 right-3.5 sm:top-5 sm:right-5 h-2.5 w-2.5 rounded-full bg-[#F26722]" />
                 )}
               </button>
             );
