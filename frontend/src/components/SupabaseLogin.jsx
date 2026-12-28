@@ -5,6 +5,7 @@ import { supabase } from "../Utils/supabaseClient";
 import LoadingSpinner from "./LoadingSpinner";
 import TurnstileWidget from "./TurnstileWidget";
 import { TURNSTILE_ENABLED } from "../Utils/featureFlags";
+import { buildAuthRedirectUrl, rememberReturnTo } from "../Utils/authReturnTo";
 
 /**
  * Traduce los errores comunes de Supabase Auth al español.
@@ -97,7 +98,14 @@ export default function SupabaseLogin({
 
   if (!isOpen) return null;
 
-  const redirectUrl = redirectTo || window.location.origin;
+  // ── Volver a la ruta original tras el magic link / OAuth ──
+  // Si no nos forzaron un `redirectTo`, apuntamos al callback `/auth/return?to=`
+  // con la ruta actual (ej. /checkout/:sellerId). Antes era `window.location.origin`
+  // → el usuario logueado aterrizaba en la home y perdía el checkout.
+  // Recordamos la ruta ya al abrir el modal (por si el usuario cierra y el
+  // flujo de nueva pestaña la necesita).
+  if (!redirectTo) rememberReturnTo();
+  const redirectUrl = redirectTo || buildAuthRedirectUrl(window.location.origin);
 
     // ── Magic link (email OTP) ──
   const handleSendMagicLink = async (e) => {
@@ -207,7 +215,7 @@ export default function SupabaseLogin({
                 Ingresar a Mercado Nero
               </h2>
               <p className="text-zinc-500 dark:text-zinc-400 mt-2 text-sm">
-                Sólo con tu email, sin contraseñas. Te enviaremos un enlace seguro para ingresar.
+                Sólo con tu email, sin contraseñas ni datos biométricos. Te enviaremos un enlace seguro para ingresar.
               </p>
             </div>
 

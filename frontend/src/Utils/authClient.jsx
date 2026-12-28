@@ -38,6 +38,7 @@ import { supabase } from "./supabaseClient";
 import { useUserStore } from "../store/useUserStore";
 import SupabaseLogin from "../components/SupabaseLogin";
 import { clearWalletCache } from "./crossmintWallet";
+import { buildAuthRedirectUrl, consumeReturnTo } from "./authReturnTo";
 import { setUnauthorizedHandler, setRefreshHandler } from "./axiosAuth";
 
 const AuthContext = createContext(null);
@@ -163,6 +164,29 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
+  // ── "Volver a donde estaba" tras el login (fallback) ──────────────────────
+  // El flujo principal es: magic link → `/auth/return?to=<ruta>` →
+  // la ruta original (ver SupabaseLogin + AuthReturn).
+  //
+  // PERO si Supabase NO tiene permitida la callback `/auth/return` en la lista
+  // de "Redirect URLs", cae al Site URL (la home) y el `?to=` se pierde. Para
+  // no perder el destino en ese caso, cuando hay una sesión activa y estamos
+  // en la home, miramos si quedó una ruta guardada en sessionStorage y
+  // navegamos ahí. Es un fallback BARATO y no intrusivo (sólo actúa en "/").
+  useEffect(() => {
+    if (!ready || !session) return;
+    try {
+      if (window.location.pathname === "/") {
+        const target = consumeReturnTo();
+        if (target && target !== "/") {
+          window.location.replace(target);
+        }
+      }
+    } catch {
+      /* noop */
+    }
+  }, [ready, session]);
+
   const logout = useCallback(async () => {
     // Limpiamos la caché de la wallet Crossmint autenticada para que el próximo
     // usuario NO herede el signer (ni la sesión de OTP) del anterior.
@@ -253,10 +277,12 @@ export function AuthProvider({ children }) {
    * dispara OAuth directo (compat con llamadas programáticas concretas).
    */
   const login = useCallback(async (opts = {}) => {
-    if (opts?.provider) {
+        if (opts?.provider) {
       await supabase.auth.signInWithOAuth({
         provider: opts.provider,
-        options: { redirectTo: window.location.origin },
+        // Tras OAuth volvemos a la ruta original (ej. /checkout/:sellerId) vía
+        // el puente /auth/return?to=… en vez de caer siempre en la home.
+        options: { redirectTo: buildAuthRedirectUrl(window.location.origin) },
       });
       return;
     }

@@ -3,7 +3,7 @@ import { useSelector } from "react-redux";
 import Header from "./components/Header";
 import Home from "./pages/Home";
 import Footer from "./components/Footer";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route } from "react-router-dom";
 import PostDetail from "./pages/PostDetail";
 import ProductDetail from "./pages/ProductDetail";
 import SearchResults from "./pages/SearchResults";
@@ -53,18 +53,17 @@ import Mensajes from "./pages/dashboard/Mensajes";
 import ProveedorPanel from "./pages/dashboard/ProveedorPanel";
 import PickupLocations from "./pages/dashboard/PickupLocations";
 import AuthTest from "./pages/AuthTest";
-import WalletTest from "./pages/WalletTest";
+// Puente de retorno tras magic link / OAuth: lee ?to= y vuelve a la ruta
+// original (ej. /checkout/:sellerId). Ver Utils/authReturnTo.js.
+import AuthReturn from "./pages/AuthReturn";
+// Página de prueba de Crossmint Wallets — DESHABILITADA (no se expone la ruta)
+// import WalletTest from "./pages/WalletTest";
 // DEMANDA INVERSA: pedidos de compra abiertos (feed de vendedores + detalle)
 // y la página del comprador para publicar/seguir sus pedidos.
 import Solicitudes from "./pages/Solicitudes";
 import SolicitudDetail from "./pages/SolicitudDetail";
 import MySolicitudes from "./pages/dashboard/MySolicitudes";
 import CrossmintOtpModal from "./components/CrossmintOtpModal";
-import Afiliados from "./pages/Afiliados";
-import TiendaOnlineGratis from "./pages/TiendaOnlineGratis";
-import MarketingDeAfiliados from "./pages/MarketingDeAfiliados";
-import DropshippingArgentina from "./pages/DropshippingArgentina";
-
 
 export default function App() {
   const theme = useSelector((s) => s.theme.mode);
@@ -87,11 +86,15 @@ export default function App() {
         {/* <VirtualPet /> */} {/* Mascota "Nerito" deshabilitada por ahora */}
         <main className="w-full min-h-screen px-2">
           <Routes>
-            {/* <Route path="/login" element={<LoginPage />} /> */}
+                        {/* <Route path="/login" element={<LoginPage />} /> */}
                         {/* Ruta temporal de prueba de Supabase Auth (se borra al decidir) */}
             <Route path="/auth-test" element={<AuthTest />} />
-            {/* Ruta AISLADA de prueba de Crossmint Wallets (no usa Privy) */}
-            <Route path="/wallet-test" element={<WalletTest />} />
+            {/* Puente de retorno tras magic link / OAuth (Supabase redirige acá) */}
+            <Route path="/auth/return" element={<AuthReturn />} />
+                        {/* Ruta de prueba de Crossmint Wallets — DESHABILITADA (pedido
+                explícito: no exponerla). El componente sigue en
+                pages/WalletTest.jsx por si hace falta volver a usarlo. */}
+            {/* <Route path="/wallet-test" element={<WalletTest />} /> */}
                         <Route path="/" element={<Home />} />
             <Route path="/producto/:idOrSlug" element={<ProductDetail />} />
             {/* Compatibilidad con enlaces viejos basados en ObjectId */}
@@ -126,14 +129,7 @@ export default function App() {
                 está false, la página muestra un aviso, no un blanco. */}
             <Route path="/pedidos-buscados" element={<Solicitudes />} />
             <Route path="/pedidos-buscados/:id" element={<SolicitudDetail />} />
-            {/* Programa de afiliados: movido a /afiliados/panel. /referidos queda como
-                redirect por compatibilidad con links viejos (no indexada, es vista logueada). */}
-            <Route path="/afiliados/panel" element={<Referrals />} />
-            <Route path="/referidos" element={<Navigate to="/afiliados/panel" replace />} />
-            <Route path="/afiliados" element={<Afiliados />} />
-            <Route path="/dropshipping-en-argentina" element={<DropshippingArgentina />} />
-          <Route path="/tienda-online-gratis" element={<TiendaOnlineGratis />} />
-          <Route path="/marketing-de-afiliados" element={<MarketingDeAfiliados />} />
+            <Route path="referidos" element={<Referrals />} />
             <Route element={<DashboardLayout />}>
               <Route path="perfil" element={<Profile />} />
               <Route path="billetera" element={<WalletPage />} />
@@ -151,9 +147,7 @@ export default function App() {
               {/* Pedidos de COMPRA (demanda inversa) que publiqué. Distinto de
                   "mis-ordenes" (órdenes de compra ya cerradas). */}
               <Route path="mis-pedidos" element={<MySolicitudes />} />
-              {/* Panel del programa de afiliados (misma vista que /afiliados/panel). */}
               <Route path="referidos" element={<Referrals />} />
-              <Route path="afiliados/panel" element={<Referrals />} />
               {/* Agrega historial y posts de la misma forma */}
             </Route>
             <Route path="/admin" element={<AdminDashboard />} />
