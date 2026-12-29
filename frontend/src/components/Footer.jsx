@@ -111,7 +111,7 @@ export default function Footer() {
             </p> */}
             <div className="flex items-center gap-3">
               <a
-                href="https://x.com/mercadoneroarg"
+                href="https://x.com/mercado_nero"
                 target="_blank"
                 rel="noreferrer"
                 className="p-2 bg-gray-50 dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800/60 rounded-xl text-gray-600 dark:text-zinc-400 hover:text-white hover:bg-[#F26722] dark:hover:bg-[#F26722] hover:border-[#F26722] transition-all"

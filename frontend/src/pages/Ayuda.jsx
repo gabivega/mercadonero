@@ -1,21 +1,8 @@
-import { useEffect } from "react";
-import { applyPageSeo } from "../Utils/seo";
 import React, { useState } from "react";
 import { ShieldCheck, Wallet, ShoppingCart, HelpCircle, ChevronDown, ArrowRightLeft, Truck, AlertTriangle } from "lucide-react";
+import { Link } from "react-router-dom";
 
 export default function Ayuda() {
-
-  // SEO: title/description/canonical de esta pagina de ayuda. Los textos
-  // para el BOT los sirve el backend (prerenderContentPages.js).
-  useEffect(() => {
-    applyPageSeo({
-      title: "Ayuda | Mercado Nero — cómo funciona la compra protegida",
-      description:
-        "Cómo funciona Mercado Nero: comisión fija del 3%, compra protegida con contratos inteligentes, pagos por transferencia o USDC y envíos a todo el país.",
-      canonical: "https://mercadonero.com/ayuda",
-    });
-  }, []);
-
   // Estado para manejar qué acordeón está abierto (null = todos cerrados)
   const [openFaq, setOpenFaq] = useState(0);
 
@@ -96,8 +83,9 @@ export default function Ayuda() {
       question: "¿Cómo se coordinan los envíos y la entrega?",
       icon: Truck,
       content: (
-        <p>
-          La plataforma cuenta con un cotizador de envíos integrado. El vendedor puede tambien utilizar el método de envio que prefiera, o retiro en el local. Ofrecemos flexibilidad para ambas partes
+        <p className="mb-2">
+          La plataforma cuenta con un cotizador de envíos integrado. El vendedor puede tambien utilizar el método de envio que prefiera, o retiro en el local. Ofrecemos flexibilidad para ambas partes <br/>
+          Es decir, los envíos no son efectuados por la plataforma en ningun momento, es el vendedor quien cobra y coordina el envío.
         </p>
       ),
     },
@@ -138,6 +126,47 @@ export default function Ayuda() {
           <p className="text-sm text-gray-500 dark:text-zinc-400 max-w-2xl mx-auto">
             Entendé cómo opera Mercado Nero mediante tecnología blockchain, contratos inteligentes y transferencias directas con protección.
           </p>
+        </div>
+
+        {/* ACCESOS RÁPIDOS: guías dedicadas para comprador y vendedor.
+            Antes sólo se llegaba desde el Footer; los subimos a la página de
+            Ayuda (arriba de los FAQs) para que estén a mano. */}
+        <div className="grid sm:grid-cols-2 gap-4 mb-10">
+          <Link
+            to="/ayuda/comprar"
+            className="group flex items-center gap-4 p-5 bg-white dark:bg-zinc-900 rounded-2xl border border-gray-100 dark:border-zinc-800/60 shadow-sm hover:border-[#3483fa]/50 dark:hover:border-[#3483fa]/50 transition-colors"
+          >
+            <div className="p-3 rounded-xl bg-[#3483fa]/10 text-[#3483fa] shrink-0">
+              <ShoppingCart className="w-5 h-5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="font-black text-gray-900 dark:text-white text-sm md:text-base">
+                Ayuda para compradores
+              </p>
+              <p className="text-xs text-gray-500 dark:text-zinc-400 mt-0.5">
+                Cómo comprar, pagos, envíos y protección de tu compra.
+              </p>
+            </div>
+            <ChevronDown className="w-5 h-5 text-gray-400 -rotate-90 group-hover:text-[#3483fa] transition-colors shrink-0" />
+          </Link>
+
+          <Link
+            to="/ayuda/vender"
+            className="group flex items-center gap-4 p-5 bg-white dark:bg-zinc-900 rounded-2xl border border-gray-100 dark:border-zinc-800/60 shadow-sm hover:border-[#F26722]/50 dark:hover:border-[#F26722]/50 transition-colors"
+          >
+            <div className="p-3 rounded-xl bg-[#F26722]/10 text-[#F26722] shrink-0">
+              <Wallet className="w-5 h-5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="font-black text-gray-900 dark:text-white text-sm md:text-base">
+                Guía para vendedores
+              </p>
+              <p className="text-xs text-gray-500 dark:text-zinc-400 mt-0.5">
+                Cómo publicar, cobrar y gestionar la garantía (colateral).
+              </p>
+            </div>
+            <ChevronDown className="w-5 h-5 text-gray-400 -rotate-90 group-hover:text-[#F26722] transition-colors shrink-0" />
+          </Link>
         </div>
 
         {/* Contenedor de FAQs (Acordeón) */}

@@ -39,6 +39,7 @@ import Referrals from "./pages/dashboard/Referrals";
 import Afiliados from "./pages/Afiliados";
 import MarketingDeAfiliados from "./pages/MarketingDeAfiliados";
 import TiendaOnlineGratis from "./pages/TiendaOnlineGratis";
+import DropshippingArgentina from "./pages/DropshippingArgentina";
 import ComprasGrupales from "./pages/ComprasGrupales";
 import PoolDetail from "./pages/PoolDetail";
 import { usePrivySpanish } from "./Utils/privyTranslate";
@@ -139,9 +140,15 @@ export default function App() {
             {/* Landings de contenido enlazadas desde Header ("Afiliados") y
                 Footer. Antes daban 404 porque faltaba el <Route>. El backend
                 ya las prerenderiza para bots con JSON-LD. */}
-            <Route path="/afiliados" element={<Afiliados />} />
+                        <Route path="/afiliados" element={<Afiliados />} />
             <Route path="/marketing-de-afiliados" element={<MarketingDeAfiliados />} />
             <Route path="/tienda-online-gratis" element={<TiendaOnlineGratis />} />
+            {/* Landing de dropshipping (enlazada desde /afiliados y
+                /marketing-de-afiliados). El backend ya la prerenderiza. */}
+            <Route path="/dropshipping-en-argentina" element={<DropshippingArgentina />} />
+            {/* Panel del programa de afiliados (misma vista que /referidos,
+                gateada tras login con AuthOnboarding dentro del componente). */}
+            <Route path="/afiliados/panel" element={<Referrals />} />
             {/* DEMANDA INVERSA: feed público de pedidos que buscan comprar.
                 Se controla con SOLICITUDES_ENABLED (Utils/featureFlags): si
                 está false, la página muestra un aviso, no un blanco. */}
