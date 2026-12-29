@@ -221,7 +221,7 @@ const handleOpenModal = (order) => {
     if (action === 'refund_buyer') {
       // Reembolsar al COMPRADOR y cancelar la orden.
       //  - Crypto con escrow fondeado  → cancel-escrow (devuelve el 100% de los
-      //    USDT on-chain al comprador).
+      //    USDC on-chain al comprador).
       //  - Cualquier otro caso         → cancel normal del admin (marca la orden
       //    como cancelada; si hubiera garantía, se libera aparte).
       const current = orders.find((o) => o._id === orderId) || selectedOrder;
@@ -231,7 +231,7 @@ const handleOpenModal = (order) => {
       const c = await askConfirm(
         isCryptoFunded ? '¿Reembolsar el escrow al comprador?' : '¿Cancelar la orden y reembolsar al comprador?',
         isCryptoFunded
-          ? 'Se devolverá el 100% de los USDT del escrow a la billetera del comprador, on-chain. La orden quedará CANCELADA. Esta acción no se puede deshacer.'
+          ? 'Se devolverá el 100% de los USDC del escrow a la billetera del comprador, on-chain. La orden quedará CANCELADA. Esta acción no se puede deshacer.'
           : 'Se marcará la orden como CANCELADA. Si el comprador ya abonó, asegurate de haberle devuelto el dinero: esta acción deja constancia del reembolso. No mueve fondos del escrow (la orden no tiene escrow crypto fondeado).',
         isCryptoFunded ? 'SÍ, REEMBOLSAR ESCROW' : 'SÍ, CANCELAR Y REEMBOLSAR',
       );
@@ -262,7 +262,7 @@ const handleOpenModal = (order) => {
         await okMsg(
           isCryptoFunded ? 'ESCROW REEMBOLSADO' : 'ORDEN CANCELADA',
           isCryptoFunded
-            ? 'Los USDT fueron devueltos a la billetera del comprador y la orden quedó CANCELADA.'
+            ? 'Los USDC fueron devueltos a la billetera del comprador y la orden quedó CANCELADA.'
             : 'La orden quedó CANCELADA. Verificá que el reembolso al comprador ya se haya realizado.',
         );
         setSelectedOrder(null);
@@ -467,9 +467,9 @@ const handleOpenModal = (order) => {
             <div style="text-align:left;font-size:13px;line-height:1.7">
               <p><b>Estado orden (DB):</b> ${r.orderStatus}</p>
               <p><b>Lock on-chain:</b> ${activo ? '⚠️ ACTIVO (congelado)' : '✅ Liberado (0)'}</p>
-              <p><b>Lock amount:</b> ${onChain.orderLockUsd ?? 'N/D'} USDT</p>
-              <p><b>Vendedor bloqueado:</b> ${onChain.vendorLockedCollateral ?? 'N/D'} USDT</p>
-              <p><b>Vendedor disponible:</b> ${onChain.vendorAvailable ?? 'N/D'} USDT</p>
+              <p><b>Lock amount:</b> ${onChain.orderLockUsd ?? 'N/D'} USDC</p>
+              <p><b>Vendedor bloqueado:</b> ${onChain.vendorLockedCollateral ?? 'N/D'} USDC</p>
+              <p><b>Vendedor disponible:</b> ${onChain.vendorAvailable ?? 'N/D'} USDC</p>
               <p style="margin-top:10px;opacity:.85"><b>Acción sugerida:</b> ${r.resolucion_requerida || 'N/D'}</p>
             </div>`,
           icon: activo ? 'warning' : 'success',

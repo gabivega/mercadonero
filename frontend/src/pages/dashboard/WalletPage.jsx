@@ -1092,7 +1092,7 @@ export default function WalletPage() {
                 Saldo de recompensas (para usar en checkout):{" "}
                 <b className="text-emerald-600 dark:text-emerald-400">
 
-                  US$ {(rewardsSummary?.usable?.totalUsableUsd ?? (((cashback?.available ?? cashback?.balance ?? 0) + (referral?.balance ?? 0)))).toFixed(2)} USDT
+                  US$ {(rewardsSummary?.usable?.totalUsableUsd ?? (((cashback?.available ?? cashback?.balance ?? 0) + (referral?.balance ?? 0)))).toFixed(2)} USDC
                 </b>
               </p>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">

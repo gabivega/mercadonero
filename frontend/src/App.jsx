@@ -33,7 +33,12 @@ import PrivacyPolicy from "./pages/PrivacyPolicy";
 import MyOrders from "./pages/dashboard/MyOrders";
 import AdminDashboard from "./pages/AdminDashboard";
 import Referrals from "./pages/dashboard/Referrals";
-import Offers from "./pages/Offers";
+// LANDINGS de contenido: el Header y el Footer enlazan a estas rutas.
+// El backend ya las prerenderiza para bots (prerenderRoutes.js); acá sólo
+// hacía falta registrarlas porque sin <Route> caían en NotFound (404).
+import Afiliados from "./pages/Afiliados";
+import MarketingDeAfiliados from "./pages/MarketingDeAfiliados";
+import TiendaOnlineGratis from "./pages/TiendaOnlineGratis";
 import ComprasGrupales from "./pages/ComprasGrupales";
 import PoolDetail from "./pages/PoolDetail";
 import { usePrivySpanish } from "./Utils/privyTranslate";
@@ -115,8 +120,10 @@ export default function App() {
                 internos por ObjectId): el mismo componente resuelve ambos. */}
             <Route path="/tienda/:slug" element={<UserProfilePage />} />
             <Route path="/user/:id" element={<UserProfilePage />} />
-            <Route path="/checkout/:sellerId" element={<Checkout />} />
-            <Route path="/ofertas" element={<Offers />} />
+                        <Route path="/checkout/:sellerId" element={<Checkout />} />
+            {/* /ofertas QUITADO por ahora: la sección no está activa. El link
+                del menú también se sacó; la ruta queda fuera a propósito para
+                que no sea un callejón sin salida ni un enlace muerto. */}
             <Route path="/compras-grupales" element={<ComprasGrupales />} />
             <Route path="/pool/:id" element={<PoolDetail />} />
             <Route path="/vender" element={<CreateProduct />} />
@@ -127,8 +134,14 @@ export default function App() {
                 cambia de modo con ?motivo=refund). */}
             <Route path="/contacto" element={<Contacto />} />
             <Route path="/arrepentimiento" element={<Contacto />} />
-            <Route path="/equipo" element={<Team />} />
+                        <Route path="/equipo" element={<Team />} />
             <Route path="/agentic-commerce" element={<AgenticCommerce />} />
+            {/* Landings de contenido enlazadas desde Header ("Afiliados") y
+                Footer. Antes daban 404 porque faltaba el <Route>. El backend
+                ya las prerenderiza para bots con JSON-LD. */}
+            <Route path="/afiliados" element={<Afiliados />} />
+            <Route path="/marketing-de-afiliados" element={<MarketingDeAfiliados />} />
+            <Route path="/tienda-online-gratis" element={<TiendaOnlineGratis />} />
             {/* DEMANDA INVERSA: feed público de pedidos que buscan comprar.
                 Se controla con SOLICITUDES_ENABLED (Utils/featureFlags): si
                 está false, la página muestra un aviso, no un blanco. */}

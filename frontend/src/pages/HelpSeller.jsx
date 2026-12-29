@@ -30,13 +30,13 @@ export default function HelpSeller() {
       content: (
         <>
           <p className="mb-2">
-          Actualmente contamos con 2 formas de pago: Transferencia bancaria y Criptomonedas (USDT o USDC).
+          Actualmente contamos con 2 formas de pago: Transferencia bancaria y Criptomonedas (USDC).
           </p>
           <p className="mb-2">
             En el caso de transerencia bancaria, recibís el dinero en tu cuenta por adelantado (debes tener saldo en tu wallet como garantía).
           </p>
           <p>
-            En el caso de pago con criptomonedas, el comprador deposita los USDT o USDC en un contrato inteligente, y una vez que confirma la recepcion de tu producto, se libera automáticamente el saldo hacia tu wallet, descontando la comisión de la plataforma.
+            En el caso de pago con criptomonedas, el comprador deposita los USDC en un contrato inteligente, y una vez que confirma la recepcion de tu producto, se libera automáticamente el saldo hacia tu wallet, descontando la comisión de la plataforma.
           </p>
         </>
       ),
@@ -60,11 +60,11 @@ export default function HelpSeller() {
       content: (
         <>
           <p className="mb-2">
-            Para depositar USDT o USDC, vas a la sección de "billetera", y si no tienes una, la puedes crear con un solo click. Tu billetera tiene una direccion única, puedes copiarla para transferir saldo desde otras billeteras.
-            Alguna de las apps o plataformas mas populares para comprar USDT son Binance, Belo, Bitso, Ripio, Lemon, Arq, entre otros. 
+            Para depositar USDC, vas a la sección de "billetera", y si no tienes una, la puedes crear con un solo click. Tu billetera tiene una direccion única, puedes copiarla para transferir saldo desde otras billeteras.
+            Alguna de las apps o plataformas mas populares para comprar USDC son Binance, Belo, Bitso, Ripio, Lemon, Arq, entre otros. 
           </p>
           <p>
-            Actualmente podes recibir pagos en USDT o USDC, en las redes BSC, Polygon y Base. Asegurate de enviar el token correcto en la red correcta, de lo contrario perderás los fondos.
+            Actualmente podes recibir pagos en USDC, en las red Base. Asegurate de enviar el token correcto en la red correcta, de lo contrario perderás los fondos.
           </p>        
         </>
       ),

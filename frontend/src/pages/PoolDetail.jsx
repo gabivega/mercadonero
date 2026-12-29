@@ -545,7 +545,7 @@ export default function PoolDetail() {
                     style={{ color: ACCENT }}
                   />
                   <p>
-                    Al unirte se congela tu saldo en USDT en un contrato
+                    Al unirte se congela tu saldo en USDC en un contrato
                     inteligente. No podés cancelar; si el grupo no se
                     completa se cobra el precio del tier alcanzado y, si quedás
                     solo, se liberan los fondos al expirar.

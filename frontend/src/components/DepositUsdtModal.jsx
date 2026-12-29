@@ -44,7 +44,7 @@ export default function DepositUsdtModal({ onClose }) {
             </div>
             <div>
               <h3 className="text-lg font-black uppercase tracking-tight dark:text-white">
-                Depositá USDT
+                Depositá USDC
               </h3>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Sumá saldo a tu wallet para poder proceder con la compra.
@@ -66,10 +66,10 @@ export default function DepositUsdtModal({ onClose }) {
             <ShieldCheck className="text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" size={18} />
             <div>
               <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
-                Depositá USDT en tu wallet para proceder con la compra.
+                Depositá USDC en tu wallet para proceder con la compra.
               </p>
               <p className="text-xs text-amber-700/80 dark:text-amber-400/80 mt-1">
-                Tus fondos quedan protegidos en el contrato escrow de Mercado Nero
+                Tus fondos quedan protegidos en el contrato inteligente de Mercado Nero
                 hasta que recibas tu pedido.
               </p>
             </div>
@@ -79,7 +79,7 @@ export default function DepositUsdtModal({ onClose }) {
           {walletAddress ? (
             <div>
               <label className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                Tu dirección de depósito (BSC)
+                Tu dirección de depósito (BASE)
               </label>
               <div className="flex items-center gap-2 mt-2 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-3">
                 <p className="flex-1 text-xs font-mono break-all text-zinc-700 dark:text-zinc-300">
@@ -98,7 +98,7 @@ export default function DepositUsdtModal({ onClose }) {
                 </button>
               </div>
               <p className="text-[10px] text-zinc-400 mt-1">
-                Usá la red <b>BSC (BNB Smart Chain)</b> para depositar USDT.
+                Usá la red <b>BASE</b> para depositar USDC.
               </p>
             </div>
           ) : (
@@ -122,7 +122,7 @@ export default function DepositUsdtModal({ onClose }) {
               }}
               className="w-full py-3.5 bg-[#F26722] hover:bg-[#d95514] text-white rounded-2xl font-black uppercase tracking-widest transition-all hover:scale-[1.01] active:scale-95 flex items-center justify-center gap-2"
             >
-              <Store size={18} /> Comprar USDT a proveedor
+              <Store size={18} /> Comprar USDC a proveedor
               <ExternalLink size={14} />
             </button>
 

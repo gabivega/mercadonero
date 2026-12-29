@@ -2787,7 +2787,7 @@ const cancelOrder = async (req, res) => {
             ? `El vendedor solicitó cancelar la orden #${order._id
                 .toString()
                 .slice(-6)
-                .toUpperCase()} pagada con cripto. Un administrador te devolverá los USDT del escrow a tu billetera.`
+                .toUpperCase()} pagada con cripto. Un administrador te devolverá los USDC del escrow a tu billetera.`
             : `El vendedor canceló la orden #${order._id
                 .toString()
                 .slice(-6)
@@ -3675,7 +3675,7 @@ const adminCompleteOrder = async (req, res) => {
           return res.status(400).json({
             success: false,
             message:
-              "El escrow no está fondeado on-chain. Verificá que el comprador haya depositado los USDT antes de completar la orden.",
+              "El escrow no está fondeado on-chain. Verificá que el comprador haya depositado los USDC antes de completar la orden.",
           });
         }
         const { releaseOrderEscrow } = await import("../services/escrowServices.js");
@@ -4619,7 +4619,7 @@ const retryCollateral = async (req, res) => {
       const message =
         result.error && typeof result.error === "string"
           ? result.error
-          : "No se pudo activar la orden. Revisá que hayas depositado la garantía (USDT) y reintentá.";
+          : "No se pudo activar la orden. Revisá que hayas depositado la garantía (USDC) y reintentá.";
       return res.status(400).json({
         success: false,
         message,
@@ -4924,7 +4924,7 @@ const openDispute = async (req, res) => {
         return res.status(400).json({
           success: false,
           message:
-            "Las órdenes con pago en criptomonedas retienen los USDT en el escrow y no aplican al reporte de pago no recibido.",
+            "Las órdenes con pago en criptomonedas retienen los USDC en el escrow y no aplican al reporte de pago no recibido.",
         });
       }
       if (order.dispute?.exists) {

@@ -163,7 +163,7 @@ const AdminCollateralAudit = () => {
       title:
         "<span class='font-black uppercase italic'>¿CAPTURAR la garantía?</span>",
       html:
-        `Se transfieren <b>${amount} USDT</b> del vendedor de la orden <b>#${order.code}</b> ` +
+        `Se transfieren <b>${amount} USDC</b> del vendedor de la orden <b>#${order.code}</b> ` +
         `a la wallet del proyecto (feeWallet) para resarcir al comprador.<br/><br/>` +
         `<b>La orden se cancela y no se puede deshacer.</b> El reintegro al comprador es MANUAL.`,
       icon: "warning",
@@ -214,7 +214,7 @@ const AdminCollateralAudit = () => {
       const c = await Swal.fire({
         title:
           "<span class='font-black uppercase italic'>¿Liberar garantía?</span>",
-        html: `Esta acción libera el colateral on-chain de la orden <b>#${order.code}</b> y la marca como CANCELADA.<br/>Lock: <b>${order.onChain?.lockUsd ?? 0} USDT</b>.`,
+        html: `Esta acción libera el colateral on-chain de la orden <b>#${order.code}</b> y la marca como CANCELADA.<br/>Lock: <b>${order.onChain?.lockUsd ?? 0} USDC</b>.`,
         icon: "warning",
         showCancelButton: true,
         confirmButtonColor: "#F26722",
@@ -452,7 +452,7 @@ const AdminCollateralAudit = () => {
                     <td className="p-5">
                       {order.onChain?.locked ? (
                         <span className="flex items-center gap-1.5 text-rose-500 font-black text-sm">
-                          <Lock size={14} /> {order.onChain.lockUsd} USDT
+                          <Lock size={14} /> {order.onChain.lockUsd} USDC
                         </span>
                       ) : (
                         <span className="flex items-center gap-1.5 text-emerald-500 font-bold text-sm">

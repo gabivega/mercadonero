@@ -28,7 +28,7 @@ export const TIENDA_GRATIS_META = {
 // Respuesta corta (2-3 lineas) para "extraccion directa" de buscadores y LLMs.
 // Que es, para quien es y cuanto cuesta: literal, sin marketing.
 export const TIENDA_GRATIS_ANSWER =
-  "Mercado Nero es un marketplace argentino donde podés abrir tu tienda online sin pagar mensualidad ni costos de publicación. Publicar es gratis, solo se cobra una comisión fija del 3% cuando la venta se concreta, y podés cobrar por adelantado por transferencia bancaria o en USDC/USDT.";
+  "Mercado Nero es un marketplace argentino donde podés abrir tu tienda online sin pagar mensualidad ni costos de publicación. Publicar es gratis, solo se cobra una comisión fija del 3% cuando la venta se concreta, y podés cobrar por adelantado por transferencia bancaria o en USDC.";
 
 export const TIENDA_GRATIS_BENEFITS = {
   eyebrow: "Qué incluye tu tienda",
@@ -38,7 +38,7 @@ export const TIENDA_GRATIS_BENEFITS = {
     "Sin costo mensual ni plan: no hay abono, cargo fijo ni costo por publicar.",
     "Comisión fija del 3%: se paga una sola vez, cuando la venta se concreta.",
     "Cobro por adelantado: recibí el pago por transferencia bancaria antes de despachar.",
-    "Cobrá en USDC/USDT: billetera Web3 gratis y la plataforma cubre el gas de red.",
+    "Cobrá en USDC: billetera Web3 gratis y la plataforma cubre el gas de red.",
     "Cotizador de envíos incluido: calculá el envío al instante en cada publicación.",
     "Protección del comprador incluida: el vendedor tiene un colateral en garantía.",
     "Registro fácil y sin datos biométricos: creás tu cuenta en un minuto.",
@@ -51,7 +51,7 @@ export const TIENDA_GRATIS_ROWS = [
   { label: "Publicar productos", value: "Gratis" },
   { label: "Costo mensual", value: "$0 · plan gratuito" },
   { label: "Comisión por venta", value: "3% fija" },
-  { label: "Cobro", value: "Transferencia bancaria (por adelantado) o USDC/USDT" },
+  { label: "Cobro", value: "Transferencia bancaria (por adelantado) o USDC" },
   { label: "Billetera y gas de red", value: "Incluido, sin costo" },
   { label: "Protección al comprador", value: "Incluido" },
   { label: "Cotizador de envíos", value: "Incluido" },
@@ -100,7 +100,7 @@ export const TIENDA_GRATIS_FAQ = [
   {
     question: "¿Puedo cobrar por adelantado?",
     answer:
-      "Sí. Mercado Nero permite cobrar por transferencia bancaria antes de despachar, siempre que tengas el monto de la venta en tu fondo de garantía (colateral) en la billetera. También podés cobrar en USDC o USDT.",
+      "Sí. Mercado Nero permite cobrar por transferencia bancaria antes de despachar, siempre que tengas el monto de la venta en tu fondo de garantía (colateral) en la billetera. También podés cobrar en USDC.",
   },
   {
     question: "¿Necesito saber de tecnología o tener una página web?",

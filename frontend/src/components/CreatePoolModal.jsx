@@ -70,7 +70,7 @@ export default function CreatePoolModal({
         <div className="flex items-start gap-3 p-4 rounded-2xl bg-amber-500/5 border border-amber-500/20 mb-5">
           <AlertTriangle size={18} className="text-amber-500 shrink-0 mt-0.5" />
           <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
-            Al crear el grupo se <b>congela tu saldo en USDT o USDC </b> 
+            Al crear el grupo se <b>congela tu saldo en USDC </b> 
            en un contrato inteligente. <b>No podés cancelar</b>:
             si el grupo no se completa, se te cobra el precio del nivel
             alcanzado y, si quedás solo, se liberan los fondos al expirar.

@@ -462,7 +462,7 @@ const CancelOrderAction = ({ order, role, onUpdate }) => {
         <ol style="text-align:left; font-size:13px; margin:0 0 8px 18px;
             color:${isDark ? '#a1a1aa' : '#52525b'}; line-height:1.6;">
           <li>Enviás la solicitud de cancelación.</li>
-          <li>Un administrador devuelve los USDT del escrow al comprador.</li>
+          <li>Un administrador devuelve los USDC del contrato al comprador.</li>
         </ol>
         <p style="text-align:left; font-size:13px; margin:0; color:#ef4444; font-weight:600;">
           Tu garantía queda retenida hasta que el admin resuelva el reembolso.
@@ -522,8 +522,8 @@ const CancelOrderAction = ({ order, role, onUpdate }) => {
           </div>
           {isCryptoEscrowCancel && compradorEspera ? (
             <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              Solicitaste la cancelación. Un administrador va a devolver los USDT
-              retenidos en el escrow directamente a tu billetera. La orden se
+              Solicitaste la cancelación. Un administrador va a devolver los USDC
+              retenidos en el contrato inteligente directamente a tu billetera. La orden se
               cerrará cuando se complete el reembolso on-chain.
             </p>
           ) : compradorEspera ? (
@@ -573,11 +573,11 @@ const CancelOrderAction = ({ order, role, onUpdate }) => {
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
             {iniciadaPorVendedor ? (
               <>Solicitaste la cancelación de esta venta pagada con cripto. Un
-              administrador devolverá los USDT del escrow al comprador; recién
+              administrador devolverá los USDC del contrato a su billetera; recién
               entonces tu garantía quedará liberada.</>
             ) : (
               <>El comprador solicitó cancelar esta orden pagada con cripto. Un
-              administrador devolverá los USDT del escrow a su billetera y tu
+              administrador devolverá los USDC del contrato a su billetera y tu
               garantía quedará liberada al resolverse.</>
             )}
           </p>

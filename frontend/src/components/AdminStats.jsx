@@ -100,7 +100,7 @@ const AdminStats = () => {
   );
 
   const methodLabel = (m) =>
-    m === "crypto" ? "Cripto (USDT)" : m === "bank_transfer" ? "Transferencia" : m;
+    m === "crypto" ? "Cripto (USDC)" : m === "bank_transfer" ? "Transferencia" : m;
 
   return (
     <div className="space-y-6">
@@ -126,13 +126,13 @@ const AdminStats = () => {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Kpi icon={DollarSign} label="GMV ARS" value={`$ ${formatMoney(gmv.ars)}`} sub="mercado local (completado)" />
         <Kpi icon={Coins} label="GMV total USD" value={usd(gmv.usd)} accent="text-[#F26722]" sub="productos, sin envío" />
-        <Kpi icon={Coins} label="GMV crypto" value={usd(gmv.usdCrypto)} sub="pago en USDT" />
+        <Kpi icon={Coins} label="GMV crypto" value={usd(gmv.usdCrypto)} sub="pago en USDC" />
         <Kpi icon={Coins} label="GMV transferencia" value={usd(gmv.usdTransfer)} sub="pago bancario" />
       </div>
 
       {/* ── GANANCIAS + MÉTRICAS DE MARKETING ── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card title="Ganancia de la plataforma (USDT)">
+        <Card title="Ganancia de la plataforma (USDC)">
           <div className="space-y-3">
             <div className="flex justify-between items-center">
               <span className="text-sm text-zinc-500">Comisión bruta (3%)</span>

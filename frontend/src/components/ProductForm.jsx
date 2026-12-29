@@ -1120,11 +1120,11 @@ const ProductForm = ({ handleSubmit, isSubmitting, initialData }) => {
                 </div>
               </label>
               <p className="text-[11px] text-gray-400 dark:text-gray-500">
-                Si activás transferencia bancaria, cobrás por adelantado. Debes colocar USDT como garantía en tu billetera.
+                Si activás transferencia bancaria, cobrás por adelantado. Debes colocar USDC como garantía en tu billetera.
                 Más información sobre como hacerlo <a href="ayuda/vender" target="_blank" rel="noreferrer" className="underline font-semibold">aquí</a>.
               </p>
 
-              {/* Criptomonedas (USDT) */}
+              {/* Criptomonedas (USDC) */}
               <label
                 className={`flex items-center gap-4 p-4 border rounded-2xl cursor-pointer transition-all ${
                   product.payment?.acceptsCrypto
@@ -1155,11 +1155,11 @@ const ProductForm = ({ handleSubmit, isSubmitting, initialData }) => {
                         : "text-gray-400"
                     }
                   />
-                  Criptomonedas (USDT)
+                  Criptomonedas (USDC)
                 </div>
               </label>
               <p className="text-[11px] text-gray-400 dark:text-gray-500">
-                Si activás criptomonedas, el comprador podrá pagar en USDT. Los
+                Si activás criptomonedas, el comprador podrá pagar en USDC. Los
                 fondos quedan retenidos en el contrato escrow hasta que confirmes
                 que recibió el pedido.
               </p>
@@ -1504,7 +1504,7 @@ const ProductForm = ({ handleSubmit, isSubmitting, initialData }) => {
                   <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
                     De cada venta,{" "}
                     <b>{hasUsdRate ? usd(referralTotalRewardUsd) : "ese %"}</b>{" "}
-                    salen de tu margen y se reparten 75/25 en USDT. Se descuenta
+                    salen de tu margen y se reparten 75/25 en USDC. Se descuenta
                     de tu garantía (colateral) al liberarse la orden.
                   </p>
                   <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
@@ -1517,7 +1517,7 @@ const ProductForm = ({ handleSubmit, isSubmitting, initialData }) => {
 
               {!hasUsdRate && referralBasePriceArs > 0 && referralPercent > 0 && (
                 <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                  Calculando cotización del dólar para mostrar el monto en USDT…
+                  Calculando cotización del dólar para mostrar el monto en USDC…
                 </p>
               )}
 

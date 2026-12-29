@@ -46,7 +46,7 @@ const BENEFITS = [
   },
   {
     icon: Coins,
-    title: "Cobrás en USDC o USDT",
+    title: "Cobrás en USDC",
     detail: "Podes cobrar en dólares cripto, garantizado por contratos inteligentes. Podes retirarlo a otras billeteras virtuales o exchanges cuando quieras",
   },
   {
@@ -87,7 +87,7 @@ const INCLUDED = [
   { label: "Publicar productos", value: "Gratis" },
   { label: "Costo mensual", value: "$0 · plan gratuito" },
   { label: "Comisión por venta", value: "3% fija" },
-  { label: "Cobro", value: "Transferencia bancaria (por adelantado) o USDC/USDT" },
+  { label: "Cobro", value: "Transferencia bancaria (por adelantado) o USDC" },
   { label: "Billetera y gas de red", value: "Incluido, sin costo" },
   { label: "Protección al comprador", value: "Incluido" },
   { label: "Cotizador de envíos", value: "Incluido" },

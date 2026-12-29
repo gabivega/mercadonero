@@ -152,7 +152,7 @@ export default function ProductFinancialsSummary({ product, isClassified }) {
                     <p className="text-sm font-bold dark:text-white">
                       Se bloquean {usd(totalUsd)} en garantía
                       <span className="block text-[11px] font-normal text-gray-400 mt-0.5">
-                        TDC actual: ${formatMoney(usdRate)} por USDT
+                        TDC actual: ${formatMoney(usdRate)} por USDC
                       </span>
                     </p>
                   ) : (

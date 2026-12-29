@@ -572,9 +572,9 @@ export const sendOrderCreatedToBuyerEscrow = async ({
             <p style="margin: 0 0 6px 0; font-weight: bold; color: #9a3412;">✋ IMPORTANTE</p>
             <p style="margin: 0 0 6px 0; font-size: 13px; color: #7c2d12;">
               Para completar la compra ingresá a la plataforma, abrí la orden y <strong>firmá la transacción para fondear el contrato</strong> con
-              ${amountUsdt != null ? `<strong>US$ ${amountUsdt} USDT</strong>` : ""} desde tu billetera.
+              ${amountUsdt != null ? `<strong>US$ ${amountUsdt} USDC</strong>` : ""} desde tu billetera.
             </p>
-            <p style="margin: 0; font-size: 12px; color: #9a3412;">La orden no se despacha hasta que los USDT estén depositados en el contrato.</p>
+            <p style="margin: 0; font-size: 12px; color: #9a3412;">La orden no se despacha hasta que los USDC estén depositados en el contrato.</p>
           </div>
         </div>
       `,

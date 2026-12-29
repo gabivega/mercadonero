@@ -322,7 +322,7 @@ export default function SellerDashboard() {
               Vinculá una wallet Web3 para recibir tus pagos
             </p>
             <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5 leading-relaxed">
-              Para publicar productos y cobrar en USDT necesitás una billetera vinculada (la garantía se gestiona on-chain). Los productos que publiques sin wallet no podrán venderse ni mostrarse. Activá tu billetera desde{" "}
+              Para publicar productos y cobrar en USDC necesitás una billetera vinculada (la garantía se gestiona on-chain). Los productos que publiques sin wallet no podrán venderse ni mostrarse. Activá tu billetera desde{" "}
               <span
                 className="underline font-semibold cursor-pointer hover:text-amber-900 dark:hover:text-amber-200"
                 onClick={() => navigate("/billetera")}

@@ -1579,7 +1579,7 @@ function GroupBuySummary({ order, role, lockedUsd, refundUsd, unitPriceUsd, unit
               <>
                 <b className="block uppercase tracking-wide mb-0.5">Reintegro acreditado</b>
                 El contrato te devolvió US$ {refundUsd.toFixed(2)} directamente a tu
-                billetera al liberar tu porción. Podés verlo en tu wallet de USDT.
+                billetera al liberar tu porción. Podés verlo en tu wallet de USDC.
               </>
             ) : (
               <>

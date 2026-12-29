@@ -87,19 +87,19 @@ export function DepositAddressCard({ address: addressProp }) {
           </button>
         </div>
         <p className="text-[10px] text-green-700/80 dark:text-green-300/70 mt-1.5 flex items-center gap-1">
-          <Info size={11} /> Enviá <b>USDT por la red {CHAIN_NAME}</b>Otra red
+          <Info size={11} /> Enviá <b>USDC por la red {CHAIN_NAME}</b>Otra red
           u otro token pueden hacerte perder los fondos.
         </p>
       </div>
 
-      {/* Guía desplegable: ¿cómo deposito USDT? */}
+      {/* Guía desplegable: ¿cómo deposito USDC? */}
       <div className="border-t border-green-200/70 dark:border-green-800/50 pt-2">
         <button
           type="button"
           onClick={() => setShowGuide((v) => !v)}
           className="w-full flex items-center justify-between gap-2 text-left text-xs font-black text-green-800 dark:text-green-200 hover:opacity-80 transition-opacity"
         >
-          ¿Cómo deposito USDT?
+          ¿Cómo deposito USDC?
           <ChevronDown
             size={16}
             className={`shrink-0 transition-transform ${showGuide ? "rotate-180" : ""}`}
@@ -121,7 +121,7 @@ export function DepositAddressCard({ address: addressProp }) {
                   Una billetera de exchange o fintech (Binance, Lemon, Belo, etc.)
                 </p>
                 <p className="mt-0.5">
-                  Buscá <b>Retirar USDT</b>, elegí la red <b>{CHAIN_NAME}</b> y
+                  Buscá <b>Retirar USDC</b>, elegí la red <b>{CHAIN_NAME}</b> y
                   pegá tu dirección de arriba. Es el camino más simple.
                 </p>
               </div>
@@ -140,7 +140,7 @@ export function DepositAddressCard({ address: addressProp }) {
                   Desde otra billetera (MetaMask, Trust, etc.)
                 </p>
                 <p className="mt-0.5">
-                  Enviá <b>USDT</b> a esta dirección usando la red{" "}
+                  Enviá <b>USDC</b> a esta dirección usando la red{" "}
                   <b>{CHAIN_NAME}</b>. Verificá la red dos veces antes de
                   confirmar.
                 </p>
@@ -157,10 +157,10 @@ export function DepositAddressCard({ address: addressProp }) {
               </span>
               <div>
                 <p className="font-bold text-gray-800 dark:text-gray-100">
-                  ¿No tenés USDT todavía?
+                  ¿No tenés USDC todavía?
                 </p>
                 <p className="mt-0.5">
-                  Podés comprar USDT con pesos desde un exchange local y luego
+                  Podés comprar USDC con pesos desde un exchange local y luego
                   retirarlo a esta dirección. También con tarjeta desde apps
                   compatibles.
                 </p>
@@ -197,7 +197,7 @@ export function DepositAddressCard({ address: addressProp }) {
  */
 export default function WalletRequiredNotice({
   title = "Necesitás una billetera Web3",
-  message = "Para comprar en grupo tu pago se congela en un contrato inteligente en USDT. Activá tu billetera para continuar, es totalmente gratis.",
+  message = "Para comprar en grupo tu pago se congela en un contrato inteligente en USDC. Activá tu billetera para continuar, es totalmente gratis.",
   onCreated,
   compact = false,
 }) {
@@ -205,7 +205,7 @@ export default function WalletRequiredNotice({
   const { setDbUser } = useUserStore();
   const { syncUser } = useSyncUser(setDbUser);
   const [isCreating, setIsCreating] = useState(false);
-  // Tras crear la wallet mostramos el paso "depositá USDT" para no cortar el
+  // Tras crear la wallet mostramos el paso "depositá USDC" para no cortar el
   // flujo (el usuario puede recargar sin irse a la página de billetera).
   const [justCreated, setJustCreated] = useState(false);
 
@@ -380,10 +380,10 @@ export default function WalletRequiredNotice({
         style={{ borderColor: `${ACCENT}33`, backgroundColor: `${ACCENT}08` }}>
         <div className="space-y-1">
           <h3 className="text-base font-black dark:text-white">
-            ¡Billetera lista! Ahora cargá USDT
+            ¡Billetera lista! Ahora cargá USDC
           </h3>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            Depositá USDT en tu nueva billetera para completar tu compra en
+            Depositá USDC en tu nueva billetera para completar tu compra en
             grupo. Podés hacerlo ahora mismo, acá.
           </p>
         </div>
@@ -425,7 +425,7 @@ export default function WalletRequiredNotice({
         <Info size={15} className="shrink-0 mt-0.5" style={{ color: ACCENT }} />
         <p className="text-[11px] text-gray-600 dark:text-gray-300">
           Se genera en un clic, sin frases de recuperación ni instalaciones.
-          Tu pago queda <b>congelado en garantía</b> (USDT) hasta que el grupo
+          Tu pago queda <b>congelado en garantía</b> (USDC) hasta que el grupo
           cierre.
         </p>
       </div>
@@ -455,18 +455,18 @@ export default function WalletRequiredNotice({
 /**
  * InsufficientBalanceNotice
  * ──────────────────────────────────────────────────────────────────────
- * Aviso + CTA cuando el usuario YA tiene billetera pero le falta saldo USDT
+ * Aviso + CTA cuando el usuario YA tiene billetera pero le falta saldo USDC
  * para fondear su porción en el grupo de compra.
  *
  * @param {object} opts
- * @param {number} opts.required    USDT que necesita (su porción a congelar).
- * @param {number} opts.balance     USDT que tiene hoy.
+ * @param {number} opts.required    USDC que necesita (su porción a congelar).
+ * @param {number} opts.balance     USDC que tiene hoy.
  * @param {function} [opts.onRefresh] Callback para reintentar la verificación.
  */
 export function InsufficientBalanceNotice({
   required = 0,
   balance = 0,
-  tokenSymbol = "USDT",
+  tokenSymbol = "USDC",
   chainName = CHAIN_NAME,
   reason = "comprar en grupo",
   onRefresh,

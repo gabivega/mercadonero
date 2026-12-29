@@ -933,7 +933,7 @@ const step1 = await Swal.fire({
             ${usdNeeded.toFixed(2)} <span style="font-size: 0.95rem; font-weight: 700;" id="crypto-total-token">${escapeHtml(selectedOptionInList()?.tokenSymbol || "")}</span>
           </p>
                     <p style="margin: 5px 0 0 0; font-size: 0.76rem; color: ${isDark ? "#a8a29e" : "#78716c"};">
-            ≈ $${formatMoney(amountToPayArs)} ARS · 1 USDT ≈ $${(quote.usdRate || 0).toFixed(2)} ARS
+            ≈ $${formatMoney(amountToPayArs)} ARS · 1 USDC ≈ $${(quote.usdRate || 0).toFixed(2)} ARS
           </p>
         </div>
 

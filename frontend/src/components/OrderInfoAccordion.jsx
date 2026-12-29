@@ -30,7 +30,7 @@ const OrderInfoAccordion = ({ order, role }) => {
 
   // PAGO: metodo y token elegido por el comprador
   const isCrypto = order.payment?.method === 'crypto';
-  const payToken = order.payment?.token || 'USDT';
+  const payToken = order.payment?.token || 'USDC';
   const PAYMENT_METHOD_LABEL = isCrypto
     ? `Cripto (${payToken})`
     : 'Transferencia bancaria';
@@ -182,10 +182,13 @@ const OrderInfoAccordion = ({ order, role }) => {
                     ? order.buyer?.firstName + ' ' + order.buyer?.lastName
                     : order.seller?.username
                 }
-                linkId={
+                                linkId={
                   isSeller
                     ? order.buyer?._id || order.buyer
                     : order.seller?._id || order.seller
+                }
+                linkUsername={
+                  isSeller ? order.buyer?.username : order.seller?.username
                 }
               />
               {isSeller && (

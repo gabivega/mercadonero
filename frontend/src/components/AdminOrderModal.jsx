@@ -121,7 +121,7 @@ const AdminOrderModal = ({ order, isOpen, onClose, onAction }) => {
             const body = pendingRelease
               ? 'El vendedor pidió cancelar la orden. Resolución manual: primero cancelá la orden y, tras verificar con el comprador que no abonó (o que recibió su reintegro), liberá la garantía.'
               : isCryptoFunded
-                ? 'Los USDT están retenidos en el escrow. Usá "Reembolsar Comprador (Escrow)" para devolverle el 100% on-chain: la orden quedará cancelada y la garantía del vendedor se libera en el proceso.'
+                ? 'Los USDC están retenidos en el escrow. Usá "Reembolsar Comprador (Escrow)" para devolverle el 100% on-chain: la orden quedará cancelada y la garantía del vendedor se libera en el proceso.'
                 : 'El comprador pidió cancelar habiendo pagado. El vendedor debe reembolsarle; cuando confirme, liberá la garantía manualmente.';
 
             return (
@@ -312,11 +312,11 @@ const AdminOrderModal = ({ order, isOpen, onClose, onAction }) => {
               </div>
               <div className="flex justify-between text-xs text-rose-400 dark:text-rose-600 font-medium">
                 <span>Comisión Pool (3%)</span>
-                <span>- $ {order.financials?.platformFeeUsd} USDT</span>
+                <span>- $ {order.financials?.platformFeeUsd} USDC</span>
               </div>
               <div className="flex justify-between text-base font-black italic pt-2 border-t border-white/10 dark:border-black/10 text-emerald-400 dark:text-emerald-600">
                 <span>Neto a Vendedor</span>
-                <span>$ {order.financials?.sellerNetReleaseUsd} USDT</span>
+                <span>$ {order.financials?.sellerNetReleaseUsd} USDC</span>
               </div>
             </div>
           </section>

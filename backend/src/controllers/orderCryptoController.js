@@ -619,7 +619,7 @@ export const cancelCryptoOrder = async (req, res) => {
       order.releaseRequest = {
         exists: true,
         requestedBy: isBuyer ? order.buyer : order.seller,
-        reason: `El ${isBuyer ? "comprador" : "vendedor"} solicita cancelar la orden con escrow fondeado. El admin debe devolver los USDT al comprador (cancel-escrow).`,
+        reason: `El ${isBuyer ? "comprador" : "vendedor"} solicita cancelar la orden con escrow fondeado. El admin debe devolver los USDC al comprador (cancel-escrow).`,
         status: "pending",
         createdAt: new Date(),
       };
@@ -642,7 +642,7 @@ export const cancelCryptoOrder = async (req, res) => {
         recipient: counterparty,
         type: "order_cancelled",
         title: "Solicitud de cancelación registrada",
-        message: `Se solicitó cancelar la orden #${order._id.toString().slice(-6).toUpperCase()}. Los USDT del escrow quedan retenidos hasta que el admin procese el reembolso.`,
+        message: `Se solicitó cancelar la orden #${order._id.toString().slice(-6).toUpperCase()}. Los USDC del escrow quedan retenidos hasta que el admin procese el reembolso.`,
         data: { orderId: order._id },
       }).catch(() => {});
 
@@ -692,7 +692,7 @@ export const cancelCryptoOrder = async (req, res) => {
       order.releaseRequest = {
         exists: true,
         requestedBy: isBuyer ? order.buyer : order.seller,
-        reason: `El ${isBuyer ? "comprador" : "vendedor"} solicitó cancelar. Se detectó un escrow fondeado on-chain: el admin debe devolver los USDT al comprador (cancel-escrow).`,
+        reason: `El ${isBuyer ? "comprador" : "vendedor"} solicitó cancelar. Se detectó un escrow fondeado on-chain: el admin debe devolver los USDC al comprador (cancel-escrow).`,
         status: "pending",
         createdAt: new Date(),
       };
@@ -1124,7 +1124,7 @@ export const adminCancelEscrow = async (req, res) => {
     order.cancelledAt = new Date();
     order.cancelledBy = "admin";
     order.statusHistory.push({ status: "cancelled", changedAt: new Date(), comment: "Escrow cancelado y reembolsado al comprador por el admin." });
-    order.orderActions.push({ type: "admin_intervention", initiator: "admin", paidStatus: "paid", status: "completed", reason: "El admin cancelo el escrow y devolvio el 100% de los USDT al comprador.", releaseTxHash: result.txHash, createdBy: req.user?._id });
+    order.orderActions.push({ type: "admin_intervention", initiator: "admin", paidStatus: "paid", status: "completed", reason: "El admin cancelo el escrow y devolvio el 100% de los USDC al comprador.", releaseTxHash: result.txHash, createdBy: req.user?._id });
     await order.save();
 
     // LIBERAR la reserva de recompensas (escrow cancelado/reembolsado = orden NO completada).
@@ -1160,7 +1160,7 @@ export const adminCancelEscrow = async (req, res) => {
       data: { orderId: order._id },
     }).catch(() => {});
 
-    return res.status(200).json({ success: true, message: "Escrow cancelado y orden cancelada por el admin. Los USDT fueron devueltos al comprador.", order, cancelTxHash: result.txHash });
+    return res.status(200).json({ success: true, message: "Escrow cancelado y orden cancelada por el admin. Los USDC fueron devueltos al comprador.", order, cancelTxHash: result.txHash });
   } catch (error) {
     console.error("Error al cancelar escrow (admin):", error);
     res.status(500).json({ success: false, message: error.message });

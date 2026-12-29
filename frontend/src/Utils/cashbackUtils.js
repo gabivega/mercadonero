@@ -76,6 +76,6 @@ export function formatCashback(cashbackUsd) {
   if (amount < CASHBACK_MONTO_UMBRAL) {
     return `${CASHBACK_LOW_DISPLAY}%`;
   }
-  return `$${amount.toFixed(2)} USDT`;
+  return `$${amount.toFixed(2)} USDC`;
 }
 

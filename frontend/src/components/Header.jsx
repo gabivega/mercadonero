@@ -170,7 +170,9 @@ export default function Header() {
     setIsUserMenuOpen(false);
   };
 
-    const menuItems = ["Categorias", "Ofertas", "Vender", "Ayuda", "Afiliados" ];
+    // "Ofertas" se sacó por ahora: la sección no está activa (la ruta /ofertas
+    // también fue removida de App.jsx). Si se reactiva, volver a agregarla acá.
+    const menuItems = ["Categorias", "Vender", "Ayuda", "Afiliados" ];
 
   // Accesos del dashboard compartidos por desktop (dropdown) y mobile (grid).
   // Una sola fuente de verdad para que ambas versiones muestren lo mismo.
