@@ -155,7 +155,11 @@ export default function ReferralDemoGrid({ usdRate, sharePercent = 75, onShare }
   };
 
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,170px)] gap-4 justify-center">
+    // En MOBILE: 1 columna a ancho completo (mismo formato "card ancha" que el
+    // catálogo). Antes era auto-fill de 170px fijo, que en pantallas chicas
+    // dejaba una sola columna angosta con mucho espacio libre a los costados.
+    // Desde sm: pasamos a la grilla de columnas de ancho fijo (170px).
+    <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,170px)] gap-4 sm:justify-center">
       {items.map((item, idx) => {
         // Shape mínimo que espera ProductCard (evita destructuring undefined).
         const productForCard = {
@@ -178,7 +182,7 @@ export default function ReferralDemoGrid({ usdRate, sharePercent = 75, onShare }
         const hasRate = referrerUsd > 0;
 
         return (
-          <div key={`demo-${idx}`} className="w-[170px] flex flex-col gap-2">
+          <div key={`demo-${idx}`} className="w-full sm:w-[170px] flex flex-col gap-2">
             {/* Card estándar (misma que ve el referidor), con click interceptado. */}
             <div onClickCapture={handleClick} className="cursor-pointer">
               <ProductCard product={productForCard} />

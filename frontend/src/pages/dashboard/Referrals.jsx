@@ -796,10 +796,11 @@ export default function Referrals() {
                       </button>
                     </div>
                   ) : (
-                    // Grilla de columnas de ANCHO FIJO (auto-fill con 170px).
-                    <div className="grid grid-cols-[repeat(auto-fill,170px)] gap-4 justify-center">
+                                        // En mobile: 1 columna ancha (producto full width). Desde sm:
+                    // grilla de columnas de ancho fijo (170px), como antes.
+                    <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,170px)] gap-4 sm:justify-center">
                       {visibleProducts.map((product) => (
-                        <div key={product._id} className="w-[170px]">
+                        <div key={product._id} className="w-full sm:w-[170px]">
                           <ReferralProductItem product={product} sharePercent={referrerSharePercent} />
                         </div>
                       ))}
