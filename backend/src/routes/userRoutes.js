@@ -22,8 +22,13 @@ router.get('/seller-onboarding/status', verifyAuth, attachUser, getSellerOnboard
 // Actualización de tienda (editar tienda, sin tocar cuentas bancarias)
 router.put('/shop', verifyAuth, attachUser, updateShop);
 
-// Perfil de un usuario (requiere sesión: solo usuarios registrados pueden verlo)
-router.get('/public/:userId', verifyAuth, getPublicUserProfile);
+// Perfil público de un usuario / tienda.
+// ⚠️ PÚBLICO A PROPÓSITO (sin `verifyAuth`): la página de tienda es un destino
+// que los vendedores comparten en redes (mercadonero.com/tienda/<username>) y
+// debe verse también para compradores sin cuenta. El handler `getPublicUserProfile`
+// devuelve SOLO datos no sensibles y jamás PII (ver su docstring).
+// `:userId` acepta ObjectId (enlaces viejos /user/:id) o username (URL amigable).
+router.get('/public/:userId', getPublicUserProfile);
 
 // ── FAVORITOS (requieren sesión) ───────────────────────────────────────
 router.get('/favorites', verifyAuth, attachUser, getFavorites);

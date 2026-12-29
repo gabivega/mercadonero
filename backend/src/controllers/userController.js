@@ -1,8 +1,8 @@
 import User from "../models/User.js";
 import Product from "../models/Product.js";
 import Order from "../models/Order.js";
+import mongoose from "mongoose";
 import { notifyAdmin, escapeTelegramHtml as tgEsc } from "../services/telegramService.js";
-
 // -- VALIDACION DE TELEFONO (defensa en profundidad) --
 // El front sanitiza el input, pero la API puede llamarse directo. Replicamos la
 // regla E.164 del validador del frontend (crossmintWallet.normalizePhone):
@@ -249,19 +249,35 @@ const approximateCount = (n = 0) => {
 };
 
 /**
- * PERFIL PÚBLICO DE USUARIO (comprador o vendedor).
+ * PERFIL PÚBLICO DE USUARIO / TIENDA (comprador o vendedor).
  * Expone únicamente datos NO sensibles: avatar, username, nombre de
- * presentación, verificado, antigüedad, ubicación aproximada (provincia)
- * y métricas agregadas (ventas, compras, cancelaciones, expiradas).
+ * presentación, verificado, antigüedad, ubicación aproximada (provincia/ciudad),
+ * nombre/logo/banner/descripción de la tienda y métricas agregadas.
  * Nunca devuelve DNI, teléfono, email, direcciones completas ni datos
  * bancarios.
+ *
+ * ⚠️ RUTA PÚBLICA (sin sesión): es la página de tienda que un vendedor puede
+ * compartir en redes (mercadonero.com/tienda/<username>), igual que en ML.
+ * Por eso el endpoint NO usa `verifyAuth` y NO debe filtrar PII nunca.
+ *
+ * El `:idOrUsername` acepta tanto el ObjectId (enlaces viejos `/user/:id`) como
+ * el `username` (URL amigable `/tienda/<username>`). Ver `resolvePublicUserLookup`.
  */
 export const getPublicUserProfile = async (req, res) => {
   try {
-    const { userId } = req.params;
+    const { userId: idOrUsername } = req.params;
 
-        const user = await User.findById(userId)
-            .select(
+    // Aceptamos ObjectId (24 hex) o username. El username se guarda en
+    // minúsculas en el schema, así que normalizamos para que `/tienda/Gabi` y
+    // `/tienda/gabi` resuelvan al mismo usuario.
+    const raw = String(idOrUsername || "").trim();
+    const lookup =
+      mongoose.Types.ObjectId.isValid(raw) && raw.length === 24
+        ? { _id: raw }
+        : { username: raw.toLowerCase() };
+
+    const user = await User.findOne(lookup)
+      .select(
         "firstName lastName username name avatar isVerified verificationLevel shop rating createdAt addresses accounting accountStatus",
       )
       .lean();
@@ -280,10 +296,16 @@ export const getPublicUserProfile = async (req, res) => {
         .json({ success: false, message: "Usuario no encontrado." });
     }
 
-        // Primera dirección (la default si existe) para inferir la provincia.
+                // Primera dirección (la default si existe) para inferir la provincia.
     const defaultAddr =
       user.addresses?.find((a) => a.isDefault) || user.addresses?.[0];
-    const province = defaultAddr?.province || user.shop?.location?.province || null;
+    // Preferimos la ubicación de DESPACHO de la tienda sobre la dirección
+    // personal: es la que el vendedor quiso exponer y la que corresponde al
+    // "local" de su tienda. Nunca exponemos calle/altura/CP, sólo ciudad y
+    // provincia (dato geográfico público, igual que ML).
+    const city = user.shop?.location?.city || defaultAddr?.city || null;
+    const province =
+      user.shop?.location?.province || defaultAddr?.province || null;
 
     // 🔒 ¿La TIENDA está habilitada para vender? (misma regla que el catálogo:
     // shop.active + shop.approved). Si no lo está, el perfil público puede
@@ -324,7 +346,7 @@ export const getPublicUserProfile = async (req, res) => {
       rating: user.shop?.rating || user.rating || 0,
     };
 
-    res.status(200).json({
+        res.status(200).json({
       success: true,
       user: {
                 _id: user._id,
@@ -337,18 +359,29 @@ export const getPublicUserProfile = async (req, res) => {
         // Fuente de verdad del badge (si falta, la UI cae a isVerified).
         verificationLevel: user.verificationLevel || (user.isVerified ? "blue" : "none"),
         memberSince: user.createdAt,
+        city,
         province,
         shop: {
           name: user.shop?.name,
           rating: user.shop?.rating || 0,
+          // Sólo si la tienda está habilitada: una tienda no aprobada no debe
+          // exponer descripción/logo/banner como si estuviera abierta.
+          description: shopSellable ? user.shop?.description || "" : "",
+          logo: shopSellable ? user.shop?.logo || "" : "",
+          banner: shopSellable ? user.shop?.banner || "" : "",
+          city: shopSellable ? user.shop?.location?.city || "" : "",
+          province: shopSellable ? user.shop?.location?.province || "" : "",
         },
       },
       metrics,
       products,
-      totalProducts: await Product.countDocuments({
-        seller: user._id,
-        status: "active",
-      }),
+      totalProducts: shopSellable
+        ? await Product.countDocuments({
+            seller: user._id,
+            status: "active",
+            "moderation.status": "approved",
+          })
+        : 0,
     });
   } catch (error) {
     console.error("Error en getPublicUserProfile:", error);

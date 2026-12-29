@@ -109,6 +109,11 @@ export default function App() {
             <Route path="/cart" element={<Cart />} />
 
                         {/* <Route path="/shop/:username" element={<ShopPage />} /> */}
+            {/* Página de TIENDA / PERFIL PÚBLICO con URL amigable
+                (/tienda/<username>). Es pública y la comparten los vendedores.
+                `/user/:id` queda como alias legacy (enlaces viejos y links
+                internos por ObjectId): el mismo componente resuelve ambos. */}
+            <Route path="/tienda/:slug" element={<UserProfilePage />} />
             <Route path="/user/:id" element={<UserProfilePage />} />
             <Route path="/checkout/:sellerId" element={<Checkout />} />
             <Route path="/ofertas" element={<Offers />} />

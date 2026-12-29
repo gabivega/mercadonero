@@ -33,9 +33,10 @@ Disallow: /mensajes
 Disallow: /compras
 Disallow: /order/
 Disallow: /publicaciones
-# Perfil de usuario: privado (requiere sesion) y sin valor SEO.
-# Ademas del Disallow, el front manda noindex (ver UserProfilePage.jsx):
-# el Disallow solo frena el rastreo, no la indexacion por enlaces.
+# Pagina de TIENDA PUBLICA (/tienda/<username>): indexable. Es un destino
+# que los vendedores comparten en redes y tiene prerender + JSON-LD.
+# El alias legacy /user/<id> sigue bloqueado (mismo contenido, duplicado).
+Allow: /tienda/
 Disallow: /user/
 Disallow: /favoritos
 Disallow: /historial
@@ -111,9 +112,10 @@ Disallow: /mensajes
 Disallow: /compras
 Disallow: /order/
 Disallow: /publicaciones
-# Perfil de usuario: privado (requiere sesion) y sin valor SEO.
-# Ademas del Disallow, el front manda noindex (ver UserProfilePage.jsx):
-# el Disallow solo frena el rastreo, no la indexacion por enlaces.
+# Pagina de TIENDA PUBLICA (/tienda/<username>): indexable. Es un destino
+# que los vendedores comparten en redes y tiene prerender + JSON-LD.
+# El alias legacy /user/<id> sigue bloqueado (mismo contenido, duplicado).
+Allow: /tienda/
 Disallow: /user/
 Disallow: /favoritos
 Disallow: /historial

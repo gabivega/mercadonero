@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import { usePrivy } from "../Utils/authClient";
 import {
   ArrowLeft,
   Star,
@@ -14,26 +13,28 @@ import {
   ThumbsUp,
   ThumbsDown,
   MessageSquare,
-  Lock,
-  User,
-  ArrowRight,
 } from "lucide-react";
 import axios from "axios";
 import ProductCard from "../components/ProductCard";
 import VerificationBadge from "../components/VerificationBadge";
 import LoadingSpinner from "../components/LoadingSpinner";
 import genericProfile from "../assets/img/generic-profile.png";
-// SEO: el perfil de usuario es PRIVADO (requiere sesion). No debe indexarse:
-// el contenido real ni siquiera es accesible para un bot, y la reputacion y las
-// resenas son datos del usuario que no queremos expuestos como ficha publica.
+// SEO: la página de tienda (/tienda/<username>) es un destino PÚBLICO e
+// indexable (el vendedor lo comparte en redes, igual que ML). El título, la
+// descripción y el canonical se fijan cuando cargan los datos del perfil.
 import { applyPageSeo, SITE_ORIGIN } from "../Utils/seo";
 
 const BASE = import.meta.env.VITE_SERVER_URL;
 
 export default function UserProfilePage() {
-  const { id } = useParams();
+  // Dos rutas apuntan a este componente:
+  //   /tienda/:slug  → slug es el `username` (URL amigable, la canónica)
+  //   /user/:id      → id es el ObjectId (enlaces viejos, alias legacy)
+  // `useParams` devuelve la key que matcheó: `slug` o `id`.
+  const params = useParams();
+  const idOrSlug = params.slug || params.id;
+  const isTiendaRoute = Boolean(params.slug);
   const navigate = useNavigate();
-  const { ready, authenticated, login, getAccessToken } = usePrivy();
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -45,14 +46,16 @@ export default function UserProfilePage() {
   const [reviewsLoading, setReviewsLoading] = useState(true);
   const [reviewsError, setReviewsError] = useState(false);
 
+    // ⚠️ AMBOS endpoints son PÚBLICOS (sin sesión) → NO mandamos Authorization.
+  // Antes este componente requería login y por eso las páginas de tienda
+  // estaban bloqueadas para invitados (y para Google). Ver AGENTS.md.
   const fetchProfile = async () => {
     setLoading(true);
     setError(false);
     try {
-      const token = await getAccessToken();
-      const { data: res } = await axios.get(`${BASE}/api/user/public/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const { data: res } = await axios.get(
+        `${BASE}/api/user/public/${encodeURIComponent(idOrSlug)}`,
+      );
       if (!res?.success) throw new Error("Perfil no encontrado");
       setData(res);
     } catch (e) {
@@ -67,10 +70,9 @@ export default function UserProfilePage() {
     setReviewsLoading(true);
     setReviewsError(false);
     try {
-      const token = await getAccessToken();
-      const { data: res } = await axios.get(`${BASE}/api/review/user/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const { data: res } = await axios.get(
+        `${BASE}/api/review/user/${encodeURIComponent(idOrSlug)}`,
+      );
       if (res?.success) {
         setReviews(res.reviews || []);
       }
@@ -82,25 +84,51 @@ export default function UserProfilePage() {
     }
   };
 
-    // SEO: el perfil es privado -> siempre noindex. Se aplica una sola vez al
-  // montar (no depende de si hay sesión: incluso la pantalla de login del
-  // perfil no debe indexarse).
+  // Carga el perfil y las reseñas al montar y cuando cambia el parámetro.
   useEffect(() => {
-    applyPageSeo({
-      title: `Perfil de usuario | Mercado Nero`,
-      description: `Perfil privado de Mercado Nero.`,
-      canonical: `${SITE_ORIGIN}/user/${id}`,
-      noindex: true,
-    });
-  }, [id]);
-  // Carga el perfil solo cuando ya está autenticado (y recarga si recién
-  // inicia sesión en esta misma página).
-  useEffect(() => {
-    if (!ready || !authenticated) return;
+    if (!idOrSlug) return;
     fetchProfile();
     fetchReviews();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, ready, authenticated]);
+  }, [idOrSlug]);
+
+  // SEO: título/descripción/canonical reales cuando el perfil carga.
+  useEffect(() => {
+    if (!data?.user) {
+      // Mientras no hay datos (o si el perfil no existe) dejamos un título
+      // genérico + noindex para no indexar una vista "no encontrada".
+      applyPageSeo({
+        title: "Tienda | Mercado Nero",
+        description: "Perfil público de Mercado Nero.",
+        canonical: `${SITE_ORIGIN}/tienda/${idOrSlug || ""}`,
+        noindex: true,
+      });
+      return;
+    }
+    const u = data.user;
+    const shopName = u.shop?.name || u.username || "Tienda";
+    const canonical = `${SITE_ORIGIN}/tienda/${encodeURIComponent(u.username || "")}`;
+    const desc =
+      (u.shop?.description && u.shop.description.slice(0, 160)) ||
+      `${shopName} en Mercado Nero: productos con compra protegida y garantía de vendedores.`;
+    applyPageSeo({
+      title: `${shopName} | Mercado Nero`,
+      description: desc,
+      canonical,
+      image: u.shop?.logo || u.avatar || undefined,
+      noindex: false,
+    });
+  }, [data, idOrSlug]);
+
+  // Canonicalización: si entramos por la ruta legacy /user/<id> y ya conocemos
+  // el username, reemplazamos la URL por /tienda/<username> (sin recargar).
+  useEffect(() => {
+    if (isTiendaRoute) return;
+    const username = data?.user?.username;
+    if (username) {
+      navigate(`/tienda/${encodeURIComponent(username)}`, { replace: true });
+    }
+  }, [isTiendaRoute, data, navigate]);
 
   const formatMemberSince = (date) => {
     if (!date) return "—";
@@ -135,52 +163,7 @@ export default function UserProfilePage() {
     },
   ];
 
-  // Mientras Privy está verificando la sesión, mostramos un estado de carga
-  if (!ready) {
-    return (
-      <div className="min-h-[70vh] flex items-center justify-center bg-[#f5f5f5] dark:bg-[#0a0a0a]">
-        <LoadingSpinner size="lg" />
-      </div>
-    );
-  }
-
-  // Los perfiles de usuario son privados: solo pueden verlos usuarios
-  // registrados. Si no hay sesión activa, mostramos una pantalla de login
-  // en lugar del contenido del perfil.
-  if (!authenticated) {
-    return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center bg-[#f5f5f5] dark:bg-[#0a0a0a] p-6 text-center">
-        <div className="w-20 h-20 bg-[#3483fa]/10 rounded-3xl flex items-center justify-center mb-6">
-          <Lock className="w-10 h-10 text-[#3483fa]" />
-        </div>
-        <h2 className="text-3xl font-black uppercase tracking-tighter dark:text-white mb-4">
-          Perfil privado
-        </h2>
-        <p className="text-gray-500 dark:text-gray-400 max-w-md mb-8 text-lg leading-relaxed">
-          Los perfiles de usuario solo están disponibles para personas
-          registradas en Mercado Nero. Iniciá sesión para consultar
-          reputación, reseñas y publicaciones de otros usuarios.
-        </p>
-
-        <div className="space-y-4">
-          <button
-            onClick={login}
-            className="group flex items-center gap-3 px-8 py-4 bg-[#F26722] text-white rounded-2xl font-black uppercase tracking-[0.2em] text-sm hover:scale-105 active:scale-95 transition-all shadow-lg shadow-[#F26722]/20"
-          >
-            <User className="w-5 h-5" />
-            Iniciar sesión
-            <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-          </button>
-
-          <p className="text-sm text-gray-400 dark:text-gray-500">
-            ¿No tenés cuenta? Se crea automáticamente al iniciar sesión
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (loading) {
+    if (loading) {
     return (
       <div className="min-h-[70vh] flex items-center justify-center bg-[#f5f5f5] dark:bg-[#0a0a0a]">
         <LoadingSpinner size="lg" />
@@ -193,11 +176,11 @@ export default function UserProfilePage() {
       <div className="min-h-screen bg-[#f5f5f5] dark:bg-[#0a0a0a] flex items-center justify-center p-6">
         <div className="text-center bg-white dark:bg-[#121212] border dark:border-zinc-800 rounded-3xl p-10 max-w-md">
           <span className="text-5xl">🔍</span>
-          <h2 className="text-xl font-black mt-4 dark:text-white uppercase tracking-tight">
-            Perfil no encontrado
+                    <h2 className="text-xl font-black mt-4 dark:text-white uppercase tracking-tight">
+            Tienda no encontrada
           </h2>
           <p className="text-sm text-gray-500 mt-2">
-            Este usuario no existe o no está disponible.
+            Esta tienda no existe o no está disponible.
           </p>
           <button
             onClick={() => navigate("/")}

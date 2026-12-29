@@ -32,13 +32,18 @@ export default function Cart() {
       sellerRaw && typeof sellerRaw === "object"
         ? sellerRaw._id || sellerRaw
         : sellerRaw || "unknown";
-    const sellerName =
+        const sellerName =
       item.seller?.shop?.name ||
       item.sellerName ||
       "Vendedor de Mercado Nero";
+    // `username` puede no venir (si el seller no quedó poblado en el carrito
+    // persistido): en ese caso el link cae a /user/<id> (alias legacy).
+    const sellerUsername =
+      typeof item.seller === "object" ? item.seller?.username : null;
     if (!acc[sellerId]) {
       acc[sellerId] = {
         name: sellerName,
+        username: sellerUsername,
         products: [],
       };
     }
@@ -99,8 +104,14 @@ export default function Cart() {
                   <Store className="w-4 h-4 text-gray-400" />
                   <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">
                     Vendido por{" "}
-                    <button
-                      onClick={() => navigate(`/user/${sellerId}`)}
+                                        <button
+                      onClick={() =>
+                        navigate(
+                          group.username
+                            ? `/tienda/${encodeURIComponent(group.username)}`
+                            : `/user/${sellerId}`,
+                        )
+                      }
                       className="text-[#3483fa] hover:text-[#2968c8] hover:underline"
                       title="Ver perfil del vendedor"
                     >

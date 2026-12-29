@@ -324,10 +324,20 @@ export default function Profile() {
             </div>
           </div>
 
-          <div>
+                    <div>
             <h2 className="text-xl sm:text-2xl font-black dark:text-white">
               @{profile.username}
             </h2>
+            {/* Link a la página de tienda pública (misma URL que se comparte en
+                redes: /tienda/<username>). Solo si hay username. */}
+            {profile?.username && (
+              <a
+                href={`/tienda/${encodeURIComponent(profile.username)}`}
+                className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-bold uppercase tracking-wider text-[#3483fa] hover:underline"
+              >
+                Ver mi tienda pública
+              </a>
+            )}
             <div className="flex gap-2 mt-1">
               {/* Rating de Comprador */}
               <div className="flex items-center gap-1 px-2 py-0.5 bg-yellow-400/10 text-yellow-600 rounded-lg text-[10px] sm:text-xs font-black uppercase">

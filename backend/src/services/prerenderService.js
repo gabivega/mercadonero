@@ -32,6 +32,7 @@
 // ══════════════════════════════════════════════════════════════════════════
 
 import Product from "../models/Product.js";
+import User from "../models/User.js";
 import mongoose from "mongoose";
 import { accentInsensitivePattern } from "../utils/slugify.js";
 import allCategories from "../categoriesWithSlugs.js";
@@ -585,6 +586,144 @@ ${products
     );
   } catch (error) {
     console.error("[prerender] category:", error);
+    res.status(500).type("html").send("Error temporal");
+  }
+};
+
+// ══════════════════════════════════════════════════════════════════════════
+//  HANDLER: TIENDA / PERFIL PÚBLICO  (GET /tienda/:slug)
+// ══════════════════════════════════════════════════════════════════════════
+// La página de tienda (`mercadonero.com/tienda/<username>`) es un destino que
+// el vendedor comparte en redes. Para que Google y los agentes puedan leerla,
+// prerenderizamos un HTML mínimo con:
+//   · title / description reales (nombre de tienda, cantidad de productos)
+//   · JSON-LD schema.org/Organization (nombre, logo, ubicación) + ItemList
+//   · canonical /tienda/<username>
+//   · links a los productos visibles (solo los que el humano también puede ver)
+//
+// ⚠️ MISMA VISIBILIDAD QUE EL CATÁLOGO: si la cuenta no está activa, o la
+// tienda no está habilitada (shop.active+approved), o no existe → 404 (evita
+// cloaking: nunca indexamos algo que el humano no puede ver).
+// ⚠️ NUNCA exponemos PII: sólo nombre público, ciudad/provincia, logo y
+// productos visibles (mismo contrato que `getPublicUserProfile`).
+const findVisibleShop = async (slug) => {
+  const value = String(slug || "").trim().toLowerCase();
+  if (!value) return null;
+  const user = await User.findOne({ username: value })
+    .select("username firstName lastName name shop accountStatus avatar verificationLevel isVerified")
+    .lean();
+  if (!user) return null;
+  if ((user.accountStatus || "active") !== "active") return null;
+  const shopSellable = user.shop?.active === true && user.shop?.approved === true;
+  if (!shopSellable) return null;
+  return user;
+};
+
+export const prerenderShop = async (req, res) => {
+  try {
+    const { slug } = req.params;
+    const user = await findVisibleShop(slug);
+
+    if (!user) {
+      res.status(404);
+      return res.type("html").send(
+        renderHtml({
+          title: `${SITE_NAME} — Tienda no disponible`,
+          description: "Esta tienda no está disponible.",
+          canonical: `${SITE_URL}/`,
+          bodyHtml: `<h1>Tienda no disponible</h1><p>Esta tienda no existe o no está habilitada.</p><a class="cta" href="${escapeHtml(SITE_URL)}">Ir al catálogo</a>`,
+        }),
+      );
+    }
+
+    const products = await Product.find(
+      {
+        seller: user._id,
+        status: "active",
+        "moderation.status": "approved",
+        slug: { $exists: true, $ne: "" },
+      },
+      "name slug images price currency sale stock reservedStock condition brand location",
+    )
+      .sort({ createdAt: -1 })
+      .limit(24)
+      .lean();
+
+    // Misma barrera de wallet para productos de pago que el catálogo: si el
+    // vendedor no tiene wallet, los productos de pago no se pueden comprar y
+    // no deben listarse como disponibles. Para el prerender sólo replicamos
+    // el filtro de listingType:"product" (los clasificados no la requieren).
+    const wallet = (await User.findById(user._id).select("walletAddress").lean())?.walletAddress;
+
+    const visible = products.filter((p) => p.listingType !== "product" || wallet);
+
+    const shopName = user.shop?.name || user.username || "Tienda";
+    const canonical = `${SITE_URL}/tienda/${encodeURIComponent(user.username)}`;
+    const city = user.shop?.location?.city || "";
+    const province = user.shop?.location?.province || "";
+    const logo = user.shop?.logo || user.avatar || "";
+
+    const jsonLd = {
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      name: shopName,
+      url: canonical,
+      ...(logo ? { logo } : {}),
+      ...(city || province
+        ? {
+            address: {
+              "@type": "PostalAddress",
+              addressLocality: city,
+              addressRegion: province,
+              addressCountry: "AR",
+            },
+          }
+        : {}),
+    };
+
+    const listLd = {
+      "@context": "https://schema.org",
+      "@type": "ItemList",
+      itemListElement: visible.map((p, i) => ({
+        "@type": "ListItem",
+        position: i + 1,
+        url: `${SITE_URL}/producto/${p.slug}`,
+        name: p.name,
+      })),
+    };
+
+    const description = user.shop?.description
+      ? truncate(user.shop.description)
+      : `${shopName} en ${SITE_NAME}: ${visible.length} producto(s) con compra protegida.`;
+
+    const bodyHtml = `
+<h1>${escapeHtml(shopName)}</h1>
+${logo ? `<img src="${escapeHtml(logo)}" alt="${escapeHtml(shopName)}" />` : ""}
+${city || province ? `<p class="meta">Ubicación: ${escapeHtml([city, province].filter(Boolean).join(", "))}</p>` : ""}
+<p class="meta">${visible.length} producto(s) disponibles</p>
+<ul>
+${visible
+  .map(
+    (p) =>
+      `<li><a href="${escapeHtml(`${SITE_URL}/producto/${p.slug}`)}">${escapeHtml(p.name)}</a> — ${escapeHtml(fmtPrice(effectivePrice(p), p.currency))}</li>`,
+  )
+  .join("\n")}
+</ul>
+<a class="cta" href="${escapeHtml(canonical)}">Ver tienda completa</a>
+`;
+
+    res.type("html").send(
+      renderHtml({
+        title: `${shopName} | ${SITE_NAME}`,
+        description,
+        canonical,
+        ogImage: logo || undefined,
+        jsonLd,
+        bodyHtml: `${bodyHtml}<script type="application/ld+json">${jsonLdSafe(listLd)}</script>`,
+      }),
+    );
+  } catch (error) {
+    console.error("[prerender] shop:", error);
     res.status(500).type("html").send("Error temporal");
   }
 };

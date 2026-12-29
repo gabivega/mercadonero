@@ -24,6 +24,7 @@ import {
   prerenderProduct,
   prerenderHome,
   prerenderCategory,
+  prerenderShop,
 } from "../services/prerenderService.js";
 import {
   prerenderVender,
@@ -62,6 +63,9 @@ const botLimit = rateLimit({
 
 router.get("/producto/:slug", botLimit, prerenderProduct);
 router.get("/c/:slug", botLimit, prerenderCategory);
+// Página de TIENDA / PERFIL PÚBLICO (mercadonero.com/tienda/<username>).
+// Mismo criterio de visibilidad que el catálogo: tienda no habilitada → 404.
+router.get("/tienda/:slug", botLimit, prerenderShop);
 // Home. Nginx la menciona como `/__prerender/home`; también se expone en
 // `/__prerender/` por comodidad al testear a mano.
 router.get("/__prerender/home", botLimit, prerenderHome);
@@ -81,9 +85,6 @@ router.get("/dropshipping-en-argentina", botLimit, prerenderDropshipping);
 // "tienda online gratis" y "marketing de afiliados" (ver datos en frontend).
 router.get("/tienda-online-gratis", botLimit, prerenderTiendaGratis);
 router.get("/marketing-de-afiliados", botLimit, prerenderMarketingAfiliados);
-// AGENTIC COMMERCE: landing explicativa (termino en ingles) con FAQ + prompt
-// para conectar un agente. Mismo HTML que ve el humano (version React).
-router.get("/agentic-commerce", botLimit, prerenderAgenticCommerce);
 // /referidos y /afiliados/panel son la MISMA vista (el panel del programa,
 // gateada tras login). /afiliados/panel no tiene HTML indexable; a los bots se
 // les responde 301 a /afiliados para que no indexen una vista privada.

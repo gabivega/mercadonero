@@ -99,8 +99,11 @@ const OrderInfoAccordion = ({ order, role }) => {
     ? `US$ ${Number(order.productsAmount || 0).toFixed(2)}`
     : `$ ${(order.productsAmount ?? 0).toLocaleString('es-AR')}`;
 
-  // Helper para las filas de datos
-  const InfoRow = ({ icon: Icon, label, value, linkId }) => (
+    // Helper para las filas de datos.
+  // `linkId` = ObjectId de la persona; `linkUsername` = su username (si lo
+  // tenemos). Si hay username navegamos a la URL amigable /tienda/<username>;
+  // si no, caemos al alias legacy /user/<id>.
+  const InfoRow = ({ icon: Icon, label, value, linkId, linkUsername }) => (
     <div className="flex items-start gap-3 py-3 border-b border-zinc-100 dark:border-zinc-800 last:border-0">
       <div className="mt-1 text-zinc-400">
         <Icon size={16} />
@@ -111,7 +114,13 @@ const OrderInfoAccordion = ({ order, role }) => {
         </p>
         {linkId ? (
           <button
-            onClick={() => navigate(`/user/${linkId}`)}
+            onClick={() =>
+              navigate(
+                linkUsername
+                  ? `/tienda/${encodeURIComponent(linkUsername)}`
+                  : `/user/${linkId}`,
+              )
+            }
             className="group inline-flex items-center gap-1.5 text-sm font-bold text-[#3483fa] hover:underline capitalize dark:text-blue-400"
             title="Ver perfil publico de esta persona"
           >

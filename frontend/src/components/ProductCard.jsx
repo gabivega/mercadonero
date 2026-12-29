@@ -292,11 +292,16 @@ export default function ProductCard({ product, variant = "grid" }) {
         </div>
                 <div className="flex items-center gap-1.5 mt-1 min-w-0">
           {(() => {
-                        const sellerId = product.seller?._id || product.seller;
+                                                const sellerId = product.seller?._id || product.seller;
             const sellerName =
               product.seller?.shop?.name ||
               product.sellerName || // fallback para productos viejos sin populate
               product.seller?.username;
+            // URL amigable de la tienda si el seller vino populado con
+            // `username`; si no (producto viejo sin populate), caemos al id.
+            const sellerPath = product.seller?.username
+              ? `/tienda/${encodeURIComponent(product.seller.username)}`
+              : `/user/${sellerId}`;
                         if (sellerName && sellerId) {
               return (
                 // <span> y NO <a>: la card entera ya es un <Link> (<a>), y un
@@ -309,7 +314,7 @@ export default function ProductCard({ product, variant = "grid" }) {
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    navigate(`/user/${sellerId}`);
+                    navigate(sellerPath);
                   }}
                   className="text-xs text-gray-500 dark:text-gray-400 capitalize line-clamp-1 hover:text-[#3483fa] hover:underline transition-colors cursor-pointer"
                 >

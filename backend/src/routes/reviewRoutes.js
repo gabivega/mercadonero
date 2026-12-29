@@ -18,8 +18,10 @@ router.get("/order/:orderId", verifyAuth, attachUser, getOrderReviews);
 // Reseñas de un producto (públicas, para el detalle de producto)
 router.get("/product/:productId", getProductReviews);
 
-// Reseñas recibidas por un usuario (requiere sesión: solo usuarios
-// registrados pueden ver el perfil de otro usuario y sus reseñas)
-router.get("/user/:userId", verifyAuth, getUserReviews);
+// Reseñas recibidas por un usuario/tienda (PÚBLICAS, para la página de tienda).
+// Misma razón que `/api/user/public/:userId`: la página de tienda se comparte
+// en redes y la reputación es un dato público (comentarios y recomendaciones,
+// sin datos personales del autor más allá de su nombre/avatar público).
+router.get("/user/:userId", getUserReviews);
 
 export default router;

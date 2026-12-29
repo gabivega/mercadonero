@@ -1,4 +1,5 @@
 import Product from "../models/Product.js";
+import User from "../models/User.js";
 import allCategories from "../categoriesWithSlugs.js";
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -155,6 +156,46 @@ export const getSitemap = async (req, res) => {
         }),
       );
     });
+
+    // 4. TIENDAS VISIBLES (`/tienda/<username>`).
+    //    Mismo criterio que el catálogo y el prerender: cuenta activa + tienda
+    //    habilitada (active+approved) + con al menos 1 producto visible. Una
+    //    tienda vacía no aporta nada al índice.
+    const sellers = await User.find(
+      {
+        "shop.active": true,
+        "shop.approved": true,
+        accountStatus: "active",
+        username: { $exists: true, $nin: ["", null] },
+      },
+      "username shop.updatedAt updatedAt",
+    ).lean();
+
+    if (sellers.length > 0) {
+      // Conteo de productos VISIBLES por vendedor (mismo filtro que el catálogo).
+      const counts = await Product.aggregate([
+        {
+          $match: {
+            status: "active",
+            "moderation.status": "approved",
+            seller: { $in: sellers.map((s) => s._id) },
+          },
+        },
+        { $group: { _id: "$seller", n: { $sum: 1 } } },
+      ]);
+      const countById = new Map(counts.map((c) => [String(c._id), c.n]));
+      sellers.forEach((s) => {
+        if ((countById.get(String(s._id)) || 0) === 0) return;
+        urls.push(
+          urlTag({
+            loc: `${SITE_URL}/tienda/${encodeURIComponent(s.username)}`,
+            lastmod: (s.updatedAt || new Date()).toISOString().split("T")[0],
+            changefreq: "weekly",
+            priority: "0.6",
+          }),
+        );
+      });
+    }
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

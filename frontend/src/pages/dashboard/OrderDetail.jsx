@@ -275,8 +275,14 @@ export default function OrderDetail() {
 
   // Datos de la contraparte para navegar a su perfil público (/user/:id).
   // Puede venir poblado (objeto con _id) o como simple id string.
-  const goToProfile = (uid) => {
+    const goToProfile = (uid) => {
     if (!uid) return;
+    // Si tenemos el username (objeto poblado) → URL amigable /tienda/<username>.
+    // Si sólo hay id → alias legacy /user/<id>.
+    if (typeof uid === "object" && uid.username) {
+      navigate(`/tienda/${encodeURIComponent(uid.username)}`);
+      return;
+    }
     if (typeof uid === "string") navigate(`/user/${uid}`);
     else if (uid._id) navigate(`/user/${uid._id}`);
   };

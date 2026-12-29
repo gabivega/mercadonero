@@ -665,8 +665,14 @@ export default function ProductDetail() {
                   manda el backend en tiempo real (getProductById). */}
               {product.seller?._id && (
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <button
-                    onClick={() => navigate(`/user/${product.seller._id}`)}
+                                    <button
+                    onClick={() =>
+                      navigate(
+                        product.seller?.username
+                          ? `/tienda/${encodeURIComponent(product.seller.username)}`
+                          : `/user/${product.seller._id}`,
+                      )
+                    }
                     className="text-xs font-semibold text-gray-500 dark:text-gray-400 flex items-center gap-1 hover:text-[#3483fa] transition-colors"
                   >
                     Vendido por{" "}

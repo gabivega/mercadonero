@@ -2,6 +2,7 @@ import Review from "../models/Review.js";
 import Order from "../models/Order.js";
 import Product from "../models/Product.js";
 import User from "../models/User.js";
+import mongoose from "mongoose";
 import { createNotification } from "../services/notificationService.js";
 
 /**
@@ -342,9 +343,23 @@ export const getProductReviews = async (req, res) => {
  */
 export const getUserReviews = async (req, res) => {
   try {
-    const { userId } = req.params;
+    const { userId: idOrUsername } = req.params;
+
+    // Aceptamos ObjectId o username (misma lógica que `/api/user/public/:userId`):
+    // la página de tienda usa la URL amigable `/tienda/<username>`.
+    const raw = String(idOrUsername || "").trim();
+    const isObjectId = mongoose.Types.ObjectId.isValid(raw) && raw.length === 24;
+    let targetId = isObjectId ? raw : null;
+    if (!targetId) {
+      const u = await User.findOne({ username: raw.toLowerCase() }).select("_id").lean();
+      if (!u) {
+        return res.json({ success: true, total: 0, positive: 0, negative: 0, recommendation: 0, reviews: [] });
+      }
+      targetId = u._id;
+    }
+
     const reviews = await Review.find({
-      targetUser: userId,
+      targetUser: targetId,
       type: { $in: ["seller_rating", "buyer_rating"] },
     })
       .populate("author", "username name avatar")
