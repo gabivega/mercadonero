@@ -50,18 +50,33 @@ export default function ProductFinancialsSummary({ product, isClassified }) {
   // Los clasificados no usan colateral ni comisión → no mostramos el resumen.
   if (isClassified) return null;
 
-  // Precio efectivo: si hay oferta activa, manda el de oferta.
+    // Precio efectivo: si hay oferta activa, manda el de oferta.
   const saleActive =
     product?.sale?.active && Number(product?.sale?.price) > 0;
-  const effectivePriceArs = Number(
+  const effectivePrice = Number(
     saleActive ? product.sale.price : product.price,
   ) || 0;
 
-  // Datos derivados (solo válidos si hay precio y cotización).
-  const hasPrice = effectivePriceArs > 0;
+  // ⚠️ El precio puede estar en ARS o en USD (select "Moneda" del formulario).
+  // Los productos en USD NO se pueden pagar por transferencia (el checkout lo
+  // bloquea) y se cobran en USDC: el total ya ES el monto en USD, sin dividir
+  // por el TDC. Para ARS convertimos con el TDC como siempre.
+  const isUsdProduct = String(product?.currency || "").toUpperCase() === "USD";
+
+  // Datos derivados (solo válidos si hay precio y cotización cuando hace falta).
+  const hasPrice = effectivePrice > 0;
   const hasRate = Number(usdRate) > 0;
 
-  const totalUsd = hasPrice && hasRate ? effectivePriceArs / usdRate : 0;
+  const totalUsd = hasPrice
+    ? (isUsdProduct ? effectivePrice : (hasRate ? effectivePrice / usdRate : 0))
+    : 0;
+
+  // Para mostrar el equivalente en ARS (en USD products es una referencia;
+  // en ARS products es un estimativo con el TDC actual).
+  const priceArs = isUsdProduct
+    ? (hasRate ? effectivePrice * usdRate : 0)
+    : effectivePrice;
+
   const platformFeeUsd = totalUsd * (PLATFORM_FEE_PERCENT / 100);
 
   const referralEnabled =
@@ -119,7 +134,7 @@ export default function ProductFinancialsSummary({ product, isClassified }) {
 
           {hasPrice && (
             <>
-              {/* Lo que recibe el vendedor (ARS por transferencia) */}
+                            {/* Lo que recibe el vendedor (ARS por transferencia / USDC si es USD) */}
               <div className="flex items-start gap-3 p-4 rounded-2xl bg-gray-50 dark:bg-[#252525]">
                 <Wallet size={18} className="text-emerald-500 mt-0.5 shrink-0" />
                 <div className="min-w-0">
@@ -127,10 +142,18 @@ export default function ProductFinancialsSummary({ product, isClassified }) {
                     Recibís del comprador
                   </p>
                   <p className="text-sm font-bold dark:text-white">
-                    ${formatMoney(effectivePriceArs)} mediante transferencia
+                    {isUsdProduct
+                      ? `${usd(effectivePrice)} mediante pago en USDC`
+                      : `$${formatMoney(effectivePrice)} mediante transferencia`}
                     {saleActive && (
                       <span className="ml-2 text-[10px] font-black uppercase text-amber-500">
                         precio de oferta
+                      </span>
+                    )}
+                    {isUsdProduct && (
+                      <span className="block text-[11px] font-normal text-gray-400 mt-0.5">
+                        Producto publicado en USD: no admite transferencia
+                        bancaria, sólo pago en cripto (USDC).
                       </span>
                     )}
                   </p>
@@ -144,16 +167,24 @@ export default function ProductFinancialsSummary({ product, isClassified }) {
                   <p className="text-xs text-gray-500 dark:text-gray-400">
                     Si entra una orden
                   </p>
-                  {loading ? (
+                                    {loading ? (
                     <p className="text-sm font-bold dark:text-white">
                       Calculando cotización…
                     </p>
-                  ) : hasRate ? (
+                  ) : isUsdProduct || hasRate ? (
                     <p className="text-sm font-bold dark:text-white">
                       Se bloquean {usd(totalUsd)} en garantía
-                      <span className="block text-[11px] font-normal text-gray-400 mt-0.5">
-                        TDC actual: ${formatMoney(usdRate)} por USDC
-                      </span>
+                      {!isUsdProduct && (
+                        <span className="block text-[11px] font-normal text-gray-400 mt-0.5">
+                          TDC actual: ${formatMoney(usdRate)} por USDC
+                        </span>
+                      )}
+                      {isUsdProduct && hasRate && (
+                        <span className="block text-[11px] font-normal text-gray-400 mt-0.5">
+                          ≈ ${formatMoney(Math.round(priceArs))} ARS al TDC
+                          actual: ${formatMoney(usdRate)} por USDC
+                        </span>
+                      )}
                     </p>
                   ) : (
                     <p className="text-sm text-amber-600 dark:text-amber-400">

@@ -32,6 +32,7 @@ import { getReferral, clearReferral } from "../Utils/referralTracker";
 import { usePaymentOptions } from "../Utils/usePaymentOptions";
 import { readAllPaymentBalances } from "../Utils/cryptoBalances";
 import { escapeHtml } from "../Utils/escapeHtml";
+import { getUsdRate } from "../Utils/cashbackUtils";
 
 export default function Checkout() {
   const { sellerId } = useParams();
@@ -1204,8 +1205,17 @@ const step1 = await Swal.fire({
   // acá lo bloqueamos ANTES de dejar seleccionar la opción (evita el error
   // tardío al crear la orden).
   // Defaults alineados con el backend: acceptsTransfer=true, acceptsCrypto=false.
+    // ⚠️ Un producto en USD NO puede pagarse por transferencia bancaria: el
+  // comprador transfiere ARS y el número del dólar se leería como pesos.
+  // (El backend `toArs` convierte el precio, pero el monto bancario sería en
+  // pesos: para USD el único medio válido es cripto/USDC.)
   const acceptsTransfer = useMemo(
-    () => sellerProducts.every((p) => p.payment?.acceptsTransfer !== false),
+    () =>
+      sellerProducts.every(
+        (p) =>
+          p.payment?.acceptsTransfer !== false &&
+          String(p.currency || "").toUpperCase() !== "USD",
+      ),
     [sellerProducts],
   );
   const acceptsCrypto = useMemo(
@@ -1224,17 +1234,52 @@ const step1 = await Swal.fire({
     }
   }, [paymentMethod, acceptsCrypto, acceptsTransfer]);
 
+  // Si hay productos en USD la transferencia NO está disponible (ver
+  // `acceptsTransfer`): pasamos a cripto automáticamente si está habilitada.
+  useEffect(() => {
+    if (paymentMethod === "bank_transfer" && !acceptsTransfer && acceptsCrypto) {
+      setPaymentMethod("crypto");
+    }
+  }, [paymentMethod, acceptsTransfer, acceptsCrypto]);
+
+// ══ COTIZACIÓN ARS/USD (para productos publicados en USD) ══
+// El backend convierte los precios USD a ARS con el MISMO TDC que usa para
+// el escrow (`toArs` en priceNormalization.js). Acá hacemos el espejo para
+// que el total que ve el comprador coincida con lo que se le va a cobrar.
+// Se pide solo si hay algún producto en USD (default: todo en ARS).
+const [usdRate, setUsdRate] = useState(null);
+const hasUsdProducts = useMemo(
+  () => sellerProducts.some((p) => String(p.currency || "").toUpperCase() === "USD"),
+  [sellerProducts],
+);
+useEffect(() => {
+  if (!hasUsdProducts || usdRate) return;
+  let active = true;
+  getUsdRate()
+    .then((rate) => { if (active) setUsdRate(Number(rate) || null); })
+    .catch(() => {});
+  return () => { active = false; };
+}, [hasUsdProducts, usdRate]);
+
 // 2. Calculamos el total considerando el precio de oferta (item.sale.price)
+//    y convirtiendo a ARS los productos publicados en USD (igual que el backend).
 const total = useMemo(() => {
   return sellerProducts.reduce((acc, p) => {
     // Verificamos si existe el precio de oferta y es mayor a 0
-    const effectivePrice = (p.sale && p.sale.price > 0) 
-      ? p.sale.price 
+    const effectivePrice = (p.sale && p.sale.price > 0)
+      ? p.sale.price
       : p.price;
-      
-    return acc + (effectivePrice * p.quantity);
+
+    const isUsd = String(p.currency || "").toUpperCase() === "USD";
+    // Si es USD y todavía no tenemos TDC, el total queda incompleto
+    // (el botón de confirmar se bloquea aparte).
+    const priceArs = isUsd
+      ? (usdRate ? effectivePrice * usdRate : 0)
+      : effectivePrice;
+
+    return acc + (priceArs * p.quantity);
   }, 0);
-}, [sellerProducts]);
+}, [sellerProducts, usdRate]);
 
 // CALCULO DEL COSTO DE ENVIO
 //   • Retiro en sucursal → GRATIS.
@@ -1365,6 +1410,11 @@ const deliveryReady =
 
 // Calculamos el total final sumando productos + envío
 const finalTotal = useMemo(() => total + shippingTotal, [total, shippingTotal]);
+
+// Si hay productos en USD y todavía no tenemos el TDC, el total quedó
+// incompleto (se calculó con priceArs = 0): bloqueamos la confirmación hasta
+// tener la cotización, igual que con el envío pendiente.
+const usdRatePending = hasUsdProducts && !usdRate;
 
 // ── RECOMPENSAS: saldo disponible del comprador (para mostrar el opt-in) ──
 useEffect(() => {
@@ -2003,7 +2053,7 @@ if (!authenticated ||  !dbUser ) {
 
                                                                                                                                                                                                  <button
               onClick={() => handleFinalConfirm(paymentMethod)}
-                            disabled={isLoading || !deliveryReady || isProfileIncomplete(dbUser) || shippingPending || pickupPointPending}
+                            disabled={isLoading || !deliveryReady || isProfileIncomplete(dbUser) || shippingPending || pickupPointPending || usdRatePending}
               className={`w-full py-4 rounded-md font-bold text-white transition-all flex items-center justify-center gap-2 ${
                 deliveryReady && !isProfileIncomplete(dbUser) && !shippingPending && !pickupPointPending
                   ? "bg-[#3483fa] hover:bg-[#2968c8]"

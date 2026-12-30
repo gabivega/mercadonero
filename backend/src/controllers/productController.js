@@ -327,8 +327,15 @@ if (listingType !== 'classified' && shipping) {
       // acceptsTransfer (default true) / acceptsCrypto (default false).
       // Sin este mapeo, el flag de cripto se perdía al CREAR (en update sí
       // se guardaba porque updateProduct pasa el body completo).
-      payment: {
-        acceptsTransfer: payment?.acceptsTransfer !== false,
+            payment: {
+        // Un producto publicado en USD NO puede cobrarse por transferencia
+        // bancaria: el comprador transferiría ARS por el "número del dólar".
+        // El unico medio valido para USD es cripto (USDC). Se fuerza aca, sin
+        // confiar en el flag que mande el cliente.
+        acceptsTransfer:
+          String(currency || "").toUpperCase() === "USD"
+            ? false
+            : payment?.acceptsTransfer !== false,
         acceptsCrypto: payment?.acceptsCrypto === true,
       },
             seller: userId,
@@ -1430,6 +1437,33 @@ export const updateProduct = async (req, res) => {
         // normalizamos al enum permitido (y a "zipnova" si llega vacío/ inválido)
         // para que NUNCA quede un valor ausente que arrastre un default
         // inesperado. Solo tocamos `delivery` si el cliente mandó `shipping`.
+        // ── MÉTODOS DE PAGO (AL EDITAR) ──
+        // Misma regla que al CREAR: un producto en USD no puede cobrarse por
+        // transferencia bancaria (el comprador transferiría ARS por el número
+        // del dólar). Recomponemos el `payment` resultante: si el producto
+        // queda en USD, forzamos acceptsTransfer=false.
+        const resultingCurrency = updateData.currency ?? product.currency;
+        if (
+          String(resultingCurrency || "").toUpperCase() === "USD" ||
+          updateData.payment !== undefined
+        ) {
+          const incomingPayment = updateData.payment || {};
+          const currentPayment = product.payment || {};
+          const isUsdProduct =
+            String(resultingCurrency || "").toUpperCase() === "USD";
+          updateData.payment = {
+            acceptsTransfer: isUsdProduct
+              ? false
+              : incomingPayment.acceptsTransfer !== undefined
+                ? incomingPayment.acceptsTransfer !== false
+                : currentPayment.acceptsTransfer !== false,
+            acceptsCrypto:
+              incomingPayment.acceptsCrypto !== undefined
+                ? incomingPayment.acceptsCrypto === true
+                : currentPayment.acceptsCrypto === true,
+          };
+        }
+
         if (updateData.shipping && typeof updateData.shipping === "object") {
           const ALLOWED_DELIVERY_MODES = ["zipnova", "fixed", "arrange"];
           const deliveryInput = updateData.shipping.delivery || {};
@@ -1448,13 +1482,20 @@ export const updateProduct = async (req, res) => {
         // Si el producto ya estaba APROBADO y el vendedor lo edita, vuelve a
         // "pending": la aprobación previa deja de ser válida porque el
         // contenido cambió. Así la aprobación del admin significa algo real
-        // (se revisó ESTA versión) y se evita aprobar algo y luego verlo
-        // modificado. Si estaba rejected/pending, se mantiene el flujo normal.
+                // (se revisó ESTA versión) y se evita aprobar algo y luego verlo
+        // modificado. EDITAR un rejected tambien lo devuelve a "pending": el
+        // vendedor corrigio lo observado y debe revisarse de nuevo (ver abajo).
         // NO permitimos que el cliente setee/override de la moderación.
                 delete updateData.moderation;
-        // true si esta edicion devuelve el producto a la cola de moderacion.
+                // true si esta edicion devuelve el producto a la cola de moderacion.
         // Es el disparador del aviso a Telegram de mas abajo.
-        const reopenedModeration = product.moderation?.status === "approved";
+        // ⚠️ TAMBIEN aplica a los REJECTED: si el vendedor corrige lo que le
+        // observaron, la publicacion debe volver a revisarse. Antes quedo
+        // en "rejected" para siempre y el admin no se enteraba (ni Telegram):
+        // el vendedor no tenia forma de recuperar el producto.
+        const reopenedModeration = ["approved", "rejected"].includes(
+          product.moderation?.status,
+        );
         if (reopenedModeration) {
           updateData["moderation.status"] = "pending";
           updateData["moderation.reason"] = "";

@@ -507,8 +507,13 @@ export async function createAgentBankTransferOrder({
   ) {
     return fail("PRODUCT_NOT_AVAILABLE", "El vendedor no está habilitado para vender.");
   }
-  // El producto debe aceptar transferencia (default true, igual que createOrder).
-    if (product.payment?.acceptsTransfer === false) {
+    // El producto debe aceptar transferencia (default true, igual que createOrder).
+  // Un producto publicado en USD nunca pasa por aca: la transferencia es en ARS
+  // y el precio en divisa no se cobra por banco (ver productController).
+  if (
+    product.payment?.acceptsTransfer === false ||
+    String(product.currency || "").toUpperCase() === "USD"
+  ) {
     return fail(
       "PAYMENT_METHOD_NOT_ACCEPTED",
       "Este producto no acepta transferencia bancaria. Solo se puede pagar con cripto.",
