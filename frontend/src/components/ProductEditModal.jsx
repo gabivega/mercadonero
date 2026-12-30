@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { X, Loader2 } from "lucide-react";
 import axios from "axios";
 import Swal from "sweetalert2";
@@ -32,6 +32,16 @@ const ProductEditModal = ({ product, isOpen, onClose, onRefresh }) => {
 
   const productId = product?._id;
 
+    // ⚠️ `onClose` llega como arrow inline desde SellerDashboard: cambia de
+  // identidad en CADA render del padre. Y el padre re-renderiza cuando la
+  // sesión de Supabase se refresca sola (p.ej. al volver de otra pestaña).
+  // Si `onClose` estuviera en las deps de `loadFullProduct`, el efecto se
+  // re-ejecutaría al volver a la pestaña -> setFullProduct(null) ->
+  // ProductForm se DESMONTA y se pierde todo lo que el vendedor venía
+  // editando. Lo leemos por ref para que NO mueva las deps.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   // Traemos el detalle COMPLETO cada vez que se abre el modal con otro producto.
   const loadFullProduct = useCallback(async () => {
     if (!isOpen || !productId) return;
@@ -53,11 +63,11 @@ const ProductEditModal = ({ product, isOpen, onClose, onRefresh }) => {
         error.response?.data?.message ||
         "No se pudo cargar la publicación para editar.";
       Swal.fire("Error", msg, "error");
-      onClose?.();
+      onCloseRef.current?.();
     } finally {
       setIsLoading(false);
     }
-  }, [isOpen, productId, getAccessToken, onClose]);
+  }, [isOpen, productId, getAccessToken]);
 
   useEffect(() => {
     loadFullProduct();

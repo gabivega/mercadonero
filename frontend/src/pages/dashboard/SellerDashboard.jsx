@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { usePrivy } from "../../Utils/authClient";
 import {
     Package,
@@ -114,7 +114,9 @@ export default function SellerDashboard() {
   };
 
       // Trae SOLO la página actual (con búsqueda server-side, si hay término).
-  const fetchMyProducts = async () => {
+    // useCallback: lo usamos como handler estable del modal de edicion (ver
+  // handleCloseEdit). Sin esto, cada render crea una funcion nueva.
+  const fetchMyProducts = useCallback(async () => {
     setIsProductsLoading(true);
     try {
       const params = new URLSearchParams({
@@ -136,11 +138,22 @@ export default function SellerDashboard() {
       }
     } catch (error) {
       console.error("Error cargando productos", error);
-    } finally {
+        } finally {
       setIsProductsLoading(false);
       setIsLoading(false);
     }
-  };
+  }, [currentPage, itemsPerPage, debouncedSearch, getAccessToken]);
+
+  // Handler estable para cerrar el modal de edicion. Antes era un arrow
+  // inline en el JSX: cambiaba de identidad en cada render del dashboard y
+  // provocaba que el modal re-cargara el producto (remontando ProductForm y
+  // perdiendo lo editado) cuando la sesion de Supabase se refrescaba.
+  const handleCloseEdit = useCallback(() => {
+    setIsEditModalOpen(false);
+    // Al cerrar, refrescamos: editar vuelve el producto a "pending" y
+    // queremos reflejar el estado de moderacion en la tabla.
+    fetchMyProducts();
+  }, [fetchMyProducts]);
 
       // Pausa/activa un producto. Actualización optimista de la fila mostrada.
   const toggleStatus = async (id, currentStatus) => {
@@ -782,15 +795,10 @@ export default function SellerDashboard() {
         )}
       </div>
 
-                  <ProductEditModal
+                                    <ProductEditModal
         product={selectedProduct}
         isOpen={isEditModalOpen}
-        onClose={() => {
-          setIsEditModalOpen(false);
-          // Al cerrar, refrescamos: editar vuelve el producto a "pending" y
-          // queremos reflejar el estado de moderación en la tabla.
-          fetchMyProducts();
-        }}
+        onClose={handleCloseEdit}
       />
 
             <SellerOnboarding
