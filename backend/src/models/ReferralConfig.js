@@ -37,7 +37,7 @@ const referralConfigSchema = new Schema(
     defaultPercent: { type: Number, default: 10 },
 
         // % MÁXIMO que un vendedor puede configurar por producto (tope duro).
-    maxPercent: { type: Number, default: 20 },
+    maxPercent: { type: Number, default: 40 },
 
     // Reparto del reward entre quien comparte (REFERIDOR) y quien compra
     // (REFERIDO). Por defecto 75/25: el referidor se lleva el 75% del reward y

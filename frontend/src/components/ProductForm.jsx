@@ -57,8 +57,8 @@ const ProductForm = ({ handleSubmit, isSubmitting, initialData }) => {
     },
     // ── REFERIDOS (reintegros por compartir) ──────────────────────────
         // El vendedor ofrece un % de reintegro que se reparte 75/25 entre quien
-    // comparte el enlace (referidor, 75%) y el comprador (25%). Ese % sale de su margen
-    // (se le descuenta del colateral). Default 10%, tope 20% (config global).
+        // comparte el enlace (referidor, 75%) y el comprador (25%). Ese % sale de su margen
+    // (se le descuenta del colateral). Default 10%, tope 40% (config global).
     referral: {
       enabled: false,
       percent: 10,
@@ -356,7 +356,7 @@ const ProductForm = ({ handleSubmit, isSubmitting, initialData }) => {
 
   // ── REFERIDOS ─────────────────────────────────────────────────────
   // Tope de % (debe coincidir con el backend: ReferralConfig.maxPercent).
-  const REFERRAL_MAX_PERCENT = 20;
+  const REFERRAL_MAX_PERCENT = 40;
   const REFERRAL_DEFAULT_PERCENT = 10;
 
     // Toggle de habilitación. Al activar, si el % está vacío/0 lo seteamos al default.
