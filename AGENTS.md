@@ -813,6 +813,92 @@ solicitud de prueba; valida el XOR, el contacto obligatorio, el feed y que no se
 
 ---
 
+## 7e. SERVIDOR MCP (Model Context Protocol) — agentes IA
+
+> **Tercera superficie** para agentes IA, junto a la Agent API HTTP (§7c) y la
+> demanda inversa (§7d). Es la alternativa MCP a los endpoints HTTP que dejamos
+> para los bots: los agentes que hablan MCP consumen el catálogo y publican
+> pedidos sin leer docs ni armar requests a mano.
+
+**Qué es:** un servidor MCP montado en `/mcp` dentro del **mismo Express**
+(`backend/index.js`, **antes del prerender**), transporte **Streamable HTTP
+stateless** (`sessionIdGenerator: undefined`). Un `McpServer` por request.
+
+**4 tools (exactamente, por decisión de producto):**
+
+| Tool | Qué hace | Análogo HTTP |
+|---|---|---|
+| `search_products` | catálogo con filtros | `GET /api/product/products` |
+| `get_product` | ficha por id o slug | `GET /api/product/:id` |
+| `create_request` | publica pedido (demanda inversa) → `accessToken` | `POST /api/agents/solicitudes` |
+| `list_offers` | ofertas de un pedido con `accessToken` | `GET /api/agents/solicitudes/:id` |
+
+| Archivo | Rol |
+|---|---|
+| `mcp/server.js` | `McpServer` + `registerTool` de las 4 tools |
+| `mcp/http.js` | transporte Streamable HTTP stateless + Origin + rate limit + IP hash |
+| `mcp/productLookup.js` | lectura pública de un producto (misma visibilidad que la web) |
+| `services/productQueryService.js` | búsqueda compartida **web + MCP** (extraída de `productController`) |
+| `services/productPublicShape.js` | **lista blanca** de campos del producto (no sale `providerRef`/`moderation`/`walletAddress`) |
+| `services/solicitudMcpService.js` | fachada sobre `solicitudService` + dedupe 10 min |
+| `services/mcpEventService.js` | telemetría en `mcp_events` + agregados del panel |
+| `models/McpEvent.js` | colección `mcp_events` (TTL 180 días) |
+| `services/mcpClientInfo.js` | `clientInfo` del handshake por request (AsyncLocalStorage) |
+
+**Decisiones duras (no las cambies sin discutir):**
+- **El MCP NO toca `Order`/checkout/pagos/on-chain.** Es read + "intención" (un
+  pedido no mueve plata). La compra sigue siendo el checkout humano. (Decisión
+  2026-12: la parte de órdenes se agrega después.)
+- **Misma visibilidad y reglas que la web.** `search_products`/`get_product` usan
+  `productQueryService`/`sellerCanSellPublicly`; `create_request`/`list_offers`
+  usan `solicitudService`. No hay "backend para bots" paralelo que se desfase.
+- **`condition` NO se filtra** en la búsqueda (se ignora a propósito): cambiarlo
+  afectaría también a la web, está fuera de alcance de esta entrega.
+- **Nunca se expone un campo interno** del producto: el shape sale de la lista
+  blanca de `productPublicShape` (fail-closed).
+- **Telemetría sin datos sensibles:** `mcp_events` nunca guarda `accessToken`,
+  email, teléfono ni textos del pedido; la IP se guarda sólo como HMAC
+  (`MCP_IP_HMAC_SECRET`). `sanitizeEvent` tiene lista blanca.
+
+**Seguridad (capas):**
+- **Origin** (spec MCP): si viene `Origin`, tiene que estar permitido
+  (`mercadonero.com`/`www`/localhost dev). Si no → **403 JSON**. Sin Origin (cliente
+  nativo) se permite.
+- **Rate limit** por IP en `/mcp` (`MCP_RATE_MAX`=60, `MCP_RATE_WINDOW_MS`=60000,
+  env). Usa `rateLimit` del proyecto.
+- **IP real** con `CF-Connecting-IP` si viene de Cloudflare (`MCP_TRUST_CLOUDFLARE`,
+  default true) → si no, `req.ip`.
+- **NO es auth.** El MCP es público (igual que `/api/agents/solicitudes`): consultar
+  y publicar pedidos no mueve plata. El `accessToken` protege la LECTURA de las
+  ofertas de UN pedido.
+
+**Discovery / claves:**
+- `GET /.well-known/mcp` → `{ mcpServers: { mercadonero: { url: ".../mcp" } } }`.
+- `GET /.well-known/<cualquier-otra>` → **404 JSON** (no la SPA HTML).
+- `llms.txt`, `/AGENTS.md` público y `/api/agents` mencionan el MCP.
+- Env nuevos (agregar **a mano** en el server, §2b): `MCP_IP_HMAC_SECRET` (si falta
+  cae a `AGENT_API_KEY_PEPPER`), `MCP_RATE_MAX`, `MCP_RATE_WINDOW_MS`,
+  `MCP_TRUST_CLOUDFLARE`. El `trust proxy` sigue en 1 salto; el MCP usa
+  `CF-Connecting-IP` cuando aplica.
+
+**Panel admin:** pestaña "Agentes IA (MCP)" (`AdminMcp.jsx`), datos de
+`GET /api/admin/mcp-stats?days=30` (`getMcpStatsHandler`): llamadas, pedidos,
+visitas, IP únicas, clientes, tools, búsquedas frecuentes y **búsquedas SIN
+resultados** (demanda insatisfecha). `orders` queda en 0 a propósito (no tocamos
+Order).
+
+**Smoke test:** `cd backend && node scripts/probeMcp.mjs` (levanta un Express
+efímero, habla JSON-RPC como un cliente MCP, valida las 4 tools, dedupe, token
+inválido 404, Origin 403, telemetría; limpia lo que crea).
+**Tests unitarios:** `cd backend && node --test test/mcp/*.test.mjs`.
+
+**Agregar una tool (si algún día se autoriza):** registrar en `mcp/server.js`
+con `inputSchema` zod + `annotations`; si lee Mongo, reusar los services (no
+duplicar reglas); si registra percativo, agregar el evento a `EVENT_CATALOG`
+(§7c). Si toca órdenes/pagos → es otro tema (OTP, auditoría, §9b).
+
+---
+
 ## 8. Frontend
 
 - Auth: importá siempre desde `Utils/authClient` (NO existe `@privy-io/...`, fue desinstalado).

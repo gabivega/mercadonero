@@ -11,8 +11,9 @@ import {
   Wallet,
   Store,
   UserCheck,
-  BellRing,
+    BellRing,
   Star,
+  Plug,
 } from "lucide-react";
 import AdminOrdersTable from "../components/AdminOrdersTable";
 import AdminUsersTable from "../components/AdminUsersTable";
@@ -23,6 +24,7 @@ import AdminCollateralAudit from "../components/AdminCollateralAudit";
 import AdminStoreConnections from "../components/AdminStoreConnections";
 import AdminReferralRequests from "../components/AdminReferralRequests";
 import AdminTelegram from "../components/AdminTelegram";
+import AdminMcp from "../components/AdminMcp";
 import { useAuth } from "../Utils/authClient";
 import { useUserStore } from "../store/useUserStore";
 
@@ -43,6 +45,8 @@ const AdminDashboard = () => {
     { id: "users", label: "Usuarios", icon: Users },
     // Notificaciones del panel al celular del admin (Telegram). Ver AdminTelegram.
     { id: "telegram", label: "Telegram", icon: BellRing },
+    // Métricas del servidor MCP (agentes IA). Ver AdminMcp.
+    { id: "mcp", label: "Agentes IA (MCP)", icon: Plug },
     { id: "escrow", label: "Smart Contract", icon: ShieldCheck },
     { id: "settings", label: "Configuración", icon: Settings },
   ];
@@ -142,6 +146,7 @@ const AdminDashboard = () => {
                     {activeTab === "referrers" && <AdminReferralRequests />}
                                         {activeTab === "users" && <AdminUsersTable />}
                     {activeTab === "telegram" && <AdminTelegram />}
+                    {activeTab === "mcp" && <AdminMcp />}
                                         {activeTab !== "stats" &&
                       activeTab !== "orders" &&
                       activeTab !== "collateral" &&
