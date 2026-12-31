@@ -81,7 +81,7 @@ const isPrivateLanOrigin = (origin) => {
 };
 
 // En tu server.js o app.js
-app.use(cors({
+const corsMiddleware = cors({
  origin: function (origin, callback) {
     // Permite peticiones sin origen (como apps móviles o curl)
     if (!origin) return callback(null, true);
@@ -98,7 +98,16 @@ app.use(cors({
   // de referidos devuelve metadata util (URL corta y clicks) en headers,
   // asi que las exponemos explicitamente.
   exposedHeaders: ['X-Kit-Short-Url', 'X-Kit-Clicks', 'Retry-After', 'ETag']
-}));
+});
+
+// ⚠️ El MCP (/mcp) NO pasa por el CORS global: el servidor MCP valida su
+// PROPIO Origin (lista blanca propia en src/mcp/http.js) y responde 403 JSON.
+// Si el CORS global lo interceptara antes, un cliente MCP con Origin no-listed
+// recibiría un 500 de cors en vez del 403 controlado. Por eso lo salteamos.
+app.use((req, res, next) => {
+  if (req.path === '/mcp' || req.path.startsWith('/mcp/')) return next();
+  return corsMiddleware(req, res, next);
+});
 // Limite ampliado a 25mb: el sync de Elit por CSV envia el archivo completo en el body
 // (~500KB el catalogo de 1900 productos). El default de 100kb da 413.
 app.use(express.json({ limit: '25mb' }));
