@@ -65,6 +65,10 @@ const authorSnapshotSchema = new Schema(
     phone: { type: String, trim: true, maxlength: 40, default: "" },
     city: { type: String, trim: true, maxlength: 80, default: "" },
     province: { type: String, trim: true, maxlength: 80, default: "" },
+    // Clave de dedupe del canal MCP: hash corto de contenido+contacto para
+    // evitar pedidos duplicados si un agente reintenta la tool. No es
+    // seguridad, sólo idempotencia. Ver `solicitudMcpService`.
+    mcpDedupeKey: { type: String, trim: true, default: "", index: true },
   },
   { _id: false },
 );

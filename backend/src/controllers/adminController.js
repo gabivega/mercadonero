@@ -1303,3 +1303,24 @@ export const adminSetFeatured = async (req, res) => {
       .json({ success: false, message: "Error al guardar los destacados." });
   }
 };
+
+// ====================================================================
+// MCP — estadisticas del servidor MCP para agentes IA (panel admin)
+// --------------------------------------------------------------------
+// GET /api/admin/mcp-stats?days=30
+// Devuelve las metricas guardadas en mcp_events: llamadas por dia, clientes,
+// tools, busquedas frecuentes y SIN resultados, pedidos, visitas. Ver
+// services/mcpEventService.getMcpStats. Es de SOLO LECTURA.
+export const getMcpStatsHandler = async (req, res) => {
+  try {
+    const { getMcpStats } = await import('../services/mcpEventService.js');
+    const stats = await getMcpStats({ days: req.query.days });
+    return res.json({ success: true, ...stats });
+  } catch (error) {
+    console.error('[adminController.getMcpStatsHandler]', error);
+    return res.status(500).json({
+      success: false,
+      message: 'No pudimos calcular las metricas del MCP.',
+    });
+  }
+};

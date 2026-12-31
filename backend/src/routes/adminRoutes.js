@@ -5,6 +5,7 @@ import {
   getAllUsers,
   getUserById,
   getStats,
+  getMcpStatsHandler,
         adminGetProducts,
   adminModerateProduct,
     adminModerateProductsBulk,
@@ -70,6 +71,8 @@ router.patch('/users/:id/shop', verifyAuth, attachUser, isAdmin, adminSetShopSta
 
 // EstadÃ­sticas globales del panel (KPIs, GMV, ganancias, tops).
 router.get('/stats', verifyAuth, attachUser, isAdmin, getStats);
+// MCP (agentes IA): metricas de uso del servidor MCP (solo admin).
+router.get('/mcp-stats', verifyAuth, attachUser, isAdmin, getMcpStatsHandler);
 
 // â”€â”€ MODERACIÃ“N DE PUBLICACIONES (solo admin) â”€â”€
 // Lista publicaciones por estado de revisiÃ³n (default: pending).

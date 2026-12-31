@@ -65,6 +65,23 @@ ${AGENT_STAGE2_PAUSED
 | \`GET /api/agents\` | Manifest JSON con capacidades y endpoints |
 | \`GET /api/agents/docs\` | Documentación completa en Markdown |
 | \`GET /api/agents/onboarding\` | Qué datos necesitás para registrarte |
+| \`${BASE_URL}/mcp\` | **Servidor MCP** (Streamable HTTP) — 4 tools |
+| \`GET /.well-known/mcp\` | Definición MCP para descubrimiento |
+
+## Servidor MCP (lo más directo si hablás MCP)
+
+Si tu cliente habla MCP (Model Context Protocol), conectate a \`${BASE_URL}/mcp\`
+(transporte Streamable HTTP, stateless). Descubrís las tools con \`tools/list\`:
+
+| Tool | Qué hace |
+|---|---|
+| \`search_products\` | busca en el catálogo (filtros: search, category, brand, condition, sort, page, limit) |
+| \`get_product\` | ficha de un producto por id o slug |
+| \`create_request\` | publica un pedido (demanda inversa) sin OTP → devuelve \`accessToken\` |
+| \`list_offers\` | lee las ofertas de tu pedido con \`accessToken\` |
+
+El MCP es **consultar + pedir**: NO compra ni mueve plata (la compra es el
+checkout humano, protegido). Es la misma lógica que la Agent API HTTP.
 
 ## Catálogo (lectura pública, NO requiere auth)
 

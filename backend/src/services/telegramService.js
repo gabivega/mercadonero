@@ -84,6 +84,8 @@ export const EVENT_CATALOG = {
   // usa un evento nuevo sin agregarlo acá, la notificación se pierde en
   // silencio (no es un error visible).
   solicitud_created: { label: "Pedido de compra publicado (demanda inversa)", default: true, group: "Demanda inversa" },
+  // Pedido creado por el servidor MCP (agentes IA vía protocolo MCP).
+  mcp_request_created: { label: "Pedido creado por agente MCP", default: true, group: "Demanda inversa" },
   solicitud_offer: { label: "Oferta recibida en un pedido", default: true, group: "Demanda inversa" },
 
 

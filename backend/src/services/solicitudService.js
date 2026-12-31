@@ -261,6 +261,7 @@ async function buildSnapshot({ actor, contact }) {
         phone: contact.phone || user.phone || "",
         city: contact.city || defaultAddress.city || "",
         province: contact.province || defaultAddress.province || "",
+        ...(contact.mcpDedupeKey ? { mcpDedupeKey: contact.mcpDedupeKey } : {}),
       },
     };
   }
@@ -274,6 +275,9 @@ async function buildSnapshot({ actor, contact }) {
       phone: contact.phone || "",
       city: contact.city || "",
       province: contact.province || "",
+      // Clave de dedupe del canal MCP (si viene). Opcional: los pedidos
+      // humanos/agentes con OTP no la traen y queda "".
+      ...(contact.mcpDedupeKey ? { mcpDedupeKey: contact.mcpDedupeKey } : {}),
     },
   };
 }

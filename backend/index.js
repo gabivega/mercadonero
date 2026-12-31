@@ -36,12 +36,13 @@ import agentRoutes from './src/routes/agentRoutes.js';
 // DEMANDA INVERSA: pedidos de compra abiertos que ven los vendedores
 // (ver modelos/Solicitud.js). Humano por JWT; agente por API key en /api/agents.
 import solicitudRoutes from './src/routes/solicitudRoutes.js';
+// SERVIDOR MCP (Model Context Protocol) para agentes IA: 4 tools (catálogo +
+// demanda inversa). Transporte Streamable HTTP stateless en /mcp.
+import mcpRoutes from './src/mcp/http.js';
 // Discovery para agentes: llms.txt y well-known/ai-plugin.json.
 import { buildLlmsTxt, buildAiPluginManifest } from './src/services/agentDiscoveryService.js';
 // AGENTS.md público (guía para agentes IA). Distinto del AGENTS.md del repo.
 import { buildAgentGuideMd } from './src/services/agentGuideService.js';
-// PROMPT PARA CONECTAR UN AGENTE: mismo texto que se copia en /agentic-commerce.
-import { buildAgentPrompt } from '../frontend/src/data/agenticContent.js';
 import startOrderCleanup from './src/services/orderCleanup.js';
 import startElitSyncCron from './src/services/elitSyncCron.js';
 import { getSitemap } from './src/controllers/seoController.js';
@@ -140,9 +141,14 @@ try {
   // Mismo lugar que el resto de la API autenticada (antes de '/api/agents' y
   // del prerender de '/', por orden de rutas de Express).
   app.use('/api/solicitudes', solicitudRoutes);
-  // AGENTES IA — registro autónomo (Fase A: solo registro y wallet).
+    // AGENTES IA — registro autónomo (Fase A: solo registro y wallet).
   // Montado acá, ANTES del prerender en '/', por orden de rutas.
   app.use('/api/agents', agentRoutes);
+  // ── SERVIDOR MCP (Model Context Protocol) ──
+  // Los agentes IA consumen el catálogo y la demanda inversa por el protocolo
+  // MCP (transporte Streamable HTTP stateless). Va ANTES del prerender en '/'
+  // por orden de rutas. Ver AGENTS.md §7e.
+  app.use('/mcp', mcpRoutes);
   // Config PÚBLICA de medios de pago crypto: redes con escrow desplegado y su
   // token de pago (USDT en BSC, USDC en Base, USDXM en Polygon). El Checkout
   // la consume para ofrecer al comprador en qué red/token pagar y mostrarle su
@@ -159,8 +165,32 @@ try {
   app.get('/llms.txt', (req, res) => {
     res.type('text/plain; charset=utf-8').send(buildLlmsTxt());
   });
-  app.get('/.well-known/ai-plugin.json', (req, res) => {
+    app.get('/.well-known/ai-plugin.json', (req, res) => {
     res.json(buildAiPluginManifest());
+  });
+  // ── MCP discovery (well-known) ──
+  // Algunos clientes MCP buscan `/.well-known/mcp` (o `oauth-protected-resource`)
+  // para descubrir el server. Publicamos la URL del endpoint. Cualquier OTRO
+  // `/.well-known/<no-existe>` devuelve un **404 JSON** (no la SPA en HTML):
+  // un agente que parsea `res.json()` no debe recibir un documento HTML.
+  app.get('/.well-known/mcp', (req, res) => {
+    res.json({
+      mcpServers: {
+        mercadonero: {
+          transport: "streamable-http",
+          url: `${process.env.PUBLIC_BASE_URL || 'https://mercadonero.com'}/mcp`,
+          description:
+            "Mercado Nero: catálogo de productos y pedidos de compra (demanda inversa) para agentes IA.",
+        },
+      },
+    });
+  });
+  app.get('/.well-known/*splat', (req, res) => {
+    res.status(404).json({
+      success: false,
+      error: 'NOT_FOUND',
+      message: 'No existe ese recurso en /.well-known/.',
+    });
   });
   // AGENTS.md: guía para agentes en Markdown (convención emergente: un repo o
   // sitio publica AGENTS.md con las reglas para que un LLM operen en él).
@@ -171,13 +201,7 @@ try {
   app.get('/AGENTS.md', (req, res) => {
     res.type('text/markdown; charset=utf-8').send(buildAgentGuideMd());
   });
-  // PROMPT PARA CONECTAR UN AGENTE (texto plano, publico). Es el mismo texto
-  // que el usuario copia de /agentic-commerce. Vive en frontend/src/data/agenticContent.js
-  // para que no diverja de la pagina ni del discovery.
-  app.get('/agent-prompt.md', (req, res) => {
-    const base = process.env.PUBLIC_BASE_URL || 'https://mercadonero.com';
-    res.type('text/plain; charset=utf-8').send(buildAgentPrompt({ baseUrl: base }));
-  });
+  // Sitemap dinámico para motores de búsqueda (SEO orgánico)
   app.get('/sitemap.xml', getSitemap);
 
   // PRERENDER PARA BOTS / AGENTES DE IA.

@@ -80,6 +80,16 @@ anuncian en \`GET /api/agents\`.
 - [Agent API — Manifest](${BASE_URL}/api/agents): JSON estructurado con capacidades, auth y endpoints. Ideal para parsear.
 - [Agent API — Onboarding](${BASE_URL}/api/agents/onboarding): qué datos hace falta (hoy no se usa: el registro está en pausa).
 
+## Servidor MCP (lo más directo para un LLM)
+
+- **Endpoint MCP**: ${BASE_URL}/mcp (transporte Streamable HTTP, stateless).
+  Si tu cliente habla MCP, conectate acá: descubrís las tools solas con tools/list.
+- **4 tools**: search_products, get_product, create_request, list_offers.
+  Es la alternativa del protocolo MCP a la Agent API HTTP.
+- **Discovery**: ${BASE_URL}/.well-known/mcp y GET /api/agents (manifest).
+- No requiere API key ni OTP: el MCP NO compra ni mueve plata (la compra es el
+  checkout humano, protegido). Ver /AGENTS.md para el flujo completo.
+
 ## Catálogo (lectura pública, sin registro)
 
 - [Productos](${BASE_URL}/api/product/products?limit=20&page=1): Listado paginado. Filtros: \`search\`, \`category\`, \`subCategory\`, \`brand\`, \`minPrice\`, \`maxPrice\`, \`condition\`, \`sort\`.
@@ -154,6 +164,16 @@ ${AGENT_TRANSFER_PURCHASES_ENABLED ? "- **Comprar por transferencia bancaria**: 
 - [Agent API — Docs completas (${BASE_URL}/api/agents/docs)](${BASE_URL}/api/agents/docs): Registro (OTP), consultar catálogo y PUBLICAR PEDIDOS. Empezá acá.
 - [Agent API — Manifest (${BASE_URL}/api/agents)](${BASE_URL}/api/agents): JSON estructurado con capacidades, auth y endpoints. Ideal para parsear.
 - [Agent API — Guía de onboarding](${BASE_URL}/api/agents/onboarding): "Qué datos necesito para registrarme" en texto plano.
+
+## Servidor MCP (lo más directo para un LLM)
+
+- **Endpoint MCP**: ${BASE_URL}/mcp (transporte Streamable HTTP, stateless).
+  Si tu cliente habla MCP, conectate acá: descubrís las tools solas con tools/list.
+- **4 tools**: search_products, get_product, create_request, list_offers.
+  Es la alternativa del protocolo MCP a la Agent API HTTP.
+- **Discovery**: ${BASE_URL}/.well-known/mcp y GET /api/agents (manifest).
+- No requiere API key ni OTP: el MCP NO compra ni mueve plata (la compra es el
+  checkout humano, protegido). Ver /AGENTS.md para el flujo completo.
 
 ## Catálogo (lectura pública, sin registro)
 
